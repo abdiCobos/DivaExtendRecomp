@@ -1,7 +1,7 @@
 From 395a3e3201f75a65724ee844cc958d61a57a2880 Mon Sep 17 00:00:00 2001
 From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 12:40:32 -0700
-Subject: [PATCH 2/5] allegrexrecomp: module_info fallback and fallback labels
+Subject: [PATCH 2/6] allegrexrecomp: module_info fallback and fallback labels
  for unemitted targets
 
 ---

@@ -1,0 +1,98 @@
+From e70bb64330de626324116c15acfd0f9ec69a5c6e Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 15:30:50 -0700
+Subject: [PATCH 6/6] Vblank count from elapsed time, not waits; full profile
+ dump
+
+---
+ src/dispatch.c    |  6 ++++++
+ src/hle/display.c | 33 ++++++++++++++++++++++++++++-----
+ 2 files changed, 34 insertions(+), 5 deletions(-)
+
+diff --git a/src/dispatch.c b/src/dispatch.c
+index 166c72f..b01f246 100644
+--- a/src/dispatch.c
++++ b/src/dispatch.c
+@@ -134,6 +134,12 @@ void psp_prof_reset(void) {
+ 
+ void psp_prof_dump(FILE *out, int top) {
+     if (!g_prof) { fprintf(out, "profile: not started\n"); return; }
++    if (top <= 0) {   /* every function that ran, in address order */
++        fprintf(out, "function entries since the profile was reset, all:\n");
++        for (uint32_t i = 0; i < PROF_WORDS; i++)
++            if (g_prof[i]) fprintf(out, "  %10u  0x%08X\n", g_prof[i], PROF_BASE + (i << 2));
++        return;
++    }
+     uint32_t best_a[256] = {0}, best_n[256] = {0};
+     if (top > 256) top = 256;
+     for (uint32_t i = 0; i < PROF_WORDS; i++) {
+diff --git a/src/hle/display.c b/src/hle/display.c
+index 31462d5..11cf0c7 100644
+--- a/src/hle/display.c
++++ b/src/hle/display.c
+@@ -45,7 +45,7 @@ void psp_display_reset(void) {
+ 
+ void psp_display_init(void) { psp_display_reset(); }
+ 
+-uint64_t psp_display_vblanks(void) { return g_vblank_count; }
++uint64_t psp_display_vblanks(void) { return g_vblank_count; }  /* updated at each wait; see vblank_index */
+ uint64_t psp_display_flips(void) { return g_flips; }
+ uint32_t psp_display_framebuffer(void) { return g_fb_addr; }
+ 
+@@ -167,10 +167,33 @@ static uint64_t display_now_us(void) {
+ /* Every thread waiting for a vblank wakes at the same one, so the next one is
+  * worked out from a fixed origin. Handing out turns instead would give each of two
+  * waiters every other refresh, halving the frame rate of both. */
++/* The vblank clock: one origin for every thread. The count of vblanks is how many
++ * frame periods have passed since it, not how many waits there were -- several
++ * threads wait for each vblank (DIVA extend: the main loop and four of CRI's), and
++ * counting waits ran sceDisplayGetVcount about 3.7 times too fast. */
++static uint64_t g_vblank_origin;
++
++/* Accumulated, so that it only ever goes up when the refresh rate changes (a host's
++ * fast-forward): each call adds the whole frame periods since the last one. */
++static uint64_t g_vb_last_us, g_vb_carry_us, g_vb_index;
++
++static uint64_t vblank_index(uint64_t now, uint32_t frame_us) {
++    const uint64_t fu = frame_us ? frame_us : 16683u;
++    if (!g_vblank_origin) g_vblank_origin = now;
++    if (!g_vb_last_us) g_vb_last_us = now;
++    if (now > g_vb_last_us) {
++        g_vb_carry_us += now - g_vb_last_us;
++        g_vb_last_us = now;
++        g_vb_index += g_vb_carry_us / fu;
++        g_vb_carry_us %= fu;
++    }
++    return g_vb_index;
++}
++
+ static void pace_vblank(uint32_t frame_us) {
+-    static uint64_t origin;
+     uint64_t now = display_now_us();
+-    if (!origin) origin = now;
++    if (!g_vblank_origin) g_vblank_origin = now;
++    const uint64_t origin = g_vblank_origin;
+     const uint64_t target = origin + ((now - origin) / frame_us + 1) * frame_us;
+     while (now < target) {
+         psp_threadman_sleep_us(target - now);
+@@ -189,7 +212,7 @@ static void hle_WaitVblank(void) {
+     const uint64_t began = display_now_us();
+     if (frame_us) pace_vblank(frame_us);
+     psp_sched_note("vblank wait", NULL, (uint32_t)(display_now_us() - began));
+-    g_vblank_count++;
++    g_vblank_count = vblank_index(display_now_us(), frame_us);
+     /* A frame boundary is the guest asking for time to pass, so it is the third
+      * point where an interrupt is delivered (src/hle/intrman.c) -- and, on one
+      * CPU, the most natural place to hand the CPU over. */
+@@ -202,7 +225,7 @@ static void hle_WaitVblank(void) {
+ static void hle_IsVblank(void) { psp_ret(0); }
+ 
+ 
+-static void hle_GetVcount(void) { psp_ret((uint32_t)g_vblank_count); }
++static void hle_GetVcount(void) { psp_ret((uint32_t)vblank_index(display_now_us(), g_frame_us)); }
+ 
+ void psp_display_register(void) {
+     psp_hle_register(0x984C27E7, "sceDisplay", "sceDisplayWaitVblankStart",   hle_WaitVblank);
+-- 
+2.53.0.windows.1
+

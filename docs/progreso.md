@@ -147,6 +147,26 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - Mando Xbox (XInput), según el mapeo por defecto de psprecomp: A = ✕, B = ○, X = □, Y = △, LB/LT = L, RB/RT = R, Start = Start, Back = Select, cruceta = cruceta.
 - Probado sin efecto: copiar `INSDIR/DATA1.DNS` a `ms0:/PSP/SAVEDATA/NPJH50465INSTALL/`. Tras NEW GAME el juego ni siquiera lo abre.
 
+### Causa de la pantalla negra: el audio ADX de CRI no lee sus archivos (2026-11-17)
+
+**Oráculo PPSSPP**: `tools/ppsspp/` (v1.20.4, SHA256 verificado). `Oraculo.bat` abre la ISO JP con log de depuración en `tools/ppsspp/ppsspplog.txt`. Lo ejecuta el usuario: el modo automático no deja a Claude lanzarlo.
+- En el juego real hay lecturas **después** del arranque. En el menú (17:44), varias pequeñas de `Diva2ExData.cpk`. Tras NEW GAME (17:48–17:49), unos 0,5 MB de `Diva2ExData.cpk` y 6 KB + 350 KB de `Diva2ExSound.cpk`. En el port no ocurre ninguna.
+- Tras NEW GAME, el juego real llama a `sceRtcGetTime64_t`, `sceRtcGetCurrentClockLocalTime` y `sceWlanGetEtherAddr` (crea el ID de jugador). En el port no llega ahí.
+- `sceKernelWaitSemaCB` suma 33 779 llamadas en ambos: no es una diferencia.
+
+**Bug de psprecomp corregido** (parche `0006`): `sceDisplayGetVcount` contaba *esperas* de vblank. Con 4–5 hilos esperando cada vblank, corría unas 3,7 veces más rápido (unos 220/s). Ahora se calcula con el tiempo transcurrido y es acumulativo, así que no retrocede al soltar el turbo. Tras el cambio va a ~59,4/s. No era la causa del negro.
+
+**Perfil menú frente a NEW GAME** (`psp_prof_dump(…, 0)` vuelca todas las funciones): tras NEW GAME se ejecuta cada frame el estado `0x089557D0`.
+- Ese estado espera a `0x0880BD94(0x08D20C60)`, que comprueba una lista de 5 recursos.
+- Cada recurso se da por listo solo si `0x08B7DB18(handle)` —el estado de un reproductor **ADXT** (CRI ADXT/PSP Ver.11.07b)— **no** es 1–4.
+
+**`DIVAEX_ADX=1`** (host) imprime cada 5 s el estado de esos 5 reproductores (byte `handle+1`):
+- En el título, el reproductor 0 oscila entre 0 y 1 sin llegar a sonar.
+- Tras NEW GAME, los reproductores 0–3 se quedan en **estado 1 (DECINFO: esperando la cabecera)** para siempre.
+- **Conclusión:** ADXT pide leer la cabecera ADX y esa lectura nunca llega a `sceIoRead`. Eso explica el **silencio** (que el usuario confirmó a mano con el mando: no hay sonido) y la **pantalla negra**, porque la escena espera a que terminen esos sonidos.
+
+**Siguiente**: seguir la cadena ADXT → ADXF / CRI File System ADX → cola de CRI FS → hilo `CRI FS File Access 0` (espera el event flag 367 con modo 0x21). Ver dónde se pierde la petición: funciones nuevas del perfil en el rango de CRI (0x08B7xxxx–0x08BBxxxx), semántica de los event flags (patrón y borrado) y el servidor de CRI.
+
 ### Perfil de funciones (parche `0005`)
 
 - `cmake -DDIVAEX_TRACE=ON` compila el C generado con `PSPRECOMP_TRACE` en un build aparte (`build/game-trace`).

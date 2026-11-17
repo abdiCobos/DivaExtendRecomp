@@ -124,8 +124,24 @@ static void turbo_poll(void) {
     psp_display_set_refresh_rate(want ? ORIGINAL_REFRESH_HZ * TURBO_FACTOR : ORIGINAL_REFRESH_HZ);
 }
 
+/* DIVAEX_ADX=1: estado de la lista de recursos que espera la escena tras NEW GAME
+ * (objeto 0x08D20C60, ver docs/progreso.md): por cada elemento, el estado de su
+ * reproductor ADXT (byte handle+1: 0 parado, 1 cabecera, 2 preparando,
+ * 3 reproduciendo, 4 fin de decodificación, 5 fin de reproducción, 6 error). */
+static void adx_report(void) {
+    const uint32_t obj = 0x08D20C60u;
+    const uint32_t n = psp_read32(obj + 4), flags = psp_read8(obj + 200), list = psp_read32(obj + 2024);
+    fprintf(stderr, "[adx] lista 0x%08X: %u elementos, flags 0x%02X, handles en 0x%08X:", obj, n, flags, list);
+    for (uint32_t i = 0; i < n && i < 16 && list; i++) {
+        const uint32_t h = psp_read32(list + 4 * i);
+        fprintf(stderr, " [%u] h=0x%08X stat=%d", i, h, h ? (int)(int8_t)psp_read8(h + 1) : -1);
+    }
+    fprintf(stderr, "\n");
+}
+
 static unsigned __stdcall watchdog(void *arg) {
     (void)arg;
+    const int adx_debug = getenv("DIVAEX_ADX") != NULL;
     const char *prof_env = getenv("DIVAEX_PROF_AT");   /* ms: cuándo empezar a contar funciones */
     const ULONGLONG prof_at = prof_env ? (ULONGLONG)atoi(prof_env) : 0;
     int prof_started = 0;
@@ -147,6 +163,7 @@ static unsigned __stdcall watchdog(void *arg) {
             char shot[1100];
             snprintf(shot, sizeof shot, "%s/frame_%06llums.ppm", g_data_dir,
                      (unsigned long long)(now - g_started_ms));
+            if (adx_debug) adx_report();
             psp_display_capture(shot);
             snprintf(g_gl_shot, sizeof g_gl_shot, "%s/frame_%06llums_gl.ppm", g_data_dir,
                      (unsigned long long)(now - g_started_ms));
@@ -155,7 +172,7 @@ static unsigned __stdcall watchdog(void *arg) {
         }
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
-            if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 50); }
+            if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 0); }
             _Exit(0);
         }
         if (psp_window_closed()) _Exit(0);

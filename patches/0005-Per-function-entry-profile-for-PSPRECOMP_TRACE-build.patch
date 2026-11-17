@@ -1,7 +1,7 @@
 From 854032ba7882db4da3f3ead2fa24fa18674e33f8 Mon Sep 17 00:00:00 2001
 From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 14:56:31 -0700
-Subject: [PATCH 5/5] Per-function entry profile for PSPRECOMP_TRACE builds
+Subject: [PATCH 5/6] Per-function entry profile for PSPRECOMP_TRACE builds
 
 ---
  include/psprecomp/dispatch.h |  4 ++++
