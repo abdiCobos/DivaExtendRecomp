@@ -25,6 +25,23 @@
 
 #include "audio_out.h"
 
+#include <psprecomp/render.h>
+
+/* Captura del lado GL (lo que muestra la ventana), complementaria a la del
+ * framebuffer emulado: un renderizador GL puede dibujar escenas que nunca vuelven
+ * a la VRAM del juego. */
+static char g_gl_shot[1100];
+static void on_gl_shot(const uint8_t *bgra, int w, int h) {
+    FILE *f = fopen(g_gl_shot, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int i = 0; i < w * h; i++) {
+        const uint8_t rgb[3] = { bgra[i * 4 + 2], bgra[i * 4 + 1], bgra[i * 4 + 0] };
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+}
+
 void psp_recomp_register(void); /* generado: build/generated/divaex_register.c */
 
 /* Lo que el sonido tarda en llegar a la tarjeta (el mismo valor que ProjectDivaRecomp). */
@@ -112,11 +129,14 @@ static unsigned __stdcall watchdog(void *arg) {
             snprintf(shot, sizeof shot, "%s/frame_%06llums.ppm", g_data_dir,
                      (unsigned long long)(now - g_started_ms));
             psp_display_capture(shot);
+            snprintf(g_gl_shot, sizeof g_gl_shot, "%s/frame_%06llums_gl.ppm", g_data_dir,
+                     (unsigned long long)(now - g_started_ms));
+            psp_render_gl_take_screenshot(on_gl_shot);
             next += shot_ms;
         }
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
-            if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_trace_dump(); }
+            if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); }
             _Exit(0);
         }
         if (psp_window_closed()) _Exit(0);
@@ -163,6 +183,17 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[host] no se pudo abrir la ventana\n");
         return 1;
     }
+    /* Renderizador: OpenGL 3.3 por defecto (como ProjectDivaRecomp). DIVAEX_RENDERER=software
+     * usa el rasterizador por CPU, para equipos sin OpenGL 3.3. Se elige antes de
+     * psp_ge_set_async(1). DIVAEX_SCALE: 1x a 8x la resolución de la PSP (por defecto 2). */
+    const char *renderer = getenv("DIVAEX_RENDERER");
+    if (!renderer || strcmp(renderer, "software") != 0) {
+        const char *scale = getenv("DIVAEX_SCALE");
+        psp_render_gl_set_scale(scale ? atoi(scale) : 2);
+        if (psp_render_select("gl") == 0) psp_window_set_external(1);
+        else fprintf(stderr, "[host] OpenGL no disponible, se usa el renderizador por software\n");
+    }
+    fprintf(stderr, "[host] renderizador %s\n", psp_render_current()->name);
     psp_ge_set_async(1);
 
     g_mute = getenv("DIVAEX_MUTE") && strcmp(getenv("DIVAEX_MUTE"), "0") != 0;

@@ -134,8 +134,15 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - Con 3 minutos de prueba sigue negro: unos 42 flips/s y unos 135 000 comandos de GE por segundo.
 - **Hipótesis principal:** `psp_display_capture` lee el framebuffer de la memoria emulada, y el renderizador GL podría estar dibujando solo en la ventana (por ejemplo, una escena 3D sin copiarla a la VRAM emulada). Comprobar la ventana real o una captura del lado GL (`psp_render_gl_take_screenshot`).
 
+**Renderizador OpenGL** (2026-11-17): el host usaba el rasterizador por software de psprecomp. Ahora elige `gl` (OpenGL 3.3, como ProjectDivaRecomp) a 2x (960×544). `DIVAEX_RENDERER=software` vuelve al de CPU y `DIVAEX_SCALE=1..8` cambia la resolución. Las capturas `frame_*_gl.ppm` salen del lado GL, es decir, de lo que muestra la ventana.
+- **Con GL, NEW GAME también da negro en la ventana real**, así que el negro es de verdad.
+- `DIVAEX_DUMP=1` ahora vuelca también los contadores de llamadas HLE. Comparando el título (34 s) con el negro (60 s), **no aparece ninguna llamada nueva** tras NEW GAME: sigue el mismo bucle (GE, pantalla, `sceCtrlPeek`, `sceUmdGetDriveStat`, audio) y llama mucho a `sceKernelGetSystemTimeWide`.
+- Hipótesis: el juego espera algo de su propia lógica, como un temporizador o un estado. Relacionado con el ritmo anómalo de unos 220 vblanks/s.
+
 **Siguiente**
-1. Pantalla negra tras NEW GAME: ver la ventana real o capturar desde GL. Si de verdad es negro, revisar qué espera el juego (`PSPRECOMP_TRACE_GE`, traza de funciones).
+1. Pantalla negra tras NEW GAME:
+   - Revisar el ritmo de vblank (unos 220/s contra 60) y el reloj (`GetSystemTimeWide`).
+   - Seguir en Ghidra la máquina de estados del menú, a partir de lo que pasa al confirmar NEW GAME.
 2. Escuchar el audio con `-Sound`.
 3. Ritmo: hay unos 220 vblanks/s contados contra 60 esperados. Revisarlo.
 2. Primer `emit` a `build/generated/` y un host mínimo que cargue el módulo.
