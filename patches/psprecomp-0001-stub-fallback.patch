@@ -1,0 +1,90 @@
+From e982d3f0e80d13b47ec22bce0c88eee119ce6f3f Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 12:14:53 -0700
+Subject: [PATCH] allegrexrecomp: find import stubs via module_info when
+ section names are blank
+
+---
+ tools/allegrexrecomp/container.c | 43 +++++++++++++++++++++++++++++---
+ 1 file changed, 40 insertions(+), 3 deletions(-)
+
+diff --git a/tools/allegrexrecomp/container.c b/tools/allegrexrecomp/container.c
+index b177c50..8c4366e 100644
+--- a/tools/allegrexrecomp/container.c
++++ b/tools/allegrexrecomp/container.c
+@@ -257,6 +257,41 @@ int psp_header_parse(const uint8_t *d, size_t len, psp_header *out) {
+ 
+ /* ---- ELF / PRX ----------------------------------------------------------- */
+ 
++/* Fallback for modules whose section-name table is blank (seen on PSN
++ * builds such as NPJH50465, where the table is all zeros): find the import
++ * stubs from module_info instead of from `.sceStub.text`. In a PRX the first
++ * program header's p_paddr is the file offset of module_info; its stub_top /
++ * stub_end list each firmware library, whose stubs are 8-byte thunks at
++ * funcs_p. The stubs sit right after .text, so .text ends where they start. */
++static void elf_stub_fallback(const uint8_t *d, size_t len, elf_info *out) {
++    if (out->stub_size || out->type != 0xFFA0 || out->nsegments == 0) return;
++    uint32_t phoff = rd32(d + 28);
++    if ((size_t)phoff + 32 > len) return;
++    uint32_t mi = rd32(d + phoff + 12) & 0x7FFFFFFF;
++    if ((size_t)mi + 0x34 > len) return;
++    const elf_segment *s0 = &out->seg[0];
++    uint32_t stub_top = rd32(d + mi + 0x2C), stub_end = rd32(d + mi + 0x30);
++    uint32_t lo = 0xFFFFFFFF, hi = 0;
++    for (uint32_t va = stub_top; va + 20 <= stub_end;) {
++        if (va < s0->addr || va - s0->addr + 20 > s0->filesz) return;
++        const uint8_t *e = d + s0->offset + (va - s0->addr);
++        uint32_t step = (uint32_t)e[8] * 4;
++        uint16_t nfunc = rd16(e + 10);
++        uint32_t funcs = rd32(e + 16);
++        if (nfunc && funcs) {
++            if (funcs < lo) lo = funcs;
++            if (funcs + 8u * nfunc > hi) hi = funcs + 8u * nfunc;
++        }
++        va += step ? step : 20;
++    }
++    if (hi <= lo || lo < s0->addr || hi - s0->addr > s0->filesz) return;
++    out->stub_addr = lo;
++    out->stub_offset = s0->offset + (lo - s0->addr);
++    out->stub_size = hi - lo;
++    if (!out->text_from_section && out->text_addr == s0->addr && lo > s0->addr)
++        out->text_size = lo - s0->addr;
++}
++
+ int elf_parse(const uint8_t *d, size_t len, elf_info *out) {
+     if (len < 52 || memcmp(d, "\x7f" "ELF", 4) != 0) return -1;
+     if (d[4] != 1 || d[5] != 1) return -1;   /* ELFCLASS32, ELFDATA2LSB */
+@@ -300,7 +335,7 @@ int elf_parse(const uint8_t *d, size_t len, elf_info *out) {
+     uint16_t shentsize = rd16(d + 46);
+     uint16_t shnum     = rd16(d + 48);
+     uint16_t shstrndx  = rd16(d + 50);
+-    if (!shoff || shentsize < 40 || !shnum || shstrndx >= shnum) return 0;
++    if (!shoff || shentsize < 40 || !shnum || shstrndx >= shnum) goto done;
+ 
+     out->shoff = shoff;
+     out->shentsize = shentsize;
+@@ -308,10 +343,10 @@ int elf_parse(const uint8_t *d, size_t len, elf_info *out) {
+ 
+     /* Locate the section-name string table via its own section header. */
+     size_t strhdr = (size_t)shoff + (size_t)shstrndx * shentsize;
+-    if (strhdr + 40 > len) return 0;
++    if (strhdr + 40 > len) goto done;
+     uint32_t stroff = rd32(d + strhdr + 16);
+     uint32_t strsz  = rd32(d + strhdr + 20);
+-    if ((size_t)stroff + strsz > len) return 0;
++    if ((size_t)stroff + strsz > len) goto done;
+ 
+     out->nsections = shnum;
+ 
+@@ -366,6 +401,8 @@ int elf_parse(const uint8_t *d, size_t len, elf_info *out) {
+             out->modinfo_size = size;
+         }
+     }
++done:
++    elf_stub_fallback(d, len, out);
+     return 0;
+ }
+ 
+-- 
+2.53.0.windows.1
+

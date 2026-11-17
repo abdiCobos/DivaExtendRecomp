@@ -36,8 +36,18 @@ El usuario aprobó compilar y ejecutar psprecomp, pspdecrypt y Ghidra.
 - `allegrexrecomp funcs/cover` informa **0 imports** y detecta funciones de más (73 810). **Causa:** en este EBOOT de PSN la tabla de nombres de secciones (sección 62, offset 0x567FC0, 1161 bytes) viene **en ceros**. psprecomp busca `.sceStub.text` por nombre (`container.c:340`), así que no encuentra la región de stubs ni el final de `.text`.
   - ProjectDivaRecomp no tuvo este problema porque su EBOOT (ULJM, UMD) conserva los nombres. Su `emit` solo añade `--hook <addr>` para sus parches.
 
+## 2026-11-17: repo en GitHub y parche de psprecomp
+
+- Repo: https://github.com/abdiCobos/DivaExtendRecomp (privado, MIT). Primer commit `3fb42ed` subido a `main`.
+- **Parche** `patches/psprecomp-0001-stub-fallback.patch` (aplicado en `refs/Rhalekey_psprecomp-diva`, rama `divaextend-stub-fallback`). Si la tabla de nombres de secciones está vacía, `elf_parse` saca los stubs del `module_info` (`p_paddr` del primer program header → `stub_top`/`stub_end` → `funcs_p`) y recorta `.text` hasta donde empiezan.
+  - Antes: 0 imports, 73 810 funciones, 2.41% de instrucciones inválidas.
+  - Después: **238 imports**, 27 360 funciones, 0.09% inválidas.
+  - Los stubs están en 0x3E3B90–0x3E43D8.
+  - psprecomp sigue recorriendo toda la imagen («120% de .text»). Es intencional, para encontrar inicializadores de C++ fuera de `.text`.
+- Pendiente: decidir si psprecomp entra como submódulo, apuntando a un fork en tu GitHub con este parche, igual que hace ProjectDivaRecomp.
+
 **Siguiente**
-1. Parchear psprecomp para que, sin nombres de sección, saque la región de stubs y el final de `.text` del `module_info` (`stub_top`/`stub_end` → `funcs_p` de cada biblioteca), como hace `scripts/prxinfo.py`. El tamaño de `.text` es el de la sección 1 (0x3E3B90).
+1. Primer `allegrexrecomp emit` → `build/generated/` y revisar los avisos.
 2. Primer `emit` a `build/generated/` y un host mínimo que cargue el módulo.
 3. Stubs para los 42 NIDs que faltan, delegando los triviales (scePower, sceRtc) a Command Code.
 4. Documentar el formato `.dsc` de extend (`docs/formats/dsc.md`).
