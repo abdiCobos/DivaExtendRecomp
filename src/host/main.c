@@ -32,6 +32,7 @@ void psp_recomp_register(void); /* generado: build/generated/divaex_register.c *
 
 static unsigned  g_seconds;
 static ULONGLONG g_started_ms;
+static char      g_data_dir[1024];
 
 static void on_dispatch_miss(uint32_t addr) {
     fprintf(stderr, "[host] salto a dirección desconocida 0x%08X (pc 0x%08X, ra 0x%08X)\n",
@@ -57,6 +58,11 @@ static unsigned __stdcall watchdog(void *arg) {
                     (unsigned long long)((now - g_started_ms) / 1000),
                     (unsigned long long)psp_display_vblanks(), (unsigned long long)psp_display_flips(),
                     (unsigned long long)psp_ge_command_count());
+            /* Una captura del framebuffer cada 5 s (PPM), para ver el arranque. */
+            char shot[1100];
+            snprintf(shot, sizeof shot, "%s/frame_%03llus.ppm", g_data_dir,
+                     (unsigned long long)((now - g_started_ms) / 1000));
+            psp_display_capture(shot);
             next += 5000;
         }
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
@@ -74,6 +80,7 @@ int main(int argc, char **argv) {
     }
     setvbuf(stderr, NULL, _IONBF, 0);
     g_seconds = argc > 4 ? (unsigned)strtoul(argv[4], NULL, 10) : 0;
+    snprintf(g_data_dir, sizeof g_data_dir, "%s", argv[3]);
     SetUnhandledExceptionFilter(on_crash);
 
     char ms[1100];

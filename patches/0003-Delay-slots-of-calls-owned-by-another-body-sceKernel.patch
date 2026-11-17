@@ -1,0 +1,147 @@
+From 90b2e6ca5770fab419045896a2d5181546fefa92 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 12:53:34 -0700
+Subject: [PATCH 3/3] Delay slots of calls owned by another body;
+ sceKernelWaitSemaCB, sceKernelMemset/Memcpy, sceDisplayIsVblank
+
+---
+ src/hle/display.c           |  6 ++++++
+ src/hle/misc.c              | 25 +++++++++++++++++++++++++
+ src/hle/threadman.c         |  1 +
+ tools/allegrexrecomp/emit.c | 30 +++++++++++++++++++++++++++++-
+ 4 files changed, 61 insertions(+), 1 deletion(-)
+
+diff --git a/src/hle/display.c b/src/hle/display.c
+index b121c9b..31462d5 100644
+--- a/src/hle/display.c
++++ b/src/hle/display.c
+@@ -197,10 +197,16 @@ static void hle_WaitVblank(void) {
+     psp_ret(SCE_KERNEL_ERROR_OK);
+ }
+ 
++/* sceDisplayIsVblank: whether the beam is in the vertical blank right now.
++ * Games poll it to pace work; "not in vblank" keeps them on their normal path. */
++static void hle_IsVblank(void) { psp_ret(0); }
++
++
+ static void hle_GetVcount(void) { psp_ret((uint32_t)g_vblank_count); }
+ 
+ void psp_display_register(void) {
+     psp_hle_register(0x984C27E7, "sceDisplay", "sceDisplayWaitVblankStart",   hle_WaitVblank);
++    psp_hle_register(0x4D4E10EC, "sceDisplay", "sceDisplayIsVblank",          hle_IsVblank);
+     psp_hle_register(0x9C6EAAD7, "sceDisplay", "sceDisplayGetVcount",         hle_GetVcount);
+     psp_hle_register(0x0E20F177, "sceDisplay", "sceDisplaySetMode",           hle_SetMode);
+     psp_hle_register(0x289D82FE, "sceDisplay", "sceDisplaySetFrameBuf",       hle_SetFrameBuf);
+diff --git a/src/hle/misc.c b/src/hle/misc.c
+index 0bc28e2..35f1acb 100644
+--- a/src/hle/misc.c
++++ b/src/hle/misc.c
+@@ -17,6 +17,29 @@
+ #include <windows.h>
+ #endif
+ 
++/* sceKernelMemset / sceKernelMemcpy: libc-shaped helpers the firmware exports.
++ * CRIWARE's file system clears its handles with sceKernelMemset; a stub that
++ * returns 0 leaves them full of garbage (NPJH50465: a null write in the
++ * "CRI Server Manager" thread). Byte loops through the memory API keep them
++ * correct across mirrors and region boundaries. */
++static void hle_KernelMemset(void) {
++    const uint32_t dst = psp_arg(0), n = psp_arg(2);
++    const uint8_t v = (uint8_t)psp_arg(1);
++    uint8_t *p = (uint8_t *)psp_mem_ptr(dst, n);
++    if (p) memset(p, v, n);
++    else for (uint32_t i = 0; i < n; i++) psp_write8(dst + i, v);
++    psp_ret(dst);
++}
++
++static void hle_KernelMemcpy(void) {
++    const uint32_t dst = psp_arg(0), src = psp_arg(1), n = psp_arg(2);
++    uint8_t *d = (uint8_t *)psp_mem_ptr(dst, n);
++    const uint8_t *s = (const uint8_t *)psp_mem_ptr(src, n);
++    if (d && s) memmove(d, s, n);
++    else for (uint32_t i = 0; i < n; i++) psp_write8(dst + i, psp_read8(src + i));
++    psp_ret(dst);
++}
++
+ /* ---- Kernel_Library ------------------------------------------------------
+  * Interrupt masking. The mask belongs to the *thread* that opened the critical
+  * section, not to the machine: with several guest threads on one CPU, a global
+@@ -492,6 +515,8 @@ void psp_misc_init(void) { psp_misc_reset(); }
+ 
+ void psp_misc_register(void) {
+     psp_hle_register(0x092968F4, "Kernel_Library", "sceKernelCpuSuspendIntr", hle_CpuSuspendIntr);
++    psp_hle_register(0xA089ECA4, "Kernel_Library", "sceKernelMemset",         hle_KernelMemset);
++    psp_hle_register(0x1839852A, "Kernel_Library", "sceKernelMemcpy",         hle_KernelMemcpy);
+     psp_hle_register(0x5F10D406, "Kernel_Library", "sceKernelCpuResumeIntr",  hle_CpuResumeIntr);
+ 
+     psp_hle_register(0x79D1C3FA, "UtilsForUser", "sceKernelDcacheWritebackAll",           hle_CacheOp);
+diff --git a/src/hle/threadman.c b/src/hle/threadman.c
+index 4bc5086..a71903e 100644
+--- a/src/hle/threadman.c
++++ b/src/hle/threadman.c
+@@ -1963,6 +1963,7 @@ void psp_threadman_register(void) {
+     psp_hle_register(0x28B6489C, "ThreadManForUser", "sceKernelDeleteSema",              hle_DeleteSema);
+     psp_hle_register(0x3F53E640, "ThreadManForUser", "sceKernelSignalSema",              hle_SignalSema);
+     psp_hle_register(0x4E3A1105, "ThreadManForUser", "sceKernelWaitSema",                hle_WaitSema);
++    psp_hle_register(0x6D212BAC, "ThreadManForUser", "sceKernelWaitSemaCB",              hle_WaitSema);
+     psp_hle_register(0x58B1F937, "ThreadManForUser", "sceKernelPollSema",                hle_PollSema);
+     psp_hle_register(0x8FFDF9A2, "ThreadManForUser", "sceKernelCancelSema",              hle_CancelSema);
+ 
+diff --git a/tools/allegrexrecomp/emit.c b/tools/allegrexrecomp/emit.c
+index c3b2489..db17ea8 100644
+--- a/tools/allegrexrecomp/emit.c
++++ b/tools/allegrexrecomp/emit.c
+@@ -696,6 +696,14 @@ static void mark_labels(ectx *c, const a_func *fn) {
+          * back to it has somewhere to land through dispatch; see jr $ra. */
+         if (in.is_call && !in.is_get_pc && owned_by(an, a + 8, owner))
+             c->is_label[widx(an, a + 8)] = 1;
++        /* A call whose delay slot another body owns: the caller runs a copy of
++         * the slot, then resumes at the return site in whichever body owns it,
++         * so that site needs a label (and with it a psp_at_ thunk). */
++        if (in.is_call && !in.is_get_pc && in.has_delay_slot &&
++            !owned_by(an, a + 4, owner) &&
++            a + 8 >= an->base && a + 8 < an->base + an->size &&
++            an->owner[widx(an, a + 8)] != A_NO_OWNER)
++            c->is_label[widx(an, a + 8)] = 1;
+     }
+ 
+     /* A delay slot can also be somebody's branch target. Arriving through the
+@@ -1025,7 +1033,13 @@ static void emit_function(ectx *c, const a_func *fn) {
+              * may write that register -- `jalr $t5` / `addiu $t5,$t5,8` calls
+              * the OLD $t5. Capture it first, as a branch captures `_c`. */
+             if (in.is_indirect) fprintf(f, "    { uint32_t _t = %s;\n", RN[in.rs]);
+-            if (have_slot) { comment(c, &slot); emit_simple(c, &slot, "    "); }
++            /* A slot another body owns still runs before the callee: discovery
++             * split the address (a relocation that only looks like a code
++             * pointer), not the hardware. Without this copy the call ran with
++             * a stale argument: NPJH50465 0x1D84C `jal memset` / `ori $a2,1`
++             * cleared 0xFED078A6 bytes instead of one. */
++            const int foreign_slot = !have_slot && taken_slot;
++            if (have_slot || foreign_slot) { comment(c, &slot); emit_simple(c, &slot, "    "); }
+             /* Set $ra.
+              *
+              * Recompiled calls are C calls and `jr $ra` is emitted as `return`,
+@@ -1053,6 +1067,20 @@ static void emit_function(ectx *c, const a_func *fn) {
+             else                emit_static_call(c, in.target);
+             fprintf(f, "    PSP_CALL_END(0x%08Xu);\n", link ? a + 8 : 0u);
+             if (in.is_indirect) fprintf(f, "    }\n");
++            if (foreign_slot) {
++                /* Resume after the slot, which already ran: falling into the
++                 * body that owns it would run it twice. */
++                const uint32_t after = a + 8;
++                if (is_function(an, after))
++                    fprintf(f, "    psp_func_%08X();\n    return;\n", after);
++                else if (after < an->base + an->size && c->is_label[widx(an, after)] &&
++                         !c->is_slot[widx(an, after)])
++                    fprintf(f, "    psp_at_%08X();\n    return;\n", after);
++                else
++                    fprintf(f, "    psp_dispatch(0x%08Xu);\n    return;\n", after);
++                last_terminal = 1;
++                continue;
++            }
+             if (have_slot && c->is_label[widx(an, a + 4)]) emit_slot_alias(c, a, &slot, 1);
+             if (have_slot) a += 4;               /* see the branch case above */
+             continue;
+-- 
+2.53.0.windows.1
+

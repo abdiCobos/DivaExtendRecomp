@@ -80,8 +80,34 @@ Comando: `build/game/diva_extend.exe <eboot descifrado> game/jp game/data 30`. L
   - Hipótesis: el juego pide la memoria libre o el tamaño de la partición (sysmem) y el valor no encaja con el mapa que fija el host (`MODULE_SPAN 0x01800000`, `USER_MEMORY_END 0x0A000000`).
   - Hay que revisar en Ghidra la función que llama en 0x0001D854 y las llamadas a sysmem previas.
 
+## 2026-11-17: ¡el juego arranca y dibuja!
+
+**Causas raíz encontradas**
+1. **Delay slot de llamadas** (parche `0003`). Un `jal` cuyo delay slot pertenecía a otra función «falsa» se emitía sin ejecutar el slot. Ejemplo: en 0x1D84C, `jal memset` / `ori $a2,1` borraba 0xFED078A6 bytes en vez de uno. Ahora el emisor ejecuta una copia del slot antes de la llamada y retoma en a+8.
+2. **El EBOOT es un PRX reubicable y psprecomp no reubica.** Su cargador (`src/module.c`) carga solo el primer PT_LOAD, en su dirección tal cual, sin aplicar reubicaciones. Funciona con el primer DIVA (EBOOT de dirección fija), pero no con extend: 2 segmentos y 189 102 reubicaciones, 8154 de ellas relativas al segmento de datos.
+   - Además, las semillas HI16/LO16 de psprecomp ignoran el segmento base, así que las referencias a datos se tomaban por punteros a código y creaban funciones falsas. Esa era la causa de fondo del punto 1.
+   - **Solución:** `scripts/prxreloc.py` reubica el PRX en 0x08804000 (algoritmo de PPSSPP: R_MIPS_32/26/HI16/LO16 de tipo A) y escribe un ELF con un solo PT_LOAD contiguo y las reubicaciones con `r_offset` absoluto, para seguir usándolas como semillas. Resultado: `gp` 0x08D73DA8 y 23 729 funciones (antes 27 360, muchas falsas).
+3. **HLE que faltaba** (parche `0003`): `sceKernelWaitSemaCB` (alias de WaitSema), `sceKernelMemset` y `sceKernelMemcpy` (el sistema de archivos de CRI limpia sus estructuras con ellas; el stub las dejaba con basura) y `sceDisplayIsVblank` (devuelve 0).
+
+**Pipeline actual**
+```
+python scripts/prxreloc.py game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.BIN game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf
+build/allegrexrecomp/.../allegrexrecomp.exe emit <reloc.elf> build/generated divaex
+cmake --build build/game --target diva_extend
+build/game/diva_extend.exe <reloc.elf> game/jp game/data 40
+```
+El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2png.py` las convierte a PNG.
+
+**Resultado (40 s)**
+- Arrancan los hilos `user_main`, `igPSPPowerManager` (motor Alchemy), CRI FS (File Access, Memory File System, Data Decompression, Server Manager), CRI ADX (Audio, File, Idle, Wave out) y `SceWaveMain`.
+- 981 flips y 372 513 comandos de la GE.
+- **Muestra el logo «Presented by SEGA» y la pantalla de aviso de autoguardado, que espera ○.** Sin caídas.
+- Siguen faltando: `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode` y `sceNpDrmSetLicenseeKey`. Las tres son inofensivas con su retorno 0.
+
 **Siguiente**
-1. Analizar 0x0001D854 en Ghidra (`build/ghidra/DivaExtend.gpr`, dirección + 0x08804000) y la llamada a sysmem que fija el rango.
+1. Entrada: comprobar que el teclado o el mando llegan a `sceCtrl` (pulsar ○ en el aviso).
+2. Audio: el host aún no conecta un sink (`psp_audio_set_sink`).
+3. Ritmo: hay unos 190 vblanks/s contados contra 60 esperados. Revisarlo.
 2. Primer `emit` a `build/generated/` y un host mínimo que cargue el módulo.
 3. Stubs para los 42 NIDs que faltan, delegando los triviales (scePower, sceRtc) a Command Code.
 4. Documentar el formato `.dsc` de extend (`docs/formats/dsc.md`).
