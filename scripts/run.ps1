@@ -4,8 +4,9 @@
 #
 # -Auto pulsa ○ cada 3 s desde el segundo 20 (DIVAEX_AUTO=1).
 # -Keys "up,circle,..." pulsa esa secuencia, un botón cada 3 s desde el segundo 20.
+# Sin -Sound, el audio corre a volumen cero (DIVAEX_MUTE=1).
 # Log: build\game\run.txt. Capturas: game\data\frame_NNNs.png (fuera de git).
-param([int]$Seconds = 40, [switch]$Auto, [string]$Keys = "", [switch]$NoBuild)
+param([int]$Seconds = 40, [switch]$Auto, [string]$Keys = "", [switch]$NoBuild, [switch]$Sound)
 
 $R  = Split-Path -Parent $PSScriptRoot
 $Tc = Join-Path $env:LOCALAPPDATA "DivaExtendRecomp\toolchain"
@@ -20,6 +21,7 @@ if (-not $NoBuild) {
     }
 }
 Remove-Item "$R\game\data\frame_*" -ErrorAction SilentlyContinue
+$env:DIVAEX_MUTE = if ($Sound) { "0" } else { "1" }
 $env:DIVAEX_AUTO = if ($Keys) { $Keys } elseif ($Auto) { "1" } else { "0" }
 $p = Start-Process -FilePath "$R\build\game\diva_extend.exe" -WorkingDirectory "$R\build\game" `
     -ArgumentList "`"$E`"", "`"$R\game\jp`"", "`"$R\game\data`"", "$Seconds" `

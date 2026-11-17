@@ -19,7 +19,7 @@ set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado"
 file(GLOB DIVAEX_GEN CONFIGURE_DEPENDS "${DIVAEX_GEN_DIR}/*.c")
 
 if(DIVAEX_GEN)
-    add_executable(diva_extend src/host/main.c ${DIVAEX_GEN})
+    add_executable(diva_extend src/host/main.c src/host/audio_out.c ${DIVAEX_GEN})
     target_include_directories(diva_extend PRIVATE "${DIVAEX_GEN_DIR}")
     target_link_libraries(diva_extend PRIVATE psprecomp winmm gdi32 user32)
     set_source_files_properties(${DIVAEX_GEN} PROPERTIES

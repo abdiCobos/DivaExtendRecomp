@@ -23,7 +23,19 @@
 #include <string.h>
 #include <windows.h>
 
+#include "audio_out.h"
+
 void psp_recomp_register(void); /* generado: build/generated/divaex_register.c */
+
+/* Lo que el sonido tarda en llegar a la tarjeta (el mismo valor que ProjectDivaRecomp). */
+#define AUDIO_LEAD_US 46000u
+
+/* DIVAEX_MUTE=1: el audio sigue su ritmo real, pero a volumen cero (pruebas sin manos). */
+static int g_mute;
+static void audio_sink(int slot, const int16_t *samples, uint32_t frames, int stereo, uint32_t vl, uint32_t vr) {
+    if (g_mute) vl = vr = 0;
+    audio_out_submit(slot, samples, frames, stereo, vl, vr);
+}
 
 #define MODULE_SPAN         0x01800000u
 #define USER_MEMORY_END     0x0A000000u
@@ -104,6 +116,7 @@ static unsigned __stdcall watchdog(void *arg) {
         }
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
+            if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_trace_dump(); }
             _Exit(0);
         }
         if (psp_window_closed()) _Exit(0);
@@ -151,6 +164,11 @@ int main(int argc, char **argv) {
         return 1;
     }
     psp_ge_set_async(1);
+
+    g_mute = getenv("DIVAEX_MUTE") && strcmp(getenv("DIVAEX_MUTE"), "0") != 0;
+    audio_out_start();
+    psp_audio_set_sink(audio_sink);
+    psp_audio_set_lead(AUDIO_LEAD_US);
 
     g_started_ms = GetTickCount64();
     _beginthreadex(NULL, 0, watchdog, NULL, 0, NULL);

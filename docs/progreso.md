@@ -123,12 +123,20 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. LOAD GAME sin partida: `savedata` en modo 4 (LISTLOAD) devuelve «no data», como debe.
 5. **NEW GAME → pantalla negra.** El juego sigue vivo: unos 50 flips/s, la GE trabaja, no hay caídas y no aparecen funciones del sistema nuevas sin implementar.
 
+**Audio**: `src/host/audio_out.c` copiado de ProjectDivaRecomp (MIT, waveOut, sin dependencias) y conectado con `psp_audio_set_sink`.
+- `DIVAEX_MUTE=1` deja el audio a su ritmo real pero a volumen cero. `scripts/run.ps1` lo activa salvo que se pase `-Sound`.
+- El sonido real todavía no se ha escuchado.
+
+**Depuración de la pantalla negra tras NEW GAME** (pendiente)
+- No es el audio: con salida de audio sigue en negro.
+- No es la lectura de archivos: con `PSPRECOMP_TRACE_IO=1`, los 5 CPK se abren al arrancar y después de NEW GAME no se abre nada. No se abre ningún `.pmf`.
+- `DIVAEX_DUMP=1` vuelca los hilos al final. Todos ciclan con normalidad (`user_main` en su bucle de frames) y `CRI FS Data Decompression` estaba en la CPU en el momento del volcado.
+- Con 3 minutos de prueba sigue negro: unos 42 flips/s y unos 135 000 comandos de GE por segundo.
+- **Hipótesis principal:** `psp_display_capture` lee el framebuffer de la memoria emulada, y el renderizador GL podría estar dibujando solo en la ventana (por ejemplo, una escena 3D sin copiarla a la VRAM emulada). Comprobar la ventana real o una captura del lado GL (`psp_render_gl_take_screenshot`).
+
 **Siguiente**
-1. Investigar la pantalla negra tras NEW GAME. Candidatos:
-   - Un vídeo (sceMpeg sin FFmpeg: el build no lo trae).
-   - Lectura de archivos de CRI (revisar qué abre `sceIo`).
-   - La creación de la partida.
-2. Audio: el host aún no conecta un sink (`psp_audio_set_sink`).
+1. Pantalla negra tras NEW GAME: ver la ventana real o capturar desde GL. Si de verdad es negro, revisar qué espera el juego (`PSPRECOMP_TRACE_GE`, traza de funciones).
+2. Escuchar el audio con `-Sound`.
 3. Ritmo: hay unos 220 vblanks/s contados contra 60 esperados. Revisarlo.
 2. Primer `emit` a `build/generated/` y un host mínimo que cargue el módulo.
 3. Stubs para los 42 NIDs que faltan, delegando los triviales (scePower, sceRtc) a Command Code.
