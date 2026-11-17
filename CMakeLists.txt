@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.16)
+project(DivaExtendRecomp C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+# El código generado depende de la aritmética de MIPS: enteros que desbordan y
+# memoria accedida con cualquier tipo.
+add_compile_options(-fno-sanitize=undefined -fwrapv -fno-strict-aliasing)
+
+# psprecomp: de momento la copia parcheada en refs/ (ver patches/). Más adelante,
+# un submódulo en third_party/psprecomp.
+set(PSPRECOMP_DIR "${CMAKE_SOURCE_DIR}/refs/Rhalekey_psprecomp-diva" CACHE PATH "psprecomp")
+set(PSPRECOMP_REAL_THREADS ON CACHE BOOL "El juego necesita hilos reales" FORCE)
+add_subdirectory(${PSPRECOMP_DIR} psprecomp)
+
+# C generado desde tu EBOOT: nunca va a git.
+set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")
+file(GLOB DIVAEX_GEN CONFIGURE_DEPENDS "${DIVAEX_GEN_DIR}/*.c")
+
+if(DIVAEX_GEN)
+    add_executable(diva_extend src/host/main.c ${DIVAEX_GEN})
+    target_include_directories(diva_extend PRIVATE "${DIVAEX_GEN_DIR}")
+    target_link_libraries(diva_extend PRIVATE psprecomp winmm gdi32 user32)
+    set_source_files_properties(${DIVAEX_GEN} PROPERTIES
+        COMPILE_OPTIONS "-O2;-w"
+        COMPILE_DEFINITIONS PSPRECOMP_FAST_MEMORY)
+    # Las llamadas del juego se anidan como llamadas del host: la pila del hilo
+    # de arranque necesita el mismo tamaño que la de los hilos del juego.
+    target_link_options(diva_extend PRIVATE -Wl,--stack,67108864)
+endif()

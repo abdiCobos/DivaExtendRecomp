@@ -1,0 +1,119 @@
+/* DivaExtendRecomp: host mínimo para el primer arranque.
+ *
+ * Carga el EBOOT descifrado, registra el código recompilado, abre la ventana y
+ * arranca el módulo. Un watchdog cierra el proceso tras N segundos y escribe el
+ * estado en stderr, para depurar el arranque por iteraciones.
+ *
+ * Adaptado de src/host/main.c de ProjectDivaRecomp (MIT, Rhalekey), sin sus
+ * extras (traducción, mods, opciones...), que se añadirán después.
+ *
+ *   diva_extend <eboot.elf> <carpeta del disco> <carpeta de datos> [segundos]
+ */
+#include <psprecomp/cpu.h>
+#include <psprecomp/dispatch.h>
+#include <psprecomp/hle.h>
+#include <psprecomp/mem.h>
+#include <psprecomp/module.h>
+#include <psprecomp/window.h>
+
+#include <direct.h>
+#include <process.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+
+void psp_recomp_register(void); /* generado: build/generated/divaex_register.c */
+
+#define MODULE_SPAN         0x01800000u
+#define USER_MEMORY_END     0x0A000000u
+#define START_STACK_SIZE    0x00040000u
+#define ORIGINAL_REFRESH_HZ 59.94
+
+static unsigned  g_seconds;
+static ULONGLONG g_started_ms;
+
+static void on_dispatch_miss(uint32_t addr) {
+    fprintf(stderr, "[host] salto a dirección desconocida 0x%08X (pc 0x%08X, ra 0x%08X)\n",
+            addr, psp_cpu.pc, psp_cpu.r[PSP_REG_RA]);
+    _Exit(3);
+}
+
+static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
+    fprintf(stderr, "[host] excepción 0x%08lX en %p (pc guest 0x%08X, ra 0x%08X)\n",
+            e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress,
+            psp_cpu.pc, psp_cpu.r[PSP_REG_RA]);
+    _Exit(4);
+}
+
+static unsigned __stdcall watchdog(void *arg) {
+    (void)arg;
+    ULONGLONG next = g_started_ms + 5000;
+    for (;;) {
+        Sleep(100);
+        const ULONGLONG now = GetTickCount64();
+        if (now >= next) {
+            fprintf(stderr, "[host] %llus  vblanks %llu  flips %llu  ge cmds %llu\n",
+                    (unsigned long long)((now - g_started_ms) / 1000),
+                    (unsigned long long)psp_display_vblanks(), (unsigned long long)psp_display_flips(),
+                    (unsigned long long)psp_ge_command_count());
+            next += 5000;
+        }
+        if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
+            fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
+            _Exit(0);
+        }
+        if (psp_window_closed()) _Exit(0);
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc < 4) {
+        fprintf(stderr, "uso: %s <eboot.elf> <carpeta del disco> <carpeta de datos> [segundos]\n", argv[0]);
+        return 2;
+    }
+    setvbuf(stderr, NULL, _IONBF, 0);
+    g_seconds = argc > 4 ? (unsigned)strtoul(argv[4], NULL, 10) : 0;
+    SetUnhandledExceptionFilter(on_crash);
+
+    char ms[1100];
+    snprintf(ms, sizeof ms, "%s/ms", argv[3]);
+    _mkdir(argv[3]);
+    _mkdir(ms);
+
+    if (psp_mem_init() != 0) { fprintf(stderr, "[host] no se pudo iniciar la memoria\n"); return 1; }
+    psp_module m;
+    if (psp_module_load(argv[1], MODULE_SPAN, &m) != 0) return 1;
+    psp_cpu_reset();
+    psp_hle_init();
+    psp_threadman_set_realtime(1);
+    psp_set_miss_handler(on_dispatch_miss);
+    psp_display_set_refresh_rate(ORIGINAL_REFRESH_HZ);
+
+    psp_sysmem_set_range((m.mem_end + 0xFFFu) & ~0xFFFu, USER_MEMORY_END);
+    const uint32_t stack = psp_sysmem_alloc(START_STACK_SIZE, 1);
+    if (!stack) { fprintf(stderr, "[host] sin memoria para la pila inicial\n"); return 1; }
+    m.stack_top = stack + START_STACK_SIZE - 16;
+
+    psp_io_set_root(argv[3]);
+    psp_io_set_disc_root(argv[2]);
+    psp_recomp_register();
+    fprintf(stderr, "[host] módulo 0x%08X..0x%08X  entry 0x%08X  gp 0x%08X  %d constructores  %u funciones\n",
+            m.base, m.mem_end, m.entry, m.gp, m.nctors, psp_dispatch_count());
+
+    if (psp_window_start("DivaExtendRecomp", 2) != 0) {
+        fprintf(stderr, "[host] no se pudo abrir la ventana\n");
+        return 1;
+    }
+    psp_ge_set_async(1);
+
+    g_started_ms = GetTickCount64();
+    _beginthreadex(NULL, 0, watchdog, NULL, 0, NULL);
+    const uint32_t result = psp_module_start(&m);
+    fprintf(stderr, "[host] module_start devolvió 0x%08X\n", result);
+
+    for (;;) {
+        psp_display_wait_vblank();
+        psp_intr_tick();
+    }
+}

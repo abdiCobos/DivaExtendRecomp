@@ -46,8 +46,42 @@ El usuario aprobó compilar y ejecutar psprecomp, pspdecrypt y Ghidra.
   - psprecomp sigue recorriendo toda la imagen («120% de .text»). Es intencional, para encontrar inicializadores de C++ fuera de `.text`.
 - Pendiente: decidir si psprecomp entra como submódulo, apuntando a un fork en tu GitHub con este parche, igual que hace ProjectDivaRecomp.
 
+## 2026-11-17: C generado y primer build
+
+- `allegrexrecomp emit <eboot> build/generated divaex` tarda 13 s. Genera 432 archivos (147 MB): `divaex_funcs_000..427.c` (27 360 funciones, 137 774 entradas interiores), `divaex_imports.c` (238 imports) y `divaex_register.c` (`psp_recomp_register`).
+- **Trampas** (`psp_unimplemented`): 4650 en total, pero **todas** las VFPU sin decodificar (2734) y las instrucciones desconocidas están **fuera de `.text`**, es decir, datos que se tomaron por código.
+  - Dentro de `.text` solo hay 238 `break`, que son asserts del propio juego. **Todo el código real se traduce, VFPU incluido.**
+- Compila con Zig (`-O2 -w -fwrapv -fno-strict-aliasing -DPSPRECOMP_FAST_MEMORY`). El archivo más pesado tarda unos 22 s.
+- `src/host/main.c`: host mínimo adaptado de ProjectDivaRecomp (MIT), sin extras. Carga el módulo, registra las funciones, abre la ventana, arranca el módulo y lanza un watchdog que muestra estadísticas cada 5 s y cierra tras N segundos.
+- `CMakeLists.txt`: compila `diva_extend` con psprecomp desde `refs/` (parcheado) y el C de `build/generated/`.
+
+### Parches de psprecomp (`patches/`, sobre `4dd4242` de Rhalekey/psprecomp `diva-recomp`)
+
+1. `0001`: stubs de imports desde `module_info` cuando la tabla de nombres de secciones está en blanco.
+2. `0002`:
+   - El respaldo también localiza el propio `module_info`. Sin él, `emit` no leía la tabla de NIDs y los 238 thunks salían como «unlisted import».
+   - El emisor escribe al final de la función las etiquetas que el cuerpo no llegó a emitir, porque se detiene en el primer hueco interior de otra función. Cada una lleva una trampa `psp_unimplemented(…, "label not emitted")`. Hay 20, todas en datos tomados por código, y antes rompían la compilación de 3 archivos.
+
+Para aplicarlos: `git am patches/*.patch` sobre un clon de psprecomp en la rama `diva-recomp`, en el commit `4dd4242`.
+
+### Build
+
+- `cmake --build build/game --target diva_extend` (Zig, Ninja). El build completo tarda unos 6–7 minutos y genera `build/game/diva_extend.exe` (53 MB).
+- Necesita `SDL3.dll` 3.4.18 (win32-x64, SHA256 `75C2C0FC…5F2C`) junto al exe, descargado de libsdl-org/SDL.
+
+### Primer arranque (30 s)
+
+Comando: `build/game/diva_extend.exe <eboot descifrado> game/jp game/data 30`. Log en `build/game/run.txt`.
+
+- El módulo `PdvApp` carga en 0x00000000–0x00567DB4 y registra 165 344 funciones con sus entradas.
+- `module_start` devuelve 0 y crea y arranca el hilo `user_main` (entry 0x001C1A80).
+- Falta `sceKernelSetCompiledSdkVersion603_605` (0x1B4217BC). Es inofensivo, porque devuelve 0.
+- **Bloqueo actual:** desde `ra=0x0001D854`, un bucle de escritura de bytes (memset/memclr) llega a `0x01800000` (= `MODULE_SPAN`) y sigue. El destino final se calcula como `0x01800000` (`t0`) y el tamaño sale negativo (`a2=0xFED078A6`). Después hay un desbordamiento de pila del host (0xC00000FD).
+  - Hipótesis: el juego pide la memoria libre o el tamaño de la partición (sysmem) y el valor no encaja con el mapa que fija el host (`MODULE_SPAN 0x01800000`, `USER_MEMORY_END 0x0A000000`).
+  - Hay que revisar en Ghidra la función que llama en 0x0001D854 y las llamadas a sysmem previas.
+
 **Siguiente**
-1. Primer `allegrexrecomp emit` → `build/generated/` y revisar los avisos.
+1. Analizar 0x0001D854 en Ghidra (`build/ghidra/DivaExtend.gpr`, dirección + 0x08804000) y la llamada a sysmem que fija el rango.
 2. Primer `emit` a `build/generated/` y un host mínimo que cargue el módulo.
 3. Stubs para los 42 NIDs que faltan, delegando los triviales (scePower, sceRtc) a Command Code.
 4. Documentar el formato `.dsc` de extend (`docs/formats/dsc.md`).

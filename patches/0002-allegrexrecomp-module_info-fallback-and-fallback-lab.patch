@@ -1,0 +1,106 @@
+From 395a3e3201f75a65724ee844cc958d61a57a2880 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 12:40:32 -0700
+Subject: [PATCH 2/2] allegrexrecomp: module_info fallback and fallback labels
+ for unemitted targets
+
+---
+ tools/allegrexrecomp/container.c | 10 +++++++++-
+ tools/allegrexrecomp/emit.c      | 27 ++++++++++++++++++++++++++-
+ 2 files changed, 35 insertions(+), 2 deletions(-)
+
+diff --git a/tools/allegrexrecomp/container.c b/tools/allegrexrecomp/container.c
+index 8c4366e..d94d5f5 100644
+--- a/tools/allegrexrecomp/container.c
++++ b/tools/allegrexrecomp/container.c
+@@ -264,12 +264,20 @@ int psp_header_parse(const uint8_t *d, size_t len, psp_header *out) {
+  * stub_end list each firmware library, whose stubs are 8-byte thunks at
+  * funcs_p. The stubs sit right after .text, so .text ends where they start. */
+ static void elf_stub_fallback(const uint8_t *d, size_t len, elf_info *out) {
+-    if (out->stub_size || out->type != 0xFFA0 || out->nsegments == 0) return;
++    if (out->type != 0xFFA0 || out->nsegments == 0) return;
+     uint32_t phoff = rd32(d + 28);
+     if ((size_t)phoff + 32 > len) return;
+     uint32_t mi = rd32(d + phoff + 12) & 0x7FFFFFFF;
+     if ((size_t)mi + 0x34 > len) return;
+     const elf_segment *s0 = &out->seg[0];
++    /* module_info itself: without it, emit never reads the import table and
++     * every thunk becomes an "unlisted import" trap. */
++    if (!out->modinfo_size && mi >= s0->offset && mi - s0->offset < s0->filesz) {
++        out->modinfo_offset = mi;
++        out->modinfo_addr = s0->addr + (mi - s0->offset);
++        out->modinfo_size = 0x34;
++    }
++    if (out->stub_size) return;
+     uint32_t stub_top = rd32(d + mi + 0x2C), stub_end = rd32(d + mi + 0x30);
+     uint32_t lo = 0xFFFFFFFF, hi = 0;
+     for (uint32_t va = stub_top; va + 20 <= stub_end;) {
+diff --git a/tools/allegrexrecomp/emit.c b/tools/allegrexrecomp/emit.c
+index 12f97e0..c3b2489 100644
+--- a/tools/allegrexrecomp/emit.c
++++ b/tools/allegrexrecomp/emit.c
+@@ -54,6 +54,12 @@ typedef struct {
+     int nentries, centries;
+ } ectx;
+ 
++/* Labels actually written for the function being emitted (per word). A body
++ * stops emitting at an interior gap, so a label marked for a branch or for the
++ * entry switch can go unwritten; see the fallback at the end of emit_function. */
++static uint8_t *g_label_out;
++static uint32_t g_label_out_n;
++
+ static void entry_push(ectx *c, uint32_t a) {
+     if (c->nentries == c->centries) {
+         int n = c->centries ? c->centries * 2 : 1024;
+@@ -638,6 +644,7 @@ static void emit_slot_alias(ectx *c, uint32_t a, const a_insn *slot, int falls_t
+         else                            fprintf(c->out, "    return;\n");
+     }
+     fprintf(c->out, "L_%08X:\n", a + 4);
++    if (g_label_out) g_label_out[widx(c->an, a + 4)] = 1;
+     comment(c, slot);
+     emit_simple(c, slot, "    ");
+ }
+@@ -717,6 +724,13 @@ static void emit_function(ectx *c, const a_func *fn) {
+      * the time this runs; repeated here because marking is monotone and nothing
+      * downstream may depend on the order bodies happen to be emitted in. */
+     mark_labels(c, fn);
++    if (g_label_out_n < an->nwords) {
++        free(g_label_out);
++        g_label_out = (uint8_t *)calloc(an->nwords ? an->nwords : 1, 1);
++        g_label_out_n = an->nwords;
++    }
++    for (uint32_t a = fn->start; a < fn->end; a += 4)
++        if (a >= an->base && a < an->base + an->size) g_label_out[widx(an, a)] = 0;
+ 
+     fprintf(f, "\n/* ---------------------------------------------------------------\n");
+     fprintf(f, " * psp_func_%08X  --  %u instructions, %u bytes\n",
+@@ -826,7 +840,7 @@ static void emit_function(ectx *c, const a_func *fn) {
+         a_insn in;
+         a_decode(fetch(an, a), a, &in);
+ 
+-        if (c->is_label[i]) fprintf(f, "L_%08X: PSP_MARK(0x%08Xu);\n", a, a);
++        if (c->is_label[i]) { fprintf(f, "L_%08X: PSP_MARK(0x%08Xu);\n", a, a); g_label_out[i] = 1; }
+         /* A hook inside a function runs before the instruction it names. */
+         if (a != fn->addr && is_hooked(a)) fprintf(f, "    psp_game_hook(0x%08Xu);\n", a);
+         last_terminal = in.is_return || in.is_indirect ||
+@@ -1159,6 +1173,17 @@ static void emit_function(ectx *c, const a_func *fn) {
+          * addresses are registered nowhere and a dispatch misses where the
+          * silent return at least let the run continue. */
+     }
++    /* Labels a goto or the entry switch names but the body never reached
++     * (it stops at an interior gap). Seen only where discovery traced data as
++     * code (NPJH50465); a loud trap keeps the unit compiling and makes any
++     * real arrival obvious instead of silently wrong. */
++    for (uint32_t a = fn->start; a < fn->end; a += 4) {
++        if (!owned_by(an, a, owner)) continue;
++        uint32_t i = widx(an, a);
++        if (!c->is_label[i] || g_label_out[i]) continue;
++        fprintf(f, "L_%08X:\n    psp_unimplemented(0x%08Xu, \"label not emitted\");\n    return;\n", a, a);
++        g_label_out[i] = 1;
++    }
+     fprintf(f, "}\n");
+ 
+     /* The real entry, plus one thunk per interior label so anything that can be
+-- 
+2.53.0.windows.1
+
