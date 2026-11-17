@@ -1,0 +1,57 @@
+From 1eb33f03fe51d3186120762d065b59bfd0eb7053 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 14:22:36 -0700
+Subject: [PATCH 4/4] sceUtilityGamedataInstall: a dialog that finishes at once
+
+---
+ src/hle/utility.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/src/hle/utility.c b/src/hle/utility.c
+index a0c49f5..6a400f4 100644
+--- a/src/hle/utility.c
++++ b/src/hle/utility.c
+@@ -23,7 +23,7 @@
+ #define ST_QUIT     3
+ #define ST_FINISHED 4
+ 
+-#define DIALOG_KINDS 5
++#define DIALOG_KINDS 6
+ #define KIND_MSGDIALOG 0
+ #define KIND_SAVEDATA 1
+ #define KIND_OSK 2
+@@ -31,6 +31,9 @@
+ #define NETCONF_ACTION 0x30u
+ #define NETCONF_ADHOC 0x34u
+ #define KIND_SCREENSHOT 4
++/* Game data install (copying the disc's INSDIR to the Memory Stick): the files stay
++ * readable from the disc, so the install finishes at once. */
++#define KIND_GAMEDATA_INSTALL 5
+ 
+ /* pspUtilityMsgDialogParams: after the common block, its result, whether it is an error (0) or a
+  * text (1), the error's number, the text, its options and the button pressed. */
+@@ -188,6 +191,10 @@ static void hle_Screenshot_init(void)     { dialog_init(4, "Screenshot"); }
+ static void hle_Screenshot_shutdown(void) { dialog_shutdown(4); }
+ static void hle_Screenshot_update(void)   { dialog_update(4); }
+ static void hle_Screenshot_status(void)   { dialog_status(4); }
++static void hle_GamedataInstall_init(void)     { dialog_init(KIND_GAMEDATA_INSTALL, "GamedataInstall"); }
++static void hle_GamedataInstall_shutdown(void) { dialog_shutdown(KIND_GAMEDATA_INSTALL); }
++static void hle_GamedataInstall_update(void)   { dialog_update(KIND_GAMEDATA_INSTALL); }
++static void hle_GamedataInstall_status(void)   { dialog_status(KIND_GAMEDATA_INSTALL); }
+ 
+ static void hle_ok(void) { psp_ret(SCE_KERNEL_ERROR_OK); }
+ 
+@@ -230,6 +237,10 @@ void psp_utility_register(void) {
+     psp_hle_register(0xF9E0008C, "sceUtility", "sceUtilityScreenshotShutdownStart", hle_Screenshot_shutdown);
+     psp_hle_register(0xAB083EA9, "sceUtility", "sceUtilityScreenshotUpdate", hle_Screenshot_update);
+     psp_hle_register(0xD81957B7, "sceUtility", "sceUtilityScreenshotGetStatus", hle_Screenshot_status);
++    psp_hle_register(0x24AC31EB, "sceUtility", "sceUtilityGamedataInstallInitStart", hle_GamedataInstall_init);
++    psp_hle_register(0x32E32DCB, "sceUtility", "sceUtilityGamedataInstallShutdownStart", hle_GamedataInstall_shutdown);
++    psp_hle_register(0x4AECD179, "sceUtility", "sceUtilityGamedataInstallUpdate", hle_GamedataInstall_update);
++    psp_hle_register(0xB57E95D9, "sceUtility", "sceUtilityGamedataInstallGetStatus", hle_GamedataInstall_status);
+     psp_hle_register(0x2A2B3DE0, "sceUtility", "sceUtilityLoadModule", hle_ok);
+     psp_hle_register(0xE49BFE92, "sceUtility", "sceUtilityUnloadModule", hle_ok);
+     psp_hle_register(0xA5DA2406, "sceUtility", "sceUtilityGetSystemParamInt", hle_GetParamInt);
+-- 
+2.53.0.windows.1
+

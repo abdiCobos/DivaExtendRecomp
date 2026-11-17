@@ -47,23 +47,60 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
     _Exit(4);
 }
 
+/* Modo de prueba sin manos. DIVAEX_AUTO es una lista de botones separados por
+ * comas ("up,circle,circle"); desde el segundo 20 pulsa uno cada 3 s durante
+ * 200 ms, y repite el último cuando se acaba la lista. "1" equivale a "circle".
+ * Mientras está activo, el teclado y el mando no cuentan. */
+#define AUTO_MAX 64
+static uint32_t g_auto_seq[AUTO_MAX];
+static int g_auto_n;
+
+static uint32_t button_bit(const char *name) {
+    static const struct { const char *n; uint32_t b; } T[] = {
+        {"select", 0x0001}, {"start", 0x0008}, {"up", 0x0010}, {"right", 0x0020},
+        {"down", 0x0040}, {"left", 0x0080}, {"l", 0x0100}, {"r", 0x0200},
+        {"triangle", 0x1000}, {"circle", 0x2000}, {"cross", 0x4000}, {"square", 0x8000},
+        {"none", 0}, {"1", 0x2000},
+    };
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) if (!strcmp(name, T[i].n)) return T[i].b;
+    fprintf(stderr, "[host] botón desconocido en DIVAEX_AUTO: %s\n", name);
+    return 0;
+}
+
+static void auto_parse(const char *spec) {
+    char buf[512];
+    snprintf(buf, sizeof buf, "%s", spec);
+    for (char *t = strtok(buf, ","); t && g_auto_n < AUTO_MAX; t = strtok(NULL, ","))
+        g_auto_seq[g_auto_n++] = button_bit(t);
+}
+
+static void auto_press(ULONGLONG elapsed_ms) {
+    if (!g_auto_n || elapsed_ms < 20000) return;
+    const ULONGLONG step = (elapsed_ms - 20000) / 3000, phase = (elapsed_ms - 20000) % 3000;
+    const uint32_t b = g_auto_seq[step < (ULONGLONG)g_auto_n ? step : (ULONGLONG)g_auto_n - 1];
+    psp_ctrl_force(phase < 200 ? b : 0);
+}
+
 static unsigned __stdcall watchdog(void *arg) {
     (void)arg;
-    ULONGLONG next = g_started_ms + 5000;
+    const char *ms_env = getenv("DIVAEX_SHOT_MS");
+    const ULONGLONG shot_ms = ms_env && atoi(ms_env) > 0 ? (ULONGLONG)atoi(ms_env) : 5000;
+    ULONGLONG next = g_started_ms + shot_ms;
     for (;;) {
-        Sleep(100);
+        Sleep(50);
         const ULONGLONG now = GetTickCount64();
+        auto_press(now - g_started_ms);
         if (now >= next) {
-            fprintf(stderr, "[host] %llus  vblanks %llu  flips %llu  ge cmds %llu\n",
+            if ((now - g_started_ms) % 5000 < shot_ms) fprintf(stderr, "[host] %llus  vblanks %llu  flips %llu  ge cmds %llu\n",
                     (unsigned long long)((now - g_started_ms) / 1000),
                     (unsigned long long)psp_display_vblanks(), (unsigned long long)psp_display_flips(),
                     (unsigned long long)psp_ge_command_count());
             /* Una captura del framebuffer cada 5 s (PPM), para ver el arranque. */
             char shot[1100];
-            snprintf(shot, sizeof shot, "%s/frame_%03llus.ppm", g_data_dir,
-                     (unsigned long long)((now - g_started_ms) / 1000));
+            snprintf(shot, sizeof shot, "%s/frame_%06llums.ppm", g_data_dir,
+                     (unsigned long long)(now - g_started_ms));
             psp_display_capture(shot);
-            next += 5000;
+            next += shot_ms;
         }
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
@@ -81,6 +118,7 @@ int main(int argc, char **argv) {
     setvbuf(stderr, NULL, _IONBF, 0);
     g_seconds = argc > 4 ? (unsigned)strtoul(argv[4], NULL, 10) : 0;
     snprintf(g_data_dir, sizeof g_data_dir, "%s", argv[3]);
+    if (getenv("DIVAEX_AUTO") && strcmp(getenv("DIVAEX_AUTO"), "0") != 0) auto_parse(getenv("DIVAEX_AUTO"));
     SetUnhandledExceptionFilter(on_crash);
 
     char ms[1100];

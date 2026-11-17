@@ -104,10 +104,32 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - **Muestra el logo «Presented by SEGA» y la pantalla de aviso de autoguardado, que espera ○.** Sin caídas.
 - Siguen faltando: `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode` y `sceNpDrmSetLicenseeKey`. Las tres son inofensivas con su retorno 0.
 
+## 2026-11-17: pantalla de título y menú
+
+**Entrada**
+- El runtime ya lee teclado y mando cuando la ventana tiene el foco:
+  - Teclado: **Z = ✕, X = ○, A = □, S = △, Q/W = L/R, Enter = Start, Retroceso = Select**, y las flechas como cruceta.
+  - Mando: XInput (Xbox) o SDL3.
+- **Modo sin manos** (`DIVAEX_AUTO`): una lista de botones separados por comas (`circle,none,start,up,circle`). Desde el segundo 20 pulsa uno cada 3 s durante 200 ms y repite el último. Mientras está activo, la entrada real no cuenta.
+- `DIVAEX_SHOT_MS`: intervalo entre capturas (por defecto, 5000).
+- `scripts/run.ps1 [-Seconds N] [-Auto] [-Keys "..."] [-NoBuild]`: compila, ejecuta y convierte las capturas a PNG.
+
+**HLE** (parche `0004`): `sceUtilityGamedataInstall*` es un diálogo que termina enseguida. Los datos de `INSDIR` siguen leyéndose del disco.
+
+**Resultado** con `-Keys "circle,none,none,start,up,circle,..."`:
+1. El logo de SEGA y el aviso de autoguardado (○ lo cierra).
+2. Título animado en 3D con «PRESS START BUTTON».
+3. START abre el menú NEW GAME / LOAD GAME / GAME DATA INSTALL. El cursor empieza en LOAD GAME y arriba lo mueve a NEW GAME.
+4. LOAD GAME sin partida: `savedata` en modo 4 (LISTLOAD) devuelve «no data», como debe.
+5. **NEW GAME → pantalla negra.** El juego sigue vivo: unos 50 flips/s, la GE trabaja, no hay caídas y no aparecen funciones del sistema nuevas sin implementar.
+
 **Siguiente**
-1. Entrada: comprobar que el teclado o el mando llegan a `sceCtrl` (pulsar ○ en el aviso).
+1. Investigar la pantalla negra tras NEW GAME. Candidatos:
+   - Un vídeo (sceMpeg sin FFmpeg: el build no lo trae).
+   - Lectura de archivos de CRI (revisar qué abre `sceIo`).
+   - La creación de la partida.
 2. Audio: el host aún no conecta un sink (`psp_audio_set_sink`).
-3. Ritmo: hay unos 190 vblanks/s contados contra 60 esperados. Revisarlo.
+3. Ritmo: hay unos 220 vblanks/s contados contra 60 esperados. Revisarlo.
 2. Primer `emit` a `build/generated/` y un host mínimo que cargue el módulo.
 3. Stubs para los 42 NIDs que faltan, delegando los triviales (scePower, sceRtc) a Command Code.
 4. Documentar el formato `.dsc` de extend (`docs/formats/dsc.md`).
