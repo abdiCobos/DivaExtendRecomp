@@ -1,0 +1,15 @@
+# Hashes de referencia (NPJH50465 v1.01, JP)
+
+| Archivo | Tamaño | SHA1 |
+|---|---|---|
+| ISO JP (PSN) | 1 799 192 576 | `1549099B9C2254088B87853B8554AFA840949D9F` |
+| `SYSDIR/EBOOT.BIN` (cifrado, `~PSP`, tag `0xD91613F0`, modo 9) | 7 185 664 | MD5 `4CF0292F462337A115F989C189E27428` |
+| `SYSDIR/NPJH50465_EBOOT.BIN` (descifrado con `build/prxdec`) | 7 185 317 | `C140ECD714BFC5575AEC515C8146ADC75AD54F87` |
+
+## Módulo
+
+- Nombre `PdvApp` v1.1, PRX (`e_type` 0xFFA0), entry `0x001C1960`, gp `0x00007FF0` (relativo a la base).
+- Segmento 0: 0x000000–0x567DB4 (código + datos de solo lectura). `.text` = 0x000000–0x3E3B90 (4 078 480 bytes).
+- Segmento 1: 0x567DB8, 320 bytes en archivo y 251 432 en memoria (datos + BSS).
+- Base de carga en Ghidra/PPSSPP: `0x08804000`.
+- Imports: 29 bibliotecas, 265 funciones. Detalle en `docs/imports.md`.

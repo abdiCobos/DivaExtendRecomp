@@ -1,0 +1,21 @@
+# Datos del juego: NUNCA se suben (copia personal)
+*.iso
+*.cso
+*.zip
+*.cpk
+*.pmf
+*.BIN
+*.bin
+/Hatsune Miku*/
+/game/
+# Herramientas y repos de referencia descargados
+/tools/
+/refs/
+/build/
+
+# Claves y binarios descifrados
+/keys/
+*.elf
+
+# Datos locales de Command Code
+/.commandcode/
