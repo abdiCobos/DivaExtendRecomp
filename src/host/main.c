@@ -128,6 +128,8 @@ static void turbo_poll(void) {
  * (objeto 0x08D20C60, ver docs/progreso.md): por cada elemento, el estado de su
  * reproductor ADXT (byte handle+1: 0 parado, 1 cabecera, 2 preparando,
  * 3 reproduciendo, 4 fin de decodificación, 5 fin de reproducción, 6 error). */
+static volatile LONG g_hk_lock_ok, g_hk_lock_fail, g_hk_stream_exec;
+static void guest_str(uint32_t addr, char *out, size_t n);
 static void adx_report(void) {
     const uint32_t obj = 0x08D20C60u;
     const uint32_t n = psp_read32(obj + 4), flags = psp_read8(obj + 200), list = psp_read32(obj + 2024);
@@ -137,6 +139,63 @@ static void adx_report(void) {
         fprintf(stderr, " [%u] h=0x%08X stat=%d", i, h, h ? (int)(int8_t)psp_read8(h + 1) : -1);
     }
     fprintf(stderr, "\n");
+    /* Servidor de streams ADX (0x08B7C5FC): bandera de "en uso" y los 40 streams
+     * de 104 bytes; el primer byte a 1 significa que el stream está activo. */
+    fprintf(stderr, "[adx] servidor: try-lock ok=%ld fallo=%ld, stream_exec=%ld, callback lock 0x%08X / 0x%08X, bandera 0x08D731DC=%u, streams activos:",
+            g_hk_lock_ok, g_hk_lock_fail, g_hk_stream_exec, psp_read32(0x08D7DF9Cu), psp_read32(0x08D7DD04u), psp_read32(0x08D731DCu));
+    for (uint32_t k = 0; k < 40; k++) {
+        const uint32_t st = 0x08D98180u + k * 104u;
+        if (psp_read8(st)) fprintf(stderr, " %u(%d)", k, (int)(int8_t)psp_read8(st));
+    }
+    fprintf(stderr, "\n");
+    /* Volcado del reproductor ADXT 0 de la lista (0xC4 bytes). */
+    const uint32_t h0 = list ? psp_read32(list) : 0;
+    fprintf(stderr, "[adx] adxt 0x%08X:", h0);
+    if (h0) for (uint32_t o = 0; o < 0xC4; o += 4) fprintf(stderr, "%s%08X", o % 32 ? " " : "\n[adx]   ", psp_read32(h0 + o));
+    fprintf(stderr, "\n");
+    /* Lo que apuntan algunos campos del reproductor: volcado corto y texto, si lo hay. */
+    if (h0) {
+        static const uint32_t offs[] = { 0x20, 0x2C, 0x94, 0xAC };
+        for (size_t k = 0; k < sizeof offs / sizeof offs[0]; k++) {
+            const uint32_t pp = psp_read32(h0 + offs[k]);
+            if (pp < 0x08800000u || pp >= 0x0A000000u) continue;
+            char txt[64];
+            guest_str(pp, txt, sizeof txt);
+            fprintf(stderr, "[adx]   adxt+0x%02X -> 0x%08X:", offs[k], pp);
+            for (uint32_t o = 0; o < 48; o += 4) fprintf(stderr, " %08X", psp_read32(pp + o));
+            fprintf(stderr, "  \"%.40s\"\n", txt);
+        }
+    }
+    /* Volcado del stream 0 y de su objeto de lectura (stream+8). */
+    const uint32_t st0 = 0x08D98180u, ld = psp_read32(st0 + 8);
+    fprintf(stderr, "[adx] stream0:");
+    for (uint32_t o = 0; o < 104; o += 4) fprintf(stderr, "%s%08X", o % 32 ? " " : "\n[adx]   ", psp_read32(st0 + o));
+    fprintf(stderr, "\n[adx] lector 0x%08X:", ld);
+    if (ld >= 0x08800000u && ld < 0x0A000000u)
+        for (uint32_t o = 0; o < 96; o += 4) fprintf(stderr, "%s%08X", o % 32 ? " " : "\n[adx]   ", psp_read32(ld + o));
+    fprintf(stderr, "\n");
+}
+
+/* Hooks en el código del juego (allegrexrecomp emit --hook <addr>), ver scripts/regen.ps1. */
+static void guest_str(uint32_t addr, char *out, size_t n) {
+    size_t i = 0;
+    if (addr >= 0x08000000u && addr < 0x0A000000u)
+        for (; i + 1 < n; i++) { const char c = (char)psp_read8(addr + (uint32_t)i); if (!c) break; out[i] = c; }
+    out[i] = 0;
+}
+
+void psp_game_hook(uint32_t addr) {
+    if (addr == 0x08B7C624u) {   /* servidor ADX, justo tras el try-lock: v0 = resultado */
+        if (psp_cpu.r[PSP_REG_V0]) InterlockedIncrement(&g_hk_lock_ok); else InterlockedIncrement(&g_hk_lock_fail);
+        return;
+    }
+    if (addr == 0x08B7B88Cu) { InterlockedIncrement(&g_hk_stream_exec); return; }   /* adxstmf_stat_exec */
+    if (addr == 0x08B93CFCu) {   /* informe de errores de CRI: (mensaje, argumento) */
+        char msg[160], arg[160];
+        guest_str(psp_cpu.r[PSP_REG_A0], msg, sizeof msg);
+        guest_str(psp_cpu.r[PSP_REG_A1], arg, sizeof arg);
+        fprintf(stderr, "[cri] %s | a1=0x%08X \"%s\" (ra 0x%08X)\n", msg, psp_cpu.r[PSP_REG_A1], arg, psp_cpu.r[PSP_REG_RA]);
+    }
 }
 
 static unsigned __stdcall watchdog(void *arg) {

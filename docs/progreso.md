@@ -165,7 +165,18 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - Tras NEW GAME, los reproductores 0–3 se quedan en **estado 1 (DECINFO: esperando la cabecera)** para siempre.
 - **Conclusión:** ADXT pide leer la cabecera ADX y esa lectura nunca llega a `sceIoRead`. Eso explica el **silencio** (que el usuario confirmó a mano con el mando: no hay sonido) y la **pantalla negra**, porque la escena espera a que terminen esos sonidos.
 
-**Siguiente**: seguir la cadena ADXT → ADXF / CRI File System ADX → cola de CRI FS → hilo `CRI FS File Access 0` (espera el event flag 367 con modo 0x21). Ver dónde se pierde la petición: funciones nuevas del perfil en el rango de CRI (0x08B7xxxx–0x08BBxxxx), semántica de los event flags (patrón y borrado) y el servidor de CRI.
+**Seguimiento con hooks** (`scripts/regen.ps1` pasa `--hook` a `emit`; el host los recibe en `psp_game_hook`):
+- `0x08B93CFC` es el informe de errores de CRI (mensaje, argumento). **No se emite ningún error.**
+- **Servidor de streams ADX** (`0x08B7C5FC`): el *try-lock* `0x08B8FBE4` sobre la bandera `0x08D731DC` siempre tiene éxito (no hay callback de cerrojo en `0x08D7DF9C`). Recorre 40 streams de 104 bytes desde `0x08D98180` y llama a `adxstmf_stat_exec` (`0x08B7B88C`) para cada stream activo, unas 7 veces por vuelta.
+  - Nota: el perfil de funciones no lo mostraba, pero los hooks sí. Los conteos del perfil no son fiables para estas funciones.
+- **El reproductor ADXT 0** (`0x08D969F4`, 0xC4 bytes): bytes `01 01 02 02` (en uso, estado 1 = DECINFO). Usa el stream 0 (`+8 = 0x08D98180`) y el búfer `0x08DA1040`; los búferes de `+0x20` y `+0x2C` están a cero.
+- **El stream 0**: `01 00 01 01…`, en uso y en **estado 1 (inactivo)**, con `+8` (lector o archivo) = 0. `adxstmf_stat_exec` solo actúa cuando el estado es 2 (empezar). **Nunca recibió archivo ni orden de empezar.**
+
+**Conclusión provisional**: ADXT se puso en DECINFO, pero la apertura del archivo de audio (capa CRI File System ADX / binder de CPK → loader de CRI FS) no llega a completarse o ni se pide. Por eso el stream no arranca y nunca hay `sceIoRead`.
+
+**Siguiente**:
+1. Encontrar la función que arranca un ADXT desde CPK (la que pone `stream+8` y el estado 2). Buscar en el código quién escribe el byte 1 del stream con 2 y poner hooks en su entrada.
+2. Revisar la apertura asíncrona de CRI FS: `criFsLoader` y el binder de CPK, mediante sus mensajes de error (`E2008…`) y sus hooks.
 
 ### Perfil de funciones (parche `0005`)
 
