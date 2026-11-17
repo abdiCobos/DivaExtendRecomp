@@ -139,6 +139,14 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - `DIVAEX_DUMP=1` ahora vuelca también los contadores de llamadas HLE. Comparando el título (34 s) con el negro (60 s), **no aparece ninguna llamada nueva** tras NEW GAME: sigue el mismo bucle (GE, pantalla, `sceCtrlPeek`, `sceUmdGetDriveStat`, audio) y llama mucho a `sceKernelGetSystemTimeWide`.
 - Hipótesis: el juego espera algo de su propia lógica, como un temporizador o un estado. Relacionado con el ritmo anómalo de unos 220 vblanks/s.
 
+### Avance rápido y juego manual (2026-11-17)
+
+- **Tab** (con la ventana enfocada) sube el refresco a 4x mientras se mantiene, y el juego va unas 4 veces más rápido. `DIVAEX_TURBO=1` lo deja fijo.
+  - Con turbo, el aviso de autoguardado llega a los ~16 s en vez de ~25 s. La carga inicial depende más de la lectura de archivos que del refresco.
+- `Jugar.bat`: ejecuta el build actual con sonido y sin límite de tiempo, para jugar a mano.
+- Mando Xbox (XInput), según el mapeo por defecto de psprecomp: A = ✕, B = ○, X = □, Y = △, LB/LT = L, RB/RT = R, Start = Start, Back = Select, cruceta = cruceta.
+- Probado sin efecto: copiar `INSDIR/DATA1.DNS` a `ms0:/PSP/SAVEDATA/NPJH50465INSTALL/`. Tras NEW GAME el juego ni siquiera lo abre.
+
 ### Perfil de funciones (parche `0005`)
 
 - `cmake -DDIVAEX_TRACE=ON` compila el C generado con `PSPRECOMP_TRACE` en un build aparte (`build/game-trace`).

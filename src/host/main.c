@@ -110,6 +110,20 @@ static void auto_press(ULONGLONG elapsed_ms) {
     psp_ctrl_force(phase < 200 ? b : 0);
 }
 
+/* Avance rápido: mientras se mantiene Tab (con la ventana enfocada), la pantalla
+ * refresca a 4x y el juego, cuya velocidad sigue al refresco, va 4 veces más
+ * rápido. Sirve para saltar logos, avisos y cargas. DIVAEX_TURBO=1 lo deja fijo,
+ * para las pruebas sin manos. */
+#define TURBO_FACTOR 4.0
+static int g_turbo_on, g_turbo_fixed;
+
+static void turbo_poll(void) {
+    const int want = g_turbo_fixed || (GetAsyncKeyState(VK_TAB) & 0x8000) != 0;
+    if (want == g_turbo_on) return;
+    g_turbo_on = want;
+    psp_display_set_refresh_rate(want ? ORIGINAL_REFRESH_HZ * TURBO_FACTOR : ORIGINAL_REFRESH_HZ);
+}
+
 static unsigned __stdcall watchdog(void *arg) {
     (void)arg;
     const char *prof_env = getenv("DIVAEX_PROF_AT");   /* ms: cuándo empezar a contar funciones */
@@ -122,6 +136,7 @@ static unsigned __stdcall watchdog(void *arg) {
         Sleep(50);
         const ULONGLONG now = GetTickCount64();
         auto_press(now - g_started_ms);
+        turbo_poll();
         if (prof_env && !prof_started && now - g_started_ms >= prof_at) { psp_prof_reset(); prof_started = 1; }
         if (now >= next) {
             if ((now - g_started_ms) % 5000 < shot_ms) fprintf(stderr, "[host] %llus  vblanks %llu  flips %llu  ge cmds %llu\n",
@@ -200,6 +215,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[host] renderizador %s\n", psp_render_current()->name);
     psp_ge_set_async(1);
 
+    g_turbo_fixed = getenv("DIVAEX_TURBO") && strcmp(getenv("DIVAEX_TURBO"), "0") != 0;
     g_mute = getenv("DIVAEX_MUTE") && strcmp(getenv("DIVAEX_MUTE"), "0") != 0;
     audio_out_start();
     psp_audio_set_sink(audio_sink);
