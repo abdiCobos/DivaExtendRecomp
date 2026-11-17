@@ -1,7 +1,7 @@
 From e982d3f0e80d13b47ec22bce0c88eee119ce6f3f Mon Sep 17 00:00:00 2001
 From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 12:14:53 -0700
-Subject: [PATCH 1/4] allegrexrecomp: find import stubs via module_info when
+Subject: [PATCH 1/5] allegrexrecomp: find import stubs via module_info when
  section names are blank
 
 ---

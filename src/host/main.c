@@ -112,6 +112,9 @@ static void auto_press(ULONGLONG elapsed_ms) {
 
 static unsigned __stdcall watchdog(void *arg) {
     (void)arg;
+    const char *prof_env = getenv("DIVAEX_PROF_AT");   /* ms: cuándo empezar a contar funciones */
+    const ULONGLONG prof_at = prof_env ? (ULONGLONG)atoi(prof_env) : 0;
+    int prof_started = 0;
     const char *ms_env = getenv("DIVAEX_SHOT_MS");
     const ULONGLONG shot_ms = ms_env && atoi(ms_env) > 0 ? (ULONGLONG)atoi(ms_env) : 5000;
     ULONGLONG next = g_started_ms + shot_ms;
@@ -119,6 +122,7 @@ static unsigned __stdcall watchdog(void *arg) {
         Sleep(50);
         const ULONGLONG now = GetTickCount64();
         auto_press(now - g_started_ms);
+        if (prof_env && !prof_started && now - g_started_ms >= prof_at) { psp_prof_reset(); prof_started = 1; }
         if (now >= next) {
             if ((now - g_started_ms) % 5000 < shot_ms) fprintf(stderr, "[host] %llus  vblanks %llu  flips %llu  ge cmds %llu\n",
                     (unsigned long long)((now - g_started_ms) / 1000),
@@ -136,7 +140,7 @@ static unsigned __stdcall watchdog(void *arg) {
         }
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
-            if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); }
+            if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 50); }
             _Exit(0);
         }
         if (psp_window_closed()) _Exit(0);

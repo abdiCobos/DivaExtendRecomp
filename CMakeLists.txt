@@ -18,13 +18,16 @@ add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")
 file(GLOB DIVAEX_GEN CONFIGURE_DEPENDS "${DIVAEX_GEN_DIR}/*.c")
 
+# DIVAEX_TRACE=ON: traza y perfil de funciones (más lento; build aparte).
+option(DIVAEX_TRACE "Compilar el código generado con PSPRECOMP_TRACE" OFF)
+
 if(DIVAEX_GEN)
     add_executable(diva_extend src/host/main.c src/host/audio_out.c ${DIVAEX_GEN})
     target_include_directories(diva_extend PRIVATE "${DIVAEX_GEN_DIR}")
     target_link_libraries(diva_extend PRIVATE psprecomp winmm gdi32 user32)
     set_source_files_properties(${DIVAEX_GEN} PROPERTIES
         COMPILE_OPTIONS "-O2;-w"
-        COMPILE_DEFINITIONS PSPRECOMP_FAST_MEMORY)
+        COMPILE_DEFINITIONS "PSPRECOMP_FAST_MEMORY;$<$<BOOL:${DIVAEX_TRACE}>:PSPRECOMP_TRACE>")
     # Las llamadas del juego se anidan como llamadas del host: la pila del hilo
     # de arranque necesita el mismo tamaño que la de los hilos del juego.
     target_link_options(diva_extend PRIVATE -Wl,--stack,67108864)

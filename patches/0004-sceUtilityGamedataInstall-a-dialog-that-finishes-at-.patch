@@ -1,7 +1,7 @@
 From 1eb33f03fe51d3186120762d065b59bfd0eb7053 Mon Sep 17 00:00:00 2001
 From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 14:22:36 -0700
-Subject: [PATCH 4/4] sceUtilityGamedataInstall: a dialog that finishes at once
+Subject: [PATCH 4/5] sceUtilityGamedataInstall: a dialog that finishes at once
 
 ---
  src/hle/utility.c | 13 ++++++++++++-

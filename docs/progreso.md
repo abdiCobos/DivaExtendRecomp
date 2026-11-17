@@ -139,10 +139,25 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - `DIVAEX_DUMP=1` ahora vuelca también los contadores de llamadas HLE. Comparando el título (34 s) con el negro (60 s), **no aparece ninguna llamada nueva** tras NEW GAME: sigue el mismo bucle (GE, pantalla, `sceCtrlPeek`, `sceUmdGetDriveStat`, audio) y llama mucho a `sceKernelGetSystemTimeWide`.
 - Hipótesis: el juego espera algo de su propia lógica, como un temporizador o un estado. Relacionado con el ritmo anómalo de unos 220 vblanks/s.
 
+### Perfil de funciones (parche `0005`)
+
+- `cmake -DDIVAEX_TRACE=ON` compila el C generado con `PSPRECOMP_TRACE` en un build aparte (`build/game-trace`).
+- El runtime cuenta las entradas en cada función: `psp_prof_reset` y `psp_prof_dump`.
+- El host empieza a contar en `DIVAEX_PROF_AT=<ms>` y vuelca el resultado al final con `DIVAEX_DUMP=1`.
+
+**Hallazgos sobre la pantalla negra tras NEW GAME**
+- Casi todas las funciones activas son las mismas que en el título: el bucle del motor Alchemy, la GE y el audio de CRI.
+- Aparece una función **nueva**, `0x08B33004`, unas 3900 llamadas/s. Es un auxiliar de estado gráfico que compara 4 parámetros con valores en caché en `0x08D35C50..5C5C`, como un viewport o un scissor. El juego **dibuja** cada frame, seguramente un fundido a negro que no termina.
+- **Cero lecturas de archivo después del arranque**: `sceIoRead` = 69 y `sceIoOpen` = 15, todas al iniciar; ni `ReadAsync` ni streaming. NEW GAME no pide ningún recurso.
+- `sceKernelWaitSemaCB` (33 779 llamadas) solo aparece durante la carga inicial.
+- El audio sale con normalidad: unas 170 llamadas/s a `sceAudioOutputPannedBlocking`.
+- El EBOOT contiene `ms0:/PSP/SAVEDATA/NPJH50465INSTALL/DATA1.DNS` (y `ULJM07777INSTALL`): la ruta de los datos instalados. Hay que comprobar si NEW GAME los necesita.
+
 **Siguiente**
 1. Pantalla negra tras NEW GAME:
+   - En Ghidra, buscar quién llama a `0x08B33004` y la lógica que decide cuándo termina el fundido.
+   - Probar a crear los datos instalados (`ms0:/PSP/SAVEDATA/NPJH50465INSTALL/`), copiando `INSDIR/DATA1.DNS`, por si NEW GAME los requiere.
    - Revisar el ritmo de vblank (unos 220/s contra 60) y el reloj (`GetSystemTimeWide`).
-   - Seguir en Ghidra la máquina de estados del menú, a partir de lo que pasa al confirmar NEW GAME.
 2. Escuchar el audio con `-Sound`.
 3. Ritmo: hay unos 220 vblanks/s contados contra 60 esperados. Revisarlo.
 2. Primer `emit` a `build/generated/` y un host mínimo que cargue el módulo.

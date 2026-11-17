@@ -1,0 +1,76 @@
+From 854032ba7882db4da3f3ead2fa24fa18674e33f8 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 14:56:31 -0700
+Subject: [PATCH 5/5] Per-function entry profile for PSPRECOMP_TRACE builds
+
+---
+ include/psprecomp/dispatch.h |  4 ++++
+ src/dispatch.c               | 29 +++++++++++++++++++++++++++++
+ 2 files changed, 33 insertions(+)
+
+diff --git a/include/psprecomp/dispatch.h b/include/psprecomp/dispatch.h
+index 331a13f..69380be 100644
+--- a/include/psprecomp/dispatch.h
++++ b/include/psprecomp/dispatch.h
+@@ -15,6 +15,7 @@
+ #define PSPRECOMP_DISPATCH_H
+ 
+ #include <stdint.h>
++#include <stdio.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -69,6 +70,9 @@ int psp_ra_is_jump(uint32_t ra);
+ void psp_trace_enter(uint32_t addr);
+ void psp_trace_dump(void);
+ void psp_trace_reset(void);
++/* Per-function entry counts (PSPRECOMP_TRACE builds): start or clear, then list the busiest. */
++void psp_prof_reset(void);
++void psp_prof_dump(FILE *out, int top);
+ uint32_t psp_trace_last(void);
+ void psp_trace_watch(uint32_t addr, void (*fn)(uint32_t));
+ void psp_trace_loop(uint32_t addr);
+diff --git a/src/dispatch.c b/src/dispatch.c
+index a2510f5..166c72f 100644
+--- a/src/dispatch.c
++++ b/src/dispatch.c
+@@ -119,7 +119,36 @@ void psp_trace_watch(uint32_t addr, void (*fn)(uint32_t)) {
+     g_watch_fn = fn;
+ }
+ 
++/* Entry counts per function (PSPRECOMP_TRACE builds only): a flat table over
++ * the module's range, cheap enough to leave on while a game runs. Reset at a
++ * moment of interest, then dump what ran since -- the busiest bodies show what
++ * a game that is stuck without crashing is doing. */
++#define PROF_BASE 0x08800000u
++#define PROF_WORDS (0x01000000u >> 2)
++static volatile uint32_t *g_prof;
++
++void psp_prof_reset(void) {
++    if (!g_prof) g_prof = (volatile uint32_t *)calloc(PROF_WORDS, sizeof *g_prof);
++    else memset((void *)g_prof, 0, PROF_WORDS * sizeof *g_prof);
++}
++
++void psp_prof_dump(FILE *out, int top) {
++    if (!g_prof) { fprintf(out, "profile: not started\n"); return; }
++    uint32_t best_a[256] = {0}, best_n[256] = {0};
++    if (top > 256) top = 256;
++    for (uint32_t i = 0; i < PROF_WORDS; i++) {
++        const uint32_t n = g_prof[i];
++        if (!n || n <= best_n[top - 1]) continue;
++        int k = top - 1;
++        while (k > 0 && best_n[k - 1] < n) { best_n[k] = best_n[k - 1]; best_a[k] = best_a[k - 1]; k--; }
++        best_n[k] = n; best_a[k] = PROF_BASE + (i << 2);
++    }
++    fprintf(out, "function entries since the profile was reset, busiest first:\n");
++    for (int k = 0; k < top && best_n[k]; k++) fprintf(out, "  %10u  0x%08X\n", best_n[k], best_a[k]);
++}
++
+ void psp_trace_enter(uint32_t addr) {
++    if (g_prof && addr - PROF_BASE < (PROF_WORDS << 2)) g_prof[(addr - PROF_BASE) >> 2]++;
+     if (addr == g_watch_addr && g_watch_fn) g_watch_fn(addr);
+     g_trace[g_trace_n % TRACE_DEPTH] = addr;
+     g_trace_n++;
+-- 
+2.53.0.windows.1
+
