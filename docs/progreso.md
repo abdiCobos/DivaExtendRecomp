@@ -154,7 +154,7 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - **`CRI ADX Audio`**: en PPSSPP llama a `sceDisplayWaitVblankStart` en bucle todo el tiempo; en el port se para tras 2 vblanks. Su última llamada, **`sceKernelLockLwMutex(0x08DA0504)`, no volvía nunca**. Mientras tanto, `CRI Wave out` hacía Lock/Unlock de ese mismo mutex en bucle.
 - **Bug 1**: `Lock` esperaba cediendo la CPU y volviendo a mirar, y `Unlock` solo ponía el contador a cero, así que el hilo que hacía Unlock/Lock en bucle lo recuperaba siempre (inanición). En la PSP, Unlock pasa el mutex al primer hilo en espera. **Arreglo**: una cola FIFO de espera por cada work area.
 - **Bug 2**: `Unlock` no comprobaba el dueño. `CRI Wave out` hace miles de Unlock de un mutex que no tiene (PPSSPP: `SCE_LWMUTEX_ERROR_NOT_LOCKED`), y aquí liberaban el mutex de otro hilo. **Arreglo**: si el hilo no es el dueño, se devuelve `0x800201CC` sin tocar nada; si hay *underflow*, `0x800201CD`.
-- **Resultado**: los reproductores ADXT terminan (estado 0) y **NEW GAME avanza a la pantalla «前作データの引継ぎ»** (traspaso de datos de Project DIVA 2nd, ○ para seguir). El audio debería funcionar; falta confirmarlo de oído.
+- **Resultado**: los reproductores ADXT terminan (estado 0) y **NEW GAME avanza a la pantalla «前作データの引継ぎ»** (traspaso de datos de Project DIVA 2nd, ○ para seguir). **Audio confirmado por el usuario** con Jugar.bat: se oye el «SEGA» con la voz de Miku y los sonidos del menú.
 - También en `0007`: un perfil de funciones limitado a un hilo (`PSPRECOMP_PROF_THREAD=<nombre>`) y `psp_threadman_current_name()`.
 
 ### Causa de la pantalla negra: el audio ADX de CRI no lee sus archivos (2026-11-17)
