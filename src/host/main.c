@@ -24,6 +24,7 @@
 #include <windows.h>
 
 #include "audio_out.h"
+#include "settings.h"
 
 #include <psprecomp/render.h>
 
@@ -62,6 +63,7 @@ static void audio_sink(int slot, const int16_t *samples, uint32_t frames, int st
         if (v > g_aud_vmax) g_aud_vmax = v;
     }
     if (g_mute) vl = vr = 0;
+    else if (g_settings.volume < 100) { vl = vl * (uint32_t)g_settings.volume / 100u; vr = vr * (uint32_t)g_settings.volume / 100u; }
     audio_out_submit(slot, samples, frames, stereo, vl, vr);
 }
 
@@ -324,20 +326,25 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[host] módulo 0x%08X..0x%08X  entry 0x%08X  gp 0x%08X  %d constructores  %u funciones\n",
             m.base, m.mem_end, m.entry, m.gp, m.nctors, psp_dispatch_count());
 
+    settings_load(g_data_dir);
     if (psp_window_start("DivaExtendRecomp", 2) != 0) {
         fprintf(stderr, "[host] no se pudo abrir la ventana\n");
         return 1;
     }
-    /* Renderizador: OpenGL 3.3 por defecto (como ProjectDivaRecomp). DIVAEX_RENDERER=software
-     * usa el rasterizador por CPU, para equipos sin OpenGL 3.3. Se elige antes de
-     * psp_ge_set_async(1). DIVAEX_SCALE: 1x a 8x la resolución de la PSP (por defecto 2). */
+    /* Renderizador y opciones gráficas desde settings.ini (ver settings.c). Las variables
+     * DIVAEX_RENDERER=gl|software y DIVAEX_SCALE=1..8 lo anulan, para las pruebas.
+     * El renderizador se elige antes de psp_ge_set_async(1). */
     const char *renderer = getenv("DIVAEX_RENDERER");
-    if (!renderer || strcmp(renderer, "software") != 0) {
-        const char *scale = getenv("DIVAEX_SCALE");
-        psp_render_gl_set_scale(scale ? atoi(scale) : 2);
+    if (renderer) g_settings.software = !strcmp(renderer, "software");
+    if (getenv("DIVAEX_SCALE")) g_settings.scale = atoi(getenv("DIVAEX_SCALE"));
+    if (!g_settings.software) {
+        psp_render_gl_set_scale(g_settings.scale);
+        psp_render_gl_set_present_filter(g_settings.smooth);
+        psp_render_gl_set_overlay(g_settings.show_fps);
         if (psp_render_select("gl") == 0) psp_window_set_external(1);
         else fprintf(stderr, "[host] OpenGL no disponible, se usa el renderizador por software\n");
     }
+    psp_window_set_mode(g_settings.window_mode);
     fprintf(stderr, "[host] renderizador %s\n", psp_render_current()->name);
     psp_ge_set_async(1);
 

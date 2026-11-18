@@ -1,0 +1,70 @@
+/* Opciones del port: un INI sencillo, "clave = valor", con # para comentarios. */
+#include "settings.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+divaex_settings g_settings = { 0, 2, 0, 1, 0, 100 };
+
+static const char DEFAULT_INI[] =
+    "# DivaExtendRecomp: opciones (las usa el juego al arrancar; el launcher las edita).\n"
+    "\n"
+    "# Renderizador: gl (OpenGL 3.3, recomendado) o software (sin GPU, más lento).\n"
+    "renderizador = gl\n"
+    "# Resolución interna, de 1 a 8 veces la de la PSP (480x272). 1 para equipos modestos.\n"
+    "escala = 2\n"
+    "# Ventana: ventana, sin_bordes o completa. F11 o Alt+Enter cambian durante el juego.\n"
+    "ventana = ventana\n"
+    "# Suavizar la imagen al escalarla: 1 sí, 0 no (píxeles nítidos).\n"
+    "suavizado = 1\n"
+    "# Mostrar el contador de FPS: 1 sí, 0 no.\n"
+    "mostrar_fps = 0\n"
+    "# Volumen general, de 0 a 100.\n"
+    "volumen = 100\n";
+
+static char *trim(char *s) {
+    while (isspace((unsigned char)*s)) s++;
+    char *e = s + strlen(s);
+    while (e > s && isspace((unsigned char)e[-1])) *--e = 0;
+    return s;
+}
+
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void apply(const char *key, const char *val) {
+    if (!strcmp(key, "renderizador")) g_settings.software = !strcmp(val, "software");
+    else if (!strcmp(key, "escala")) g_settings.scale = clampi(atoi(val), 1, 8);
+    else if (!strcmp(key, "ventana"))
+        g_settings.window_mode = !strcmp(val, "completa") ? 2 : !strcmp(val, "sin_bordes") ? 1 : 0;
+    else if (!strcmp(key, "suavizado")) g_settings.smooth = atoi(val) != 0;
+    else if (!strcmp(key, "mostrar_fps")) g_settings.show_fps = atoi(val) != 0;
+    else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
+    else fprintf(stderr, "[ajustes] clave desconocida: %s\n", key);
+}
+
+void settings_load(const char *data_dir) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/settings.ini", data_dir);
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        FILE *w = fopen(path, "w");
+        if (w) { fputs(DEFAULT_INI, w); fclose(w); }
+        fprintf(stderr, "[ajustes] creado %s con los valores por defecto\n", path);
+        return;
+    }
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        char *s = trim(line);
+        if (!*s || *s == '#' || *s == ';') continue;
+        char *eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = 0;
+        apply(trim(s), trim(eq + 1));
+    }
+    fclose(f);
+    fprintf(stderr, "[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d\n",
+            path, g_settings.software ? "software" : "gl", g_settings.scale, g_settings.window_mode,
+            g_settings.smooth, g_settings.show_fps, g_settings.volume);
+}

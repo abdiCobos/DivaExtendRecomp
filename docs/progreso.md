@@ -147,6 +147,10 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - Mando Xbox (XInput), según el mapeo por defecto de psprecomp: A = ✕, B = ○, X = □, Y = △, LB/LT = L, RB/RT = R, Start = Start, Back = Select, cruceta = cruceta.
 - Probado sin efecto: copiar `INSDIR/DATA1.DNS` a `ms0:/PSP/SAVEDATA/NPJH50465INSTALL/`. Tras NEW GAME el juego ni siquiera lo abre.
 
+## 2026-11-18: opciones en settings.ini
+
+`game/data/settings.ini` (lo leerá y editará el launcher): renderizador, escala, modo de ventana, suavizado, contador de FPS y volumen. Detalles en `docs/launcher.md`.
+
 ## 2026-11-18: 🎵 ¡primera canción jugada!
 
 Con `-Keys "circle,none,none,start,up,circle,none,none" + ",circle,none"×50` (borrando antes la partida), en 200 s y **sin caídas**:

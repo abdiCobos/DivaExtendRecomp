@@ -1,0 +1,20 @@
+/* Opciones del port, leídas de <carpeta de datos>/settings.ini.
+ * El launcher escribe este archivo; las variables DIVAEX_* lo anulan (pruebas). */
+#ifndef DIVAEX_SETTINGS_H
+#define DIVAEX_SETTINGS_H
+
+typedef struct {
+    int software;      /* renderizador: 0 = OpenGL 3.3, 1 = software (CPU) */
+    int scale;         /* resolución interna: 1..8 veces la de la PSP */
+    int window_mode;   /* 0 = ventana, 1 = sin bordes, 2 = pantalla completa */
+    int smooth;        /* suavizado al escalar la imagen */
+    int show_fps;      /* contador de FPS */
+    int volume;        /* 0..100 */
+} divaex_settings;
+
+extern divaex_settings g_settings;
+
+/* Lee el archivo (y lo crea con los valores por defecto si no existe). */
+void settings_load(const char *data_dir);
+
+#endif

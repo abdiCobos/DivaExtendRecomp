@@ -51,6 +51,6 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
 ## Orden recomendado
 
 1. Que el juego sea jugable (pasar de NEW GAME y llegar a una canción).
-2. Pasar a `settings.ini` las opciones que ya existen como variables de entorno (`DIVAEX_RENDERER`, `DIVAEX_SCALE`…).
+2. ✅ (2026-11-18) `settings.ini` en la carpeta de datos (`src/host/settings.c`): `renderizador` (gl/software), `escala` (1–8), `ventana` (ventana/sin_bordes/completa), `suavizado`, `mostrar_fps` y `volumen` (0–100). Se crea con valores por defecto y comentarios si no existe; las variables `DIVAEX_RENDERER` y `DIVAEX_SCALE` lo anulan. Verificado: con `escala = 1` el renderizado va a 480×272.
 3. Launcher en Windows con el pipeline automatizado.
 4. Android y Linux.
