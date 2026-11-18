@@ -52,5 +52,17 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
 
 1. Que el juego sea jugable (pasar de NEW GAME y llegar a una canción).
 2. ✅ (2026-11-18) `settings.ini` en la carpeta de datos (`src/host/settings.c`): `renderizador` (gl/software), `escala` (1–8), `ventana` (ventana/sin_bordes/completa), `suavizado`, `mostrar_fps` y `volumen` (0–100). Se crea con valores por defecto y comentarios si no existe; las variables `DIVAEX_RENDERER` y `DIVAEX_SCALE` lo anulan. Verificado: con `escala = 1` el renderizado va a 480×272.
-3. Launcher en Windows con el pipeline automatizado.
+3. 🚧 (2026-11-18) **Launcher en Windows, primera versión**: `src/launcher/launcher.c`, Win32 nativo sin dependencias, objetivo CMake `diva_launcher`; se abre con `Launcher.bat`.
+   - Botones: **Elegir ISO…**, **Preparar juego**, **Jugar** y **Partidas guardadas**.
+   - Opciones: renderizador, resolución (1x–8x), ventana, suavizado, FPS y volumen; las guarda en `settings.ini`.
+   - «Preparar juego», en 6 pasos con registro en pantalla:
+     1. SHA1 de la ISO con BCrypt; solo admite NPJH50465 v1.01.
+     2. Extracción ISO9660 propia a `game\jp`.
+     3. `build\prxdec\prxdec.exe` (descifrado).
+     4. Reubicación en C, **idéntica byte a byte** a `prxreloc.py`.
+     5. `scriptsegen.ps1` (genera el C).
+     6. `scriptsuild.ps1` (compila).
+   - Verificado por línea de comandos: `--reloc` coincide con Python, y `--extract` saca los 26 archivos con el mismo tamaño y hash que 7-Zip en 22 s.
+   - **Cambio de tecnología:** Win32 nativo en vez de SDL3, porque SDL3 no trae controles (botones, listas) y es lo más ligero en Windows. Para Android habrá una pantalla propia.
+   - **Pendiente para distribuirlo a otros PCs:** incluir `allegrexrecomp.exe`, `prxdec.exe`, el runtime y el host ya compilados y Zig portátil, para no depender de Python, CMake ni Ninja (hoy `build.ps1` usa el toolchain de desarrollo).
 4. Android y Linux.

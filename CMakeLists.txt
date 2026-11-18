@@ -14,6 +14,14 @@ set(PSPRECOMP_DIR "${CMAKE_SOURCE_DIR}/refs/Rhalekey_psprecomp-diva" CACHE PATH 
 set(PSPRECOMP_REAL_THREADS ON CACHE BOOL "El juego necesita hilos reales" FORCE)
 add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 
+# Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
+if(WIN32)
+    add_executable(diva_launcher WIN32 src/launcher/launcher.c)
+    target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE)
+    target_link_options(diva_launcher PRIVATE -municode)
+    target_link_libraries(diva_launcher PRIVATE comctl32 comdlg32 shell32 bcrypt user32 gdi32)
+endif()
+
 # C generado desde tu EBOOT: nunca va a git.
 set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")
 file(GLOB DIVAEX_GEN CONFIGURE_DEPENDS "${DIVAEX_GEN_DIR}/*.c")
