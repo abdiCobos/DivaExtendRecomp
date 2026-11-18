@@ -25,6 +25,14 @@
 
 #include "audio_out.h"
 #include "settings.h"
+#include "sampler.h"
+
+/* En portátiles con dos GPU, Windows da la integrada a todo programa que no pida
+ * otra cosa. Estos dos símbolos exportados piden la dedicada a los drivers de
+ * NVIDIA (Optimus) y AMD (PowerXpress). Medido en una canción con Iris Xe frente
+ * a una RTX 3050: casi todo el tiempo de la GE se iba en el driver de Intel. */
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 #include <psprecomp/render.h>
 
@@ -243,6 +251,9 @@ void psp_game_hook(uint32_t addr) {
     }
 }
 
+/* Modo de prueba: con segundos en la línea de órdenes o DIVAEX_SHOT_MS. */
+static int g_test_mode;
+
 static unsigned __stdcall watchdog(void *arg) {
     (void)arg;
     const int adx_debug = getenv("DIVAEX_ADX") != NULL;
@@ -258,6 +269,7 @@ static unsigned __stdcall watchdog(void *arg) {
         auto_press(now - g_started_ms);
         turbo_poll();
         if (prof_env && !prof_started && now - g_started_ms >= prof_at) { psp_prof_reset(); prof_started = 1; }
+        if (now >= next && !g_test_mode) next = now + 3600000ull;   /* jugando: sin capturas ni estadísticas */
         if (now >= next) {
             if ((now - g_started_ms) % 5000 < shot_ms) fprintf(stderr, "[host] %llus  vblanks %llu  flips %llu  ge cmds %llu\n",
                     (unsigned long long)((now - g_started_ms) / 1000),
@@ -280,6 +292,7 @@ static unsigned __stdcall watchdog(void *arg) {
         }
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
+            sampler_dump("sample.txt");
             if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 0); }
             fflush(NULL);
             _Exit(0);
@@ -295,6 +308,7 @@ int main(int argc, char **argv) {
     }
     setvbuf(stderr, NULL, _IONBF, 0);
     g_seconds = argc > 4 ? (unsigned)strtoul(argv[4], NULL, 10) : 0;
+    g_test_mode = g_seconds != 0 || getenv("DIVAEX_SHOT_MS") != NULL;
     snprintf(g_data_dir, sizeof g_data_dir, "%s", argv[3]);
     if (getenv("DIVAEX_AUTO") && strcmp(getenv("DIVAEX_AUTO"), "0") != 0) auto_parse(getenv("DIVAEX_AUTO"));
     SetUnhandledExceptionFilter(on_crash);
@@ -355,12 +369,24 @@ int main(int argc, char **argv) {
     psp_audio_set_lead(AUDIO_LEAD_US);
 
     g_started_ms = GetTickCount64();
+    sampler_start();
     _beginthreadex(NULL, 0, watchdog, NULL, 0, NULL);
     const uint32_t result = psp_module_start(&m);
     fprintf(stderr, "[host] module_start devolvió 0x%08X\n", result);
 
+    /* DIVAEX_VBTRACE=1: cuándo corre cada interrupción de vblank (vbtrace.txt),
+     * con el mismo reloj que la traza HLE. */
+    FILE *vbt = getenv("DIVAEX_VBTRACE") ? fopen("vbtrace.txt", "w") : NULL;
+    if (vbt) setvbuf(vbt, NULL, _IOFBF, 1 << 16);
+    LARGE_INTEGER qf; QueryPerformanceFrequency(&qf);
     for (;;) {
+        /* Espera al siguiente vblank y entrega su interrupción, salvo que el
+         * hilo principal del juego haya llegado antes y ya lo haya hecho. */
+        LARGE_INTEGER a, b;
+        QueryPerformanceCounter(&a);
         psp_display_wait_vblank();
-        psp_intr_tick();
+        QueryPerformanceCounter(&b);
+        if (vbt) fprintf(vbt, "%12.3f vblank-intr %.3f ms\n", (double)a.QuadPart * 1000.0 / (double)qf.QuadPart,
+                         (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)qf.QuadPart);
     }
 }

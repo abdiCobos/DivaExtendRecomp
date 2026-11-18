@@ -1,0 +1,200 @@
+From 7d92b89aee3e257d845085a56b60f2ad20079af1 Mon Sep 17 00:00:00 2001
+From: abdiCobos <noreply@localhost>
+Date: Wed, 18 Nov 2026 10:41:04 -0700
+Subject: [PATCH] Vblank interrupt once per vblank, before its waiters; GE/HLE
+ timing traces; thread names; advisory NIDs
+
+---
+ src/hle/display.c   | 27 +++++++++++++++++++++++----
+ src/hle/ge.c        | 30 +++++++++++++++++++++++++++++-
+ src/hle/hle.c       |  4 +++-
+ src/hle/misc.c      |  9 +++++++++
+ src/hle/threadman.c |  9 +++++++++
+ 5 files changed, 73 insertions(+), 6 deletions(-)
+
+diff --git a/src/hle/display.c b/src/hle/display.c
+index 11cf0c7..e5bba2d 100644
+--- a/src/hle/display.c
++++ b/src/hle/display.c
+@@ -190,27 +190,46 @@ static uint64_t vblank_index(uint64_t now, uint32_t frame_us) {
+     return g_vb_index;
+ }
+ 
+-static void pace_vblank(uint32_t frame_us) {
++/* Returns the number of the vblank it waited for, counted from the origin. */
++static uint64_t pace_vblank(uint32_t frame_us) {
+     uint64_t now = display_now_us();
+     if (!g_vblank_origin) g_vblank_origin = now;
+     const uint64_t origin = g_vblank_origin;
+-    const uint64_t target = origin + ((now - origin) / frame_us + 1) * frame_us;
++    const uint64_t boundary = (now - origin) / frame_us + 1;
++    const uint64_t target = origin + boundary * frame_us;
+     while (now < target) {
+         psp_threadman_sleep_us(target - now);
+         now = display_now_us();
+     }
++    return boundary;
++}
++
++/* The vblank interrupt, once per vblank and before anyone waiting for that vblank
++ * goes on: on the PSP the handlers run first and the waiting threads wake after.
++ * It used to come only from the host's own loop, which wakes on its own and was
++ * up to a millisecond or two on either side of the game's main thread. DIVA
++ * extend flips in its vblank handler and decides there whether the main thread's
++ * frame is ready, so when the main thread woke first a frame was lost: about 40
++ * frames a second instead of 60 during a song. Whoever reaches the vblank first
++ * delivers it -- both run with the CPU baton, so the check needs no lock. */
++static uint64_t g_intr_boundary;
++
++static void vblank_interrupt(uint64_t boundary) {
++    if (boundary <= g_intr_boundary || psp_threadman_intr_disabled()) return;
++    g_intr_boundary = boundary;
++    psp_intr_tick();
+ }
+ 
+ void psp_display_wait_vblank(void) {
+     /* Unpaced still needs an interval: an interrupt loop must not spin. */
+     const uint32_t frame_us = g_frame_us;
+-    pace_vblank(frame_us ? frame_us : 16683u);
++    vblank_interrupt(pace_vblank(frame_us ? frame_us : 16683u));
+ }
+ 
+ static void hle_WaitVblank(void) {
+     const uint32_t frame_us = g_frame_us;
+     const uint64_t began = display_now_us();
+-    if (frame_us) pace_vblank(frame_us);
++    if (frame_us) vblank_interrupt(pace_vblank(frame_us));
+     psp_sched_note("vblank wait", NULL, (uint32_t)(display_now_us() - began));
+     g_vblank_count = vblank_index(display_now_us(), frame_us);
+     /* A frame boundary is the guest asking for time to pass, so it is the third
+diff --git a/src/hle/ge.c b/src/hle/ge.c
+index f604894..6cb9330 100644
+--- a/src/hle/ge.c
++++ b/src/hle/ge.c
+@@ -156,6 +156,16 @@ static ge_queue g_queue[MAX_QUEUES];
+  * even seen the list's id. It is queued and delivered at the next wait, as a real
+  * interrupt would arrive after the call. The GE thread raises and a guest thread
+  * delivers, so the queue is locked. */
++static uint64_t ge_now_us(void);
++/* PSPRECOMP_TRACE_GE_TIME=1: when each list starts and ends, each flip and each
++ * delivered callback, in ge_time.txt -- to see what paces a frame. */
++static FILE *ge_time_file(void) {
++    static int init; static FILE *f;
++    if (!init) { init = 1; if (getenv("PSPRECOMP_TRACE_GE_TIME")) { f = fopen("ge_time.txt", "w"); if (f) setvbuf(f, NULL, _IOFBF, 1 << 20); } }
++    return f;
++}
++#define GE_TIME(...) do { FILE *gtf_ = ge_time_file(); if (gtf_) fprintf(gtf_, __VA_ARGS__); } while (0)
++
+ #define MAX_GE_CALLBACKS 16
+ #define MAX_GE_PENDING   64
+ 
+@@ -212,6 +222,7 @@ void psp_ge_deliver(void) {
+         psp_cpu.r[PSP_REG_A0] = p.a0;
+         psp_cpu.r[PSP_REG_A1] = p.a1;
+         psp_cpu.r[PSP_REG_RA] = 0;
++        GE_TIME("%12.3f deliver %08X\n", ge_now_us() / 1000.0, p.fn);
+         psp_call_from_host(p.fn);
+         psp_cpu = saved;
+         g_ge_delivered++;
+@@ -972,16 +983,31 @@ static uint64_t g_ge_busy_us;
+ 
+ uint64_t psp_ge_busy_us(void) { return g_ge_busy_us; }
+ 
++#ifdef _WIN32
++/* El mismo reloj que la traza HLE (QueryPerformanceCounter), para poder juntarlas. */
++#include <windows.h>
++static uint64_t ge_now_us(void) {
++    static LARGE_INTEGER freq;
++    LARGE_INTEGER now;
++    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
++    QueryPerformanceCounter(&now);
++    return (uint64_t)(now.QuadPart / freq.QuadPart) * 1000000ull +
++           (uint64_t)(now.QuadPart % freq.QuadPart) * 1000000ull / (uint64_t)freq.QuadPart;
++}
++#else
+ static uint64_t ge_now_us(void) {
+     struct timespec ts;
+     timespec_get(&ts, TIME_UTC);
+     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+ }
++#endif
+ 
+ static void run_list_timed(ge_queue *q) {
+     const uint64_t start = ge_now_us();
+     run_list(q);
+-    g_ge_busy_us += ge_now_us() - start;
++    const uint64_t end = ge_now_us();
++    g_ge_busy_us += end - start;
++    GE_TIME("%12.3f list %08X id %X  %.3f ms\n", start / 1000.0, q->list, q->id, (end - start) / 1000.0);
+ }
+ 
+ /* ---- the GE's own thread ---------------------------------------------------
+@@ -1014,7 +1040,9 @@ static void ge_worker(void) {
+             const int fmt = g_flip_fmt;
+             g_flip_pending = 0;
+             ge_unlock();
++            const uint64_t fs_ = ge_now_us();
+             psp_render_current()->flip(addr, stride, fmt);
++            GE_TIME("%12.3f flip %08X  %.3f ms\n", fs_ / 1000.0, addr, (ge_now_us() - fs_) / 1000.0);
+             ge_lock();
+             continue;
+         }
+diff --git a/src/hle/hle.c b/src/hle/hle.c
+index aa326fc..aab9285 100644
+--- a/src/hle/hle.c
++++ b/src/hle/hle.c
+@@ -179,7 +179,9 @@ void psp_hle_call(uint32_t nid) {
+                     if (tf) setvbuf(tf, NULL, _IOFBF, 1 << 20);
+                 }
+                 if (tf) {
+-                    fprintf(tf, "[hle] %-20.20s %s(%08X, %08X, %08X, %08X) = %08X\n", who, g_entry[i].name,
++                    LARGE_INTEGER qc, qf; QueryPerformanceCounter(&qc); QueryPerformanceFrequency(&qf);
++                    fprintf(tf, "[hle] %10.3f %-20.20s %s(%08X, %08X, %08X, %08X) = %08X\n",
++                            (double)qc.QuadPart * 1000.0 / (double)qf.QuadPart, who, g_entry[i].name,
+                             a[0], a[1], a[2], a[3], psp_cpu.r[PSP_REG_V0]);
+                     static unsigned lines;
+                     if (++lines % 20000 == 0) fflush(tf);
+diff --git a/src/hle/misc.c b/src/hle/misc.c
+index 35f1acb..c10725c 100644
+--- a/src/hle/misc.c
++++ b/src/hle/misc.c
+@@ -513,7 +513,16 @@ void psp_misc_reset(void) {
+ 
+ void psp_misc_init(void) { psp_misc_reset(); }
+ 
++/* Llamadas informativas que DIVA extend hace una vez al arrancar; el resultado
++ * no importa en un PC: versión del SDK, idioma de los botones, reloj de la CPU
++ * y la clave de licencia de NpDrm (la ISO no está cifrada). */
++static void hle_Advisory(void) { psp_ret(0); }
++
+ void psp_misc_register(void) {
++    psp_hle_register(0x1B4217BC, "SysMemUserForUser", "sceKernelSetCompiledSdkVersion603_605", hle_Advisory);
++    psp_hle_register(0x36AA6E91, "sceImpose_driver", "sceImposeSetLanguageMode", hle_Advisory);
++    psp_hle_register(0x469989AD, "scePower", "scePower_469989AD", hle_Advisory);
++    psp_hle_register(0xA1336091, "scePspNpDrm_user", "sceNpDrmSetLicenseeKey", hle_Advisory);
+     psp_hle_register(0x092968F4, "Kernel_Library", "sceKernelCpuSuspendIntr", hle_CpuSuspendIntr);
+     psp_hle_register(0xA089ECA4, "Kernel_Library", "sceKernelMemset",         hle_KernelMemset);
+     psp_hle_register(0x1839852A, "Kernel_Library", "sceKernelMemcpy",         hle_KernelMemcpy);
+diff --git a/src/hle/threadman.c b/src/hle/threadman.c
+index ea70947..8f4925d 100644
+--- a/src/hle/threadman.c
++++ b/src/hle/threadman.c
+@@ -977,6 +977,15 @@ static void set_thread_stack(const psp_thread *t) {
+ static void *guest_thread_main(void *arg) {
+     psp_thread *t = (psp_thread *)arg;
+ 
++#ifdef _WIN32
++    {   /* The guest's name on the host thread too: profilers and debuggers show it. */
++        typedef HRESULT (WINAPI *set_desc_fn)(HANDLE, PCWSTR);
++        static set_desc_fn set_desc;
++        if (!set_desc) set_desc = (set_desc_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription");
++        wchar_t wname[64];
++        if (set_desc && MultiByteToWideChar(CP_UTF8, 0, t->name, -1, wname, 64)) set_desc(GetCurrentThread(), wname);
++    }
++#endif
+     baton_acquire();                        /* wait for our turn on the CPU */
+     g_tls_me = t;
+     g_current = t;
+-- 
+2.53.0.windows.1
+

@@ -30,9 +30,16 @@ file(GLOB DIVAEX_GEN CONFIGURE_DEPENDS "${DIVAEX_GEN_DIR}/*.c")
 option(DIVAEX_TRACE "Compilar el código generado con PSPRECOMP_TRACE" OFF)
 
 if(DIVAEX_GEN)
-    add_executable(diva_extend src/host/main.c src/host/audio_out.c src/host/settings.c ${DIVAEX_GEN})
+    add_executable(diva_extend src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c ${DIVAEX_GEN})
     target_include_directories(diva_extend PRIVATE "${DIVAEX_GEN_DIR}")
-    target_link_libraries(diva_extend PRIVATE psprecomp winmm gdi32 user32)
+    target_link_libraries(diva_extend PRIVATE psprecomp winmm gdi32 user32 dbghelp)
+    # DIVAEX_PROFILE=ON: símbolos (.pdb) para el perfilador por muestreo (DIVAEX_SAMPLE=1).
+    option(DIVAEX_PROFILE "Compilar con símbolos para perfilar" OFF)
+    if(DIVAEX_PROFILE)
+        add_compile_options(-g)
+        target_compile_options(diva_extend PRIVATE -g)
+        target_link_options(diva_extend PRIVATE -g)
+    endif()
     set_source_files_properties(${DIVAEX_GEN} PROPERTIES
         COMPILE_OPTIONS "-O2;-w"
         COMPILE_DEFINITIONS "$<$<NOT:$<BOOL:${DIVAEX_TRACE}>>:PSPRECOMP_FAST_MEMORY>;$<$<BOOL:${DIVAEX_TRACE}>:PSPRECOMP_TRACE>")

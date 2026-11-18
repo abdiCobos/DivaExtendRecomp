@@ -23,7 +23,7 @@ QUIET = {
 def port_calls(path, thread):
     out = []
     for line in open(path, encoding="utf-8", errors="replace"):
-        m = re.match(r"\[hle\] (.{20}) (\w+)\((.*)\) = (\w+)", line)
+        m = re.match(r"\[hle\] (?:[\d.]+ )?(.{20}) (\w+)\((.*)\) = (\w+)", line)  # con o sin marca de tiempo
         if m and m.group(1).strip() == thread and m.group(2) not in QUIET:
             out.append((m.group(2), f"{m.group(2)}({m.group(3)}) = {m.group(4)}"))
     return out

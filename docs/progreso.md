@@ -151,6 +151,37 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 
 `game/data/settings.ini` (lo leerá y editará el launcher): renderizador, escala, modo de ventana, suavizado, contador de FPS y volumen. Detalles en `docs/launcher.md`.
 
+## 2026-11-18: rendimiento y ritmo de frames
+
+**Medido antes:** unos 37 FPS en el título y entre 39 y 42 en la canción, irregulares (frames de 16 y de 33 ms mezclados), con aproximadamente un núcleo de CPU ocupado.
+
+**Herramientas nuevas** (todas solo para depurar):
+- `PSPRECOMP_TRACE_HLE_*`: la traza HLE lleva marca de tiempo (QueryPerformanceCounter, en ms).
+- `PSPRECOMP_TRACE_GE_TIME=1` → `ge_time.txt`: cuándo empieza y cuánto dura cada lista, cada flip y cada callback de la GE.
+- `DIVAEX_VBTRACE=1` → `vbtrace.txt`: el bucle de vblank del host.
+- `scripts/timeline.py build/game` junta las tres en una sola línea de tiempo.
+- **Perfilador por muestreo** (`src/host/sampler.c`):
+  - Se activa con `DIVAEX_SAMPLE=<ms desde el que empezar>`; `DIVAEX_SAMPLE_THREAD=user_main` muestrea un solo hilo.
+  - Cada ~1 ms detiene los hilos y anota dónde están. Si el hilo está fuera del exe, desenrolla la pila para saber desde qué función nuestra se llegó, y guarda cadenas de 5 llamadas.
+  - Necesita el build con símbolos: `cmake -DDIVAEX_PROFILE=ON` en `build/game-prof` (Zig genera un `.pdb`, que DbgHelp lee).
+- Los hilos del juego tienen nombre en Windows (`SetThreadDescription`).
+
+**Hallazgos**
+1. **El juego usaba la GPU integrada** (Intel Iris Xe, `igxelpicd64.dll`) en un portátil con RTX 3050. Windows asigna la integrada a quien no pide otra.
+   - Ahora el host exporta `NvOptimusEnablement` y `AmdPowerXpressRequestHighPerformance`.
+   - La lista principal del PV bajó de ~7 ms a ~0,65 ms, y el total de la GE por frame de ~9,5 ms a ~2,8 ms.
+2. **El hilo principal no está limitado por la CPU:** el código del juego apenas aparece en el perfil. `user_main` pasa ~49 % esperando el vblank y ~43 % el semáforo de la GE.
+3. **El ritmo de frames lo decidía una carrera entre hilos.**
+   - El flip lo hace el manejador de vblank del juego (`0x08AC99B8` → `0x08AB6BC8(obj, 2)` → `0x08AB6CF8`). Hay una cola de flips en `obj+560`: si la GE ya terminó el frame (`obj+512 ≥ id`), llama a `sceDisplaySetFrameBuf` y el manejador lanza la primera lista del frame siguiente.
+   - El hilo principal encola el flip **después** de despertar del vblank (`WaitVblankStartCB` → `DelayThreadCB(1 ms)` → cola), así que el flip ocurre en el vblank **siguiente**.
+   - Antes, la interrupción la daba un bucle del host que despertaba por su cuenta, entre 1 y 2 ms antes o después que el hilo principal. Según quién ganara, el frame duraba 1 o 2 vblanks.
+   - **Arreglo (parche `0010`):** la interrupción de cada vblank se entrega una sola vez y **antes** de que siga quien espera ese vblank, como en la PSP. La entrega quien llegue primero: el bucle del host o el propio `WaitVblank`.
+   - **Resultado:** 30,0 FPS estables en el título y en la canción, con frames regulares de 33 ms. Es el ritmo que imponen el orden de la PSP y la lógica del juego; la lógica sigue corriendo a 60 Hz.
+4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
+5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
+
+**Pendiente de rendimiento:** dos esperas activas (`park_for` antes de un plazo y `psp_ge_wait_briefly`) ocupan CPU sin trabajar. Hay que medir si recortarlas afecta a la latencia, pensando en equipos de 2 núcleos.
+
 ## 2026-11-18: 🎵 ¡primera canción jugada!
 
 Con `-Keys "circle,none,none,start,up,circle,none,none" + ",circle,none"×50` (borrando antes la partida), en 200 s y **sin caídas**:
