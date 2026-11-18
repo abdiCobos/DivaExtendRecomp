@@ -1,0 +1,49 @@
+From c1dd1a8f1ed7b8a5e5034a40f5082457fd04b050 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 08:52:16 -0700
+Subject: [PATCH 9/9] emit: vcst takes its constant from bits 16-20; ge: report
+ dropped morph primitives
+
+---
+ src/hle/ge.c                | 7 ++++++-
+ tools/allegrexrecomp/emit.c | 6 +++++-
+ 2 files changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/src/hle/ge.c b/src/hle/ge.c
+index 147d3f8..f604894 100644
+--- a/src/hle/ge.c
++++ b/src/hle/ge.c
+@@ -539,7 +539,12 @@ static int vertex_layout(uint32_t vtype, int *tex_off, int *col_off, int *nrm_of
+     int n = norm_sz[VT_NORMAL(vtype)] * 3;
+     int p = pos_sz[VT_POS(vtype)] * 3;
+ 
+-    if (VT_MORPHS(vtype) > 1) return 0;      /* morphing: not handled */
++    if (VT_MORPHS(vtype) > 1) {              /* morphing: not handled */
++        static int said;
++        if (said++ < 8) fprintf(stderr, "ge: primitive with %d morph targets dropped (vtype 0x%06X)\n",
++                                (int)VT_MORPHS(vtype), vtype);
++        return 0;
++    }
+ 
+     /* Weights come first, so they always start at offset 0. */
+     int ws = pos_sz[VT_WEIGHT(vtype)];
+diff --git a/tools/allegrexrecomp/emit.c b/tools/allegrexrecomp/emit.c
+index 648a9b8..4ce2fdd 100644
+--- a/tools/allegrexrecomp/emit.c
++++ b/tools/allegrexrecomp/emit.c
+@@ -541,7 +541,11 @@ static void emit_simple(ectx *c, const a_insn *in, const char *ind) {
+         fprintf(f, "%spsp_vidt(%u, %u);\n", ind, in->vd, in->vsize);
+         return;
+     case A_VCST:
+-        fprintf(f, "%spsp_vcst(%u, %u, %u);\n", ind, in->vd, in->vs, in->vsize);
++        /* The constant's index is bits 16-20, where most VFPU ops keep vt -- not
++         * vs. Reading vs gave index 0 (0.0) for every vcst: DIVA extend's 2/pi
++         * (index 5) turned the targets' clock-hand angle into 0, so the hands
++         * never turned. */
++        fprintf(f, "%spsp_vcst(%u, %u, %u);\n", ind, in->vd, (in->raw >> 16) & 0x1Fu, in->vsize);
+         return;
+ 
+     /* Immediate loads: the value is in the instruction, not a register. */
+-- 
+2.53.0.windows.1
+

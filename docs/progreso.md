@@ -161,7 +161,9 @@ NEW GAME → traspaso de datos de 2nd → ajuste de instalación (OFF) → autog
 **Prueba del usuario (2026-11-18, Jugar.bat con mando)**: jugó *Palette* (EASY) con **sonido**. Funcionan las notas, la puntuación, la letra y el menú de pausa (RESUME/RETRY/RETURN). La canción termina y aparece la **pantalla de resultados** («リザルト»).
 - Las estadísticas `[audio]` del host (cada 5 s: bloques, pico y volumen) confirman que el juego entrega PCM real (picos de ~27 000).
 
-**Bug abierto: la aguja de los objetivos no gira.** En el original, cada objetivo tiene una aguja de reloj que gira hasta el momento de pulsar; aquí sale siempre apuntando arriba.
+**✅ Resuelto (parche `0009`): la aguja de los objetivos no giraba.** El emisor pasaba a `psp_vcst` el campo `vs` (bits 8–14) en lugar del índice de la constante (bits 16–20). Todo `vcst` cargaba la constante 0 (0.0) en vez de, por ejemplo, 2/π (índice 5, en `0x08AF54B4`/`0x08AF54E0`), y el ángulo de la aguja salía siempre 0. Ahora se emite `psp_vcst(vd, (raw >> 16) & 0x1F, size)` y las agujas giran. Además, `ge.c` avisa si descarta primitivas con *morphing* (no aparece ninguna en una canción).
+
+Historial del diagnóstico: **la aguja de los objetivos no gira.** En el original, cada objetivo tiene una aguja de reloj que gira hasta el momento de pulsar; aquí sale siempre apuntando arriba.
 - Pasa igual con `DIVAEX_RENDERER=software`, así que no es el renderizador GL: es la lógica del juego o el intérprete de la GE, que comparten los dos.
 - `vsin`/`vcos` de la VFPU están bien implementados, y solo aparece un uso de cada uno y ningún `vrot`.
 - Sospechosos: primitivas con *morphing* (`ge.c` las descarta: `VT_MORPHS > 1 → return 0`), alguna matriz o algún comando de la GE ignorado, o la conversión de ángulo en código del juego.

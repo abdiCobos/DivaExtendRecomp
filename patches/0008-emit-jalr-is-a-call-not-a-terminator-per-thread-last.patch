@@ -1,7 +1,7 @@
 From e7844a884baff2c45efbd16fa1558ab4dde0846f Mon Sep 17 00:00:00 2001
 From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
 Date: Wed, 18 Nov 2026 08:04:10 -0700
-Subject: [PATCH 8/8] emit: jalr is a call, not a terminator; per-thread last
+Subject: [PATCH 8/9] emit: jalr is a call, not a terminator; per-thread last
  fn/label; write-watch ring
 
 ---
