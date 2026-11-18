@@ -725,6 +725,50 @@ static int g_show_log;
 static wchar_t *g_lines[LOG_LINES]; static int g_nlines;
 static int g_step;   /* paso actual de la preparación (0..6) */
 
+static void log_push(wchar_t *s) {
+    if (g_nlines == LOG_LINES) { free(g_lines[0]); memmove(g_lines, g_lines + 1, (LOG_LINES - 1) * sizeof *g_lines); g_nlines--; }
+    g_lines[g_nlines++] = s;
+}
+
+/* Registro vacío: muestra el final de build\game\run.txt (la última partida) o una explicación. */
+static void log_fill_idle(void) {
+    if (g_nlines || g_busy) return;
+    wchar_t p[MAX_PATH]; path_join(p, MAX_PATH, g_root, L"build\\game\\run.txt");
+    FILE *f = _wfopen(p, L"rb");
+    if (f) {
+        static char tail[8192];
+        _fseeki64(f, 0, SEEK_END);
+        const long long size = _ftelli64(f), from = size > (long long)sizeof tail - 1 ? size - ((long long)sizeof tail - 1) : 0;
+        _fseeki64(f, from, SEEK_SET);
+        const size_t n = fread(tail, 1, sizeof tail - 1, f);
+        fclose(f);
+        tail[n] = 0;
+        if (n) {
+            log_push(_wcsdup(L"Última partida (build\\game\\run.txt):"));
+            char *line = tail;
+            if (from) { char *nl = strchr(line, '\n'); line = nl ? nl + 1 : line; }   /* línea incompleta */
+            while (*line) {
+                char *nl = strchr(line, '\n');
+                if (nl) *nl = 0;
+                const size_t len = strlen(line);
+                if (len && line[len - 1] == '\r') line[len - 1] = 0;
+                if (*line) {
+                    wchar_t w[512]; MultiByteToWideChar(CP_UTF8, 0, line, -1, w, 512); w[511] = 0;
+                    wchar_t *d = (wchar_t *)malloc((wcslen(w) + 3) * sizeof *d);
+                    _snwprintf(d, wcslen(w) + 3, L"  %s", w);
+                    log_push(d);
+                }
+                if (!nl) break;
+                line = nl + 1;
+            }
+            while (g_nlines > 12) { free(g_lines[1]); memmove(g_lines + 1, g_lines + 2, (g_nlines - 2) * sizeof *g_lines); g_nlines--; }
+            return;
+        }
+    }
+    log_push(_wcsdup(L"Aquí verás el progreso al preparar el juego."));
+    log_push(_wcsdup(L"Después de jugar, aquí aparece lo que escribió el juego."));
+}
+
 static void add_widget(int kind, int id, int x, int y, int w, int h) {
     g_w[g_nw].kind = kind; g_w[g_nw].id = id;
     SetRect(&g_w[g_nw].r, x, y, x + w, y + h);
@@ -932,7 +976,7 @@ static void click(int i, int mx) {
         ShellExecuteW(g_wnd, L"open", p, NULL, NULL, SW_SHOWNORMAL);
         break;
     }
-    case A_LOG: g_show_log = !g_show_log; break;
+    case A_LOG: g_show_log = !g_show_log; if (g_show_log) log_fill_idle(); break;
     case A_PREPARE:
         if (InterlockedCompareExchange(&g_busy, 1, 0) == 0) {
             for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
@@ -999,8 +1043,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_LOG: {
         wchar_t *s = (wchar_t *)l;
         if (s[0] == L'[' && s[2] == L'/') g_step = s[1] - L'0';
-        if (g_nlines == LOG_LINES) { free(g_lines[0]); memmove(g_lines, g_lines + 1, (LOG_LINES - 1) * sizeof *g_lines); g_nlines--; }
-        g_lines[g_nlines++] = s;
+        log_push(s);
         if (g_busy) set_status(s[0] == L' ' ? s + 2 : s);
         return 0;
     }
@@ -1060,10 +1103,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     if (shot) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
         g_time = 0.6f;
+        if (argc == 4 && !wcscmp(argv[3], L"registro")) { g_show_log = 1; log_fill_idle(); }
         HDC scr = GetDC(NULL); paint(scr); ReleaseDC(NULL, scr);   /* dibuja en g_back */
         /* guardar g_back como PNG con WIC */
         IWICStream *st = NULL; IWICBitmapEncoder *enc = NULL; IWICBitmapFrameEncode *fe = NULL;
-        if (argc == 3 && g_wic && SUCCEEDED(IWICImagingFactory_CreateStream(g_wic, &st)) &&
+        if (argc >= 3 && g_wic && SUCCEEDED(IWICImagingFactory_CreateStream(g_wic, &st)) &&
             SUCCEEDED(IWICStream_InitializeFromFilename(st, argv[2], GENERIC_WRITE)) &&
             SUCCEEDED(IWICImagingFactory_CreateEncoder(g_wic, &GUID_ContainerFormatPng, NULL, &enc)) &&
             SUCCEEDED(IWICBitmapEncoder_Initialize(enc, (IStream *)st, WICBitmapEncoderNoCache)) &&
