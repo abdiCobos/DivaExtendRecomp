@@ -148,6 +148,12 @@ static void adx_report(void) {
         if (psp_read8(st)) fprintf(stderr, " %u(%d)", k, (int)(int8_t)psp_read8(st));
     }
     fprintf(stderr, "\n");
+    /* Servidores registrados en el despachador de CRI (0x08B8F72C): 6 x (función, argumento, ?). */
+    fprintf(stderr, "[adx] servidores CRI:");
+    for (uint32_t k = 0; k < 6; k++)
+        fprintf(stderr, " [%u] fn=%08X arg=%08X x=%08X", k, psp_read32(0x08D7DE24u + k * 12),
+                psp_read32(0x08D7DE28u + k * 12), psp_read32(0x08D7DE2Cu + k * 12));
+    fprintf(stderr, "\n");
     /* Volcado del reproductor ADXT 0 de la lista (0xC4 bytes). */
     const uint32_t h0 = list ? psp_read32(list) : 0;
     fprintf(stderr, "[adx] adxt 0x%08X:", h0);
@@ -184,12 +190,34 @@ static void guest_str(uint32_t addr, char *out, size_t n) {
     out[i] = 0;
 }
 
+/* Hooks de rastreo: imprime las primeras llamadas a cada dirección con sus argumentos. */
+static const uint32_t TRACE_HOOKS[] = {
+    0x08B7C3D0, 0x08B7C7BC, 0x08B7C9F0, 0x08B7BD5C, 0x08B7C0A0, 0x08B7C16C, 0x08B7C448, 0x08B7CC24,
+    0x08B7DA4C, 0x08B7D884, 0x08B81494, 0x08B82464, 0x08B7EEFC, 0x08B7D844, 0x08B7D8B8, 0x088087E4, 0x089C60A0, 0x08A18F78, 0x08A19138, 0x08A75988, 0x08B8759C, 0x08B86E44,
+};
+static volatile LONG g_trace_hits[sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]];
+
 void psp_game_hook(uint32_t addr) {
+    for (size_t k = 0; k < sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]; k++) {
+        if (addr != TRACE_HOOKS[k]) continue;
+        if (InterlockedIncrement(&g_trace_hits[k]) <= 40)
+            fprintf(stderr, "[hook] %08X a0=%08X a1=%08X a2=%08X a3=%08X ra=%08X t=%llums\n", addr,
+                    psp_cpu.r[PSP_REG_A0], psp_cpu.r[PSP_REG_A1], psp_cpu.r[PSP_REG_A2], psp_cpu.r[PSP_REG_A3],
+                    psp_cpu.r[PSP_REG_RA], (unsigned long long)(GetTickCount64() - g_started_ms));
+        return;
+    }
     if (addr == 0x08B7C624u) {   /* servidor ADX, justo tras el try-lock: v0 = resultado */
         if (psp_cpu.r[PSP_REG_V0]) InterlockedIncrement(&g_hk_lock_ok); else InterlockedIncrement(&g_hk_lock_fail);
         return;
     }
     if (addr == 0x08B7B88Cu) { InterlockedIncrement(&g_hk_stream_exec); return; }   /* adxstmf_stat_exec */
+    if (addr == 0x08B93C7Cu) {   /* segundo informe de errores de CRI: (mensaje) */
+        char msg[160];
+        guest_str(psp_cpu.r[PSP_REG_A0], msg, sizeof msg);
+        static volatile LONG n; if (InterlockedIncrement(&n) <= 40)
+            fprintf(stderr, "[cri2] %s (ra 0x%08X)%c", msg, psp_cpu.r[PSP_REG_RA], 10);
+        return;
+    }
     if (addr == 0x08B93CFCu) {   /* informe de errores de CRI: (mensaje, argumento) */
         char msg[160], arg[160];
         guest_str(psp_cpu.r[PSP_REG_A0], msg, sizeof msg);
