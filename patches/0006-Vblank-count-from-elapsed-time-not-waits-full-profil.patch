@@ -1,7 +1,7 @@
 From e70bb64330de626324116c15acfd0f9ec69a5c6e Mon Sep 17 00:00:00 2001
 From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 15:30:50 -0700
-Subject: [PATCH 6/6] Vblank count from elapsed time, not waits; full profile
+Subject: [PATCH 6/7] Vblank count from elapsed time, not waits; full profile
  dump
 
 ---

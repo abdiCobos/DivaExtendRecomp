@@ -147,6 +147,16 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - Mando Xbox (XInput), según el mapeo por defecto de psprecomp: A = ✕, B = ○, X = □, Y = △, LB/LT = L, RB/RT = R, Start = Start, Back = Select, cruceta = cruceta.
 - Probado sin efecto: copiar `INSDIR/DATA1.DNS` a `ms0:/PSP/SAVEDATA/NPJH50465INSTALL/`. Tras NEW GAME el juego ni siquiera lo abre.
 
+### ✅ RESUELTO: la pantalla negra y la falta de audio eran un mutex ligero injusto (parche `0007`)
+
+**Método**: traza HLE por hilo (`PSPRECOMP_TRACE_HLE_MS=<ms>`, que escribe `hle_trace.txt` con búfer; `PSPRECOMP_TRACE_HLE_ENTER=1` también registra entradas en `hle_enter.txt`; `PSPRECOMP_TRACE_HLE_ALL=1` no filtra nada). La compara con el log de PPSSPP `scripts/hlediff.py <traza> <ppsspplog> --thread "<hilo>"`, que junta las rachas de cerrojos.
+- `user_main` coincide con PPSSPP en miles de llamadas.
+- **`CRI ADX Audio`**: en PPSSPP llama a `sceDisplayWaitVblankStart` en bucle todo el tiempo; en el port se para tras 2 vblanks. Su última llamada, **`sceKernelLockLwMutex(0x08DA0504)`, no volvía nunca**. Mientras tanto, `CRI Wave out` hacía Lock/Unlock de ese mismo mutex en bucle.
+- **Bug 1**: `Lock` esperaba cediendo la CPU y volviendo a mirar, y `Unlock` solo ponía el contador a cero, así que el hilo que hacía Unlock/Lock en bucle lo recuperaba siempre (inanición). En la PSP, Unlock pasa el mutex al primer hilo en espera. **Arreglo**: una cola FIFO de espera por cada work area.
+- **Bug 2**: `Unlock` no comprobaba el dueño. `CRI Wave out` hace miles de Unlock de un mutex que no tiene (PPSSPP: `SCE_LWMUTEX_ERROR_NOT_LOCKED`), y aquí liberaban el mutex de otro hilo. **Arreglo**: si el hilo no es el dueño, se devuelve `0x800201CC` sin tocar nada; si hay *underflow*, `0x800201CD`.
+- **Resultado**: los reproductores ADXT terminan (estado 0) y **NEW GAME avanza a la pantalla «前作データの引継ぎ»** (traspaso de datos de Project DIVA 2nd, ○ para seguir). El audio debería funcionar; falta confirmarlo de oído.
+- También en `0007`: un perfil de funciones limitado a un hilo (`PSPRECOMP_PROF_THREAD=<nombre>`) y `psp_threadman_current_name()`.
+
 ### Causa de la pantalla negra: el audio ADX de CRI no lee sus archivos (2026-11-17)
 
 **Oráculo PPSSPP**: `tools/ppsspp/` (v1.20.4, SHA256 verificado). `Oraculo.bat` abre la ISO JP con log de depuración en `tools/ppsspp/ppsspplog.txt`. Lo ejecuta el usuario: el modo automático no deja a Claude lanzarlo.

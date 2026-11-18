@@ -1,0 +1,205 @@
+From 521da462c7f42cfb47ae5d5f8a79419b6fe8b4af Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 17 Nov 2026 22:35:54 -0700
+Subject: [PATCH 7/7] Fair, owner-checked LwMutex; per-thread profile; HLE call
+ trace
+
+---
+ include/psprecomp/hle.h |  2 ++
+ src/dispatch.c          | 15 ++++++++++++-
+ src/hle/hle.c           | 48 ++++++++++++++++++++++++++++++++++++++++
+ src/hle/sync.c          | 49 ++++++++++++++++++++++++++++++++++++++---
+ src/hle/threadman.c     |  1 +
+ 5 files changed, 111 insertions(+), 4 deletions(-)
+
+diff --git a/include/psprecomp/hle.h b/include/psprecomp/hle.h
+index d400ad8..bad6316 100644
+--- a/include/psprecomp/hle.h
++++ b/include/psprecomp/hle.h
+@@ -337,6 +337,8 @@ void psp_threadman_sleep_us(uint64_t us);
+ void psp_threadman_kick(void);
+ /* The running thread's uid, nonzero even on the boot thread. */
+ uint32_t psp_threadman_current(void);
++/* The running guest thread's name, or "(host)" outside any guest thread. */
++const char *psp_threadman_current_name(void);
+ /* Park for `us` of virtual time, as sceKernelDelayThread does. For HLE calls
+  * that block on hardware for a known time, such as blocking audio output. */
+ void psp_threadman_delay(uint64_t us);
+diff --git a/src/dispatch.c b/src/dispatch.c
+index b01f246..dda137f 100644
+--- a/src/dispatch.c
++++ b/src/dispatch.c
+@@ -153,8 +153,21 @@ void psp_prof_dump(FILE *out, int top) {
+     for (int k = 0; k < top && best_n[k]; k++) fprintf(out, "  %10u  0x%08X\n", best_n[k], best_a[k]);
+ }
+ 
++const char *psp_threadman_current_name(void);
++#include <string.h>
++/* PSPRECOMP_PROF_THREAD=<name>: count only that guest thread's entries. The
++ * answer is cached per thread: 1 counts, 2 does not. */
++static __thread int t_prof_mine;
++static int prof_mine(void) {
++    if (!t_prof_mine) {
++        const char *want = getenv("PSPRECOMP_PROF_THREAD");
++        t_prof_mine = (!want || !strcmp(want, psp_threadman_current_name())) ? 1 : 2;
++    }
++    return t_prof_mine == 1;
++}
++
+ void psp_trace_enter(uint32_t addr) {
+-    if (g_prof && addr - PROF_BASE < (PROF_WORDS << 2)) g_prof[(addr - PROF_BASE) >> 2]++;
++    if (g_prof && addr - PROF_BASE < (PROF_WORDS << 2) && prof_mine()) g_prof[(addr - PROF_BASE) >> 2]++;
+     if (addr == g_watch_addr && g_watch_fn) g_watch_fn(addr);
+     g_trace[g_trace_n % TRACE_DEPTH] = addr;
+     g_trace_n++;
+diff --git a/src/hle/hle.c b/src/hle/hle.c
+index ac3922f..258ecdb 100644
+--- a/src/hle/hle.c
++++ b/src/hle/hle.c
+@@ -128,13 +128,61 @@ void psp_hle_dump_recent(FILE *out) {
+ static uint64_t g_unimpl_total;
+ static uint64_t g_unimpl_logged;
+ 
++/* PSPRECOMP_TRACE_HLE_MS=<ms>: every firmware call in the first <ms> of the run,
++ * with its thread, arguments and result -- to diff against an emulator's log.
++ * The busiest bookkeeping calls are left out so the rest stays readable. */
++#include <windows.h>
++static int hle_trace_on(const char *name) {
++    static int init; static uint64_t limit_ms, start_ms;
++    if (!init) {
++        const char *e = getenv("PSPRECOMP_TRACE_HLE_MS");
++        limit_ms = e ? (uint64_t)strtoull(e, NULL, 10) : 0;
++        start_ms = GetTickCount64();
++        init = 1;
++    }
++    if (!limit_ms || GetTickCount64() - start_ms > limit_ms || !name) return 0;
++    static const char *const quiet[] = {
++        "sceKernelCpuSuspendIntr", "sceKernelCpuResumeIntr", "sceKernelGetSystemTimeWide",
++        "sceKernelGetSystemTimeLow", "sceKernelLockLwMutex", "sceKernelUnlockLwMutex",
++        "sceKernelLockLwMutexCB", "sceKernelDcacheWritebackAll", "sceKernelDcacheWritebackInvalidateAll",
++        "sceKernelDcacheWritebackRange", "sceKernelDcacheWritebackInvalidateRange", "sceRtcGetAccumulativeTime",
++    };
++    if (getenv("PSPRECOMP_TRACE_HLE_ALL")) return 1;
++    for (size_t i = 0; i < sizeof quiet / sizeof quiet[0]; i++) if (!strcmp(name, quiet[i])) return 0;
++    return 1;
++}
++
+ void psp_hle_call(uint32_t nid) {
+     if (nid == 0x237DBD4Fu)
+         fprintf(stderr, "psp_hle_call ENTERED for 0x237DBD4F (%d entries registered)\n", g_count);
+     for (int i = 0; i < g_count; i++) {
+         if (g_entry[i].nid == nid) {
+             g_calls[i]++;
++            const int trace = hle_trace_on(g_entry[i].name);
++            uint32_t a[4] = { psp_cpu.r[PSP_REG_A0], psp_cpu.r[PSP_REG_A1], psp_cpu.r[PSP_REG_A2], psp_cpu.r[PSP_REG_A3] };
++            const char *who = trace ? psp_threadman_current_name() : NULL;
++            /* Entries too, so a call that never returns still shows where it went. */
++            if (trace && getenv("PSPRECOMP_TRACE_HLE_ENTER")) {
++                static FILE *ef;
++                if (!ef) { ef = fopen("hle_enter.txt", "w"); if (ef) setvbuf(ef, NULL, _IOFBF, 1 << 20); }
++                if (ef) fprintf(ef, "[hle>] %-20.20s %s(%08X, %08X, %08X, %08X)\n", who, g_entry[i].name, a[0], a[1], a[2], a[3]);
++            }
+             g_fn[i]();
++            if (trace) {
++                /* A file of its own with a large buffer: unbuffered stderr slowed the
++                 * game so much that it never reached its first vblank. */
++                static FILE *tf;
++                if (!tf) {
++                    tf = fopen("hle_trace.txt", "w");
++                    if (tf) setvbuf(tf, NULL, _IOFBF, 1 << 20);
++                }
++                if (tf) {
++                    fprintf(tf, "[hle] %-20.20s %s(%08X, %08X, %08X, %08X) = %08X\n", who, g_entry[i].name,
++                            a[0], a[1], a[2], a[3], psp_cpu.r[PSP_REG_V0]);
++                    static unsigned lines;
++                    if (++lines % 20000 == 0) fflush(tf);
++                }
++            }
+             if (psp_cpu.r[PSP_REG_V0] == 0) note_zero(nid, g_entry[i].name);
+             return;
+         }
+diff --git a/src/hle/sync.c b/src/hle/sync.c
+index 4d2ea27..c482b67 100644
+--- a/src/hle/sync.c
++++ b/src/hle/sync.c
+@@ -108,11 +108,49 @@ static void hle_DeleteLwMutex(void) {
+     psp_ret(SCE_KERNEL_ERROR_OK);
+ }
+ 
++/* Waiters, first come first served, per work area. A contended lock used to
++ * yield and retry, so a thread that unlocked and relocked in a loop (CRI's
++ * "Wave out" in DIVA extend) took the lock back every time and the waiter
++ * ("ADX Audio") starved for good: no ADX decoding, no sound, and every scene
++ * that waits for a sound stuck. On hardware an unlock hands the mutex to the
++ * first waiter, so a waiting queue is enough to match it. */
++#define LW_QUEUES 64
++#define LW_QDEPTH 16
++#define ERROR_LWMUTEX_UNLOCKED  0x800201CCu
++#define ERROR_LWMUTEX_UNDERFLOW 0x800201CDu
++static struct { uint32_t w; uint32_t q[LW_QDEPTH]; int n; } g_lwq[LW_QUEUES];
++
++static int lw_queue(uint32_t w) {
++    int free_slot = -1;
++    for (int i = 0; i < LW_QUEUES; i++) {
++        if (g_lwq[i].w == w) return i;
++        if (!g_lwq[i].n && free_slot < 0) free_slot = i;
++    }
++    if (free_slot >= 0) g_lwq[free_slot].w = w;
++    return free_slot;
++}
++
+ /* (workarea, count, timeout) */
+ static void hle_LockLwMutex(void) {
+     const uint32_t w = psp_arg(0), count = psp_arg(1), me = psp_threadman_current();
+-    while (psp_read32(w) && psp_read32(w + 4) != me) psp_threadman_yield();
+-    psp_write32(w, psp_read32(w) + count);
++    const int qi = lw_queue(w);
++    if (psp_read32(w) && psp_read32(w + 4) == me) {          /* recursive */
++        psp_write32(w, psp_read32(w) + count);
++        psp_ret(SCE_KERNEL_ERROR_OK);
++        return;
++    }
++    if (qi >= 0 && (psp_read32(w) || g_lwq[qi].n)) {
++        /* Contended, or others are already queued: join the queue and wait to
++         * be at its head with the mutex free. */
++        if (g_lwq[qi].n < LW_QDEPTH) g_lwq[qi].q[g_lwq[qi].n++] = me;
++        psp_write32(w + 12, (uint32_t)g_lwq[qi].n);
++        while (psp_read32(w) || g_lwq[qi].q[0] != me) psp_threadman_yield();
++        memmove(g_lwq[qi].q, g_lwq[qi].q + 1, (size_t)(--g_lwq[qi].n) * sizeof g_lwq[qi].q[0]);
++        psp_write32(w + 12, (uint32_t)g_lwq[qi].n);
++    } else {
++        while (psp_read32(w) && psp_read32(w + 4) != me) psp_threadman_yield();
++    }
++    psp_write32(w, count);
+     psp_write32(w + 4, me);
+     psp_ret(SCE_KERNEL_ERROR_OK);
+ }
+@@ -120,7 +158,12 @@ static void hle_LockLwMutex(void) {
+ /* (workarea, count) */
+ static void hle_UnlockLwMutex(void) {
+     const uint32_t w = psp_arg(0), count = psp_arg(1), now = psp_read32(w);
+-    const uint32_t left = now > count ? now - count : 0;
++    /* Only the owner unlocks. CRI's "Wave out" unlocks one it does not hold
++     * thousands of times; the firmware refuses that, and taking it as a real
++     * unlock released a mutex another thread owned. */
++    if (!now || psp_read32(w + 4) != psp_threadman_current()) { psp_ret(ERROR_LWMUTEX_UNLOCKED); return; }
++    if (count > now) { psp_ret(ERROR_LWMUTEX_UNDERFLOW); return; }
++    const uint32_t left = now - count;
+     psp_write32(w, left);
+     if (!left) psp_write32(w + 4, 0);
+     psp_ret(SCE_KERNEL_ERROR_OK);
+diff --git a/src/hle/threadman.c b/src/hle/threadman.c
+index a71903e..ea70947 100644
+--- a/src/hle/threadman.c
++++ b/src/hle/threadman.c
+@@ -765,6 +765,7 @@ void psp_threadman_dump_times(FILE *out) {
+ }
+ 
+ uint32_t psp_threadman_current(void) { return g_tls_me ? g_tls_me->uid : 0xFFFFFFFFu; }
++const char *psp_threadman_current_name(void) { return g_tls_me ? g_tls_me->name : "(host)"; }
+ 
+ void psp_threadman_frame_wait(void) {
+     deliver_tick();
+-- 
+2.53.0.windows.1
+

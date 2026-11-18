@@ -149,6 +149,10 @@ static void adx_report(void) {
     }
     fprintf(stderr, "\n");
     /* Servidores registrados en el despachador de CRI (0x08B8F72C): 6 x (función, argumento, ?). */
+    fprintf(stderr, "[adx] servidores audio (0x08D7DDA4):");
+    for (uint32_t k = 0; k < 6; k++)
+        fprintf(stderr, " [%u] fn=%08X arg=%08X", k, psp_read32(0x08D7DDA4u + k * 12), psp_read32(0x08D7DDA8u + k * 12));
+    fprintf(stderr, "%c", 10);
     fprintf(stderr, "[adx] servidores CRI:");
     for (uint32_t k = 0; k < 6; k++)
         fprintf(stderr, " [%u] fn=%08X arg=%08X x=%08X", k, psp_read32(0x08D7DE24u + k * 12),
@@ -260,6 +264,7 @@ static unsigned __stdcall watchdog(void *arg) {
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
             if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 0); }
+            fflush(NULL);
             _Exit(0);
         }
         if (psp_window_closed()) _Exit(0);
