@@ -60,9 +60,18 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
      2. Extracción ISO9660 propia a `game\jp`.
      3. `build\prxdec\prxdec.exe` (descifrado).
      4. Reubicación en C, **idéntica byte a byte** a `prxreloc.py`.
-     5. `scriptsegen.ps1` (genera el C).
+     5. `scripts
+egen.ps1` (genera el C).
      6. `scriptsuild.ps1` (compila).
    - Verificado por línea de comandos: `--reloc` coincide con Python, y `--extract` saca los 26 archivos con el mismo tamaño y hash que 7-Zip en 22 s.
    - **Cambio de tecnología:** Win32 nativo en vez de SDL3, porque SDL3 no trae controles (botones, listas) y es lo más ligero en Windows. Para Android habrá una pantalla propia.
    - **Pendiente para distribuirlo a otros PCs:** incluir `allegrexrecomp.exe`, `prxdec.exe`, el runtime y el host ya compilados y Zig portátil, para no depender de Python, CMake ni Ninja (hoy `build.ps1` usa el toolchain de desarrollo).
+   - **Interfaz nueva (2026-11-18)**, a petición del usuario («muy feo, muy estático»). Ventana fija de 960×540 dibujada a mano en un búfer de 32 bits (GDI para el texto, WIC para los PNG). No usa librerías externas.
+     - **Fondo:** el arte del juego (`PIC1.PNG`) a pantalla completa con un velo oscuro. Sin ISO, un degradado turquesa.
+     - **Arte:** se saca **de la ISO del usuario** al elegirla, a `game\data\launcher\`, o de `game\jp\PSP_GAME\` si ya está extraída. Nunca se distribuye ni se sube a git.
+     - **Paneles y animación:** paneles translúcidos con esquinas suavizadas; notas ♪♫ flotando (30 FPS, ~8 % de un núcleo); botón JUGAR turquesa con brillo que late; `ICON0.PNG` como tarjeta.
+     - **Opciones:** selectores ◀▶, interruptores tipo píldora y deslizador de volumen; se guardan al cambiar.
+     - **Progreso:** barra de los 6 pasos y registro desplegable («Registro»).
+     - **Colores:** turquesa `#39C5BB`, rosa `#E4007F` y azul marino.
+     - **Prueba sin ventana:** `diva_launcher.exe --shot salida.png` dibuja un frame y lo guarda.
 4. Android y Linux.
