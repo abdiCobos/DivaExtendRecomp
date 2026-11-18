@@ -288,6 +288,8 @@ int main(int argc, char **argv) {
     _mkdir(ms);
 
     if (psp_mem_init() != 0) { fprintf(stderr, "[host] no se pudo iniciar la memoria\n"); return 1; }
+    /* DIVAEX_WATCH=<hex>: vigila las escrituras a esa dirección (ver psp_mem_watch_dump). */
+    if (getenv("DIVAEX_WATCH")) psp_mem_watch_write((uint32_t)strtoul(getenv("DIVAEX_WATCH"), NULL, 16));
     psp_module m;
     if (psp_module_load(argv[1], MODULE_SPAN, &m) != 0) return 1;
     psp_cpu_reset();

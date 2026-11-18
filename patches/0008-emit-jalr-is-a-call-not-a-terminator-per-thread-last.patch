@@ -1,0 +1,192 @@
+From e7844a884baff2c45efbd16fa1558ab4dde0846f Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 08:04:10 -0700
+Subject: [PATCH 8/8] emit: jalr is a call, not a terminator; per-thread last
+ fn/label; write-watch ring
+
+---
+ include/psprecomp/dispatch.h |  2 ++
+ include/psprecomp/mem.h      |  2 ++
+ src/dispatch.c               |  9 +++++++++
+ src/hle/hle.c                | 12 ++++++++----
+ src/mem.c                    | 28 ++++++++++++++++++++++++++--
+ tools/allegrexrecomp/emit.c  |  8 +++++++-
+ 6 files changed, 54 insertions(+), 7 deletions(-)
+
+diff --git a/include/psprecomp/dispatch.h b/include/psprecomp/dispatch.h
+index 69380be..43e075c 100644
+--- a/include/psprecomp/dispatch.h
++++ b/include/psprecomp/dispatch.h
+@@ -74,6 +74,8 @@ void psp_trace_reset(void);
+ void psp_prof_reset(void);
+ void psp_prof_dump(FILE *out, int top);
+ uint32_t psp_trace_last(void);
++/* The last label this thread passed (PSP_MARK), 0 if none: where in a body it was. */
++uint32_t psp_trace_last_mark(void);
+ void psp_trace_watch(uint32_t addr, void (*fn)(uint32_t));
+ void psp_trace_loop(uint32_t addr);
+ void psp_trace_mark(uint32_t addr);
+diff --git a/include/psprecomp/mem.h b/include/psprecomp/mem.h
+index 5375bb3..06aa53a 100644
+--- a/include/psprecomp/mem.h
++++ b/include/psprecomp/mem.h
+@@ -92,3 +92,5 @@ int psp_mem_read_block(void *dst, uint32_t addr, uint32_t len);
+ #endif
+ 
+ #endif /* PSPRECOMP_MEM_H */
++
++void psp_mem_watch_dump(void);
+diff --git a/src/dispatch.c b/src/dispatch.c
+index dda137f..3c92ebf 100644
+--- a/src/dispatch.c
++++ b/src/dispatch.c
+@@ -105,6 +105,7 @@ psp_fn_t psp_lookup(uint32_t addr) {
+  * that walks a table of 100 initialisers runs far deeper than that, and the
+  * entry it is stuck in falls out of the window exactly when it is needed. */
+ #define TRACE_DEPTH 4096
++static __thread uint32_t t_last_fn, t_last_mark;
+ static uint32_t g_trace[TRACE_DEPTH];
+ static uint64_t g_trace_n;
+ 
+@@ -167,6 +168,7 @@ static int prof_mine(void) {
+ }
+ 
+ void psp_trace_enter(uint32_t addr) {
++    t_last_fn = addr;
+     if (g_prof && addr - PROF_BASE < (PROF_WORDS << 2) && prof_mine()) g_prof[(addr - PROF_BASE) >> 2]++;
+     if (addr == g_watch_addr && g_watch_fn) g_watch_fn(addr);
+     g_trace[g_trace_n % TRACE_DEPTH] = addr;
+@@ -177,10 +179,16 @@ void psp_trace_reset(void) { g_trace_n = 0; }
+ 
+ /* The most recent traced function entry -- who was running when something else
+  * went wrong. */
++/* Per thread: the global ring interleaves every thread, so its last entry can
++ * belong to another one than the thread that faulted. */
++
+ uint32_t psp_trace_last(void) {
++    if (t_last_fn) return t_last_fn;
+     return g_trace_n ? g_trace[(g_trace_n - 1) % TRACE_DEPTH] : 0;
+ }
+ 
++uint32_t psp_trace_last_mark(void) { return t_last_mark; }
++
+ void psp_trace_dump(void) {
+     if (!g_trace_n) {
+         fprintf(stderr, "  (no function trace -- build the generated code with "
+@@ -320,6 +328,7 @@ static uint8_t *g_marked;
+ static uint32_t g_marked_lo, g_marked_n;
+ 
+ void psp_trace_mark(uint32_t addr) {
++    t_last_mark = addr;
+     if (g_marked && addr >= g_marked_lo && addr - g_marked_lo < g_marked_n * 4)
+         g_marked[(addr - g_marked_lo) >> 2] = 1;
+     if (addr == g_mark_addr && g_mark_fn) g_mark_fn(addr);
+diff --git a/src/hle/hle.c b/src/hle/hle.c
+index 258ecdb..aa326fc 100644
+--- a/src/hle/hle.c
++++ b/src/hle/hle.c
+@@ -133,14 +133,16 @@ static uint64_t g_unimpl_logged;
+  * The busiest bookkeeping calls are left out so the rest stays readable. */
+ #include <windows.h>
+ static int hle_trace_on(const char *name) {
+-    static int init; static uint64_t limit_ms, start_ms;
++    static int init; static uint64_t limit_ms, from_ms, start_ms;
+     if (!init) {
+-        const char *e = getenv("PSPRECOMP_TRACE_HLE_MS");
++        const char *e = getenv("PSPRECOMP_TRACE_HLE_MS"), *f = getenv("PSPRECOMP_TRACE_HLE_FROM_MS");
+         limit_ms = e ? (uint64_t)strtoull(e, NULL, 10) : 0;
++        from_ms = f ? (uint64_t)strtoull(f, NULL, 10) : 0;
+         start_ms = GetTickCount64();
+         init = 1;
+     }
+-    if (!limit_ms || GetTickCount64() - start_ms > limit_ms || !name) return 0;
++    const uint64_t t = GetTickCount64() - start_ms;
++    if (!limit_ms || t > limit_ms || t < from_ms || !name) return 0;
+     static const char *const quiet[] = {
+         "sceKernelCpuSuspendIntr", "sceKernelCpuResumeIntr", "sceKernelGetSystemTimeWide",
+         "sceKernelGetSystemTimeLow", "sceKernelLockLwMutex", "sceKernelUnlockLwMutex",
+@@ -206,7 +208,9 @@ void psp_hle_call(uint32_t nid) {
+     }
+     if (g_unimpl_logged < UNIMPL_LOGGED) {
+         g_unimpl_logged++;
+-        fprintf(stderr, "psprecomp: unimplemented firmware call 0x%08X\n", nid);
++        fprintf(stderr, "psprecomp: unimplemented firmware call 0x%08X (a0=%08X a1=%08X a2=%08X a3=%08X ra=%08X, %s)\n", nid,
++                psp_cpu.r[PSP_REG_A0], psp_cpu.r[PSP_REG_A1], psp_cpu.r[PSP_REG_A2], psp_cpu.r[PSP_REG_A3],
++                psp_cpu.r[PSP_REG_RA], psp_threadman_current_name());
+     } else if (g_unimpl_logged == UNIMPL_LOGGED) {
+         /* Say so, once. A message that stopped appearing because it was silenced
+          * must not read as a message that stopped happening: "bringing a game up
+diff --git a/src/mem.c b/src/mem.c
+index 99da3ec..d39d1e5 100644
+--- a/src/mem.c
++++ b/src/mem.c
+@@ -18,8 +18,31 @@ static int g_whits;
+ void psp_mem_watch_write(uint32_t addr) { g_wwatch = addr; g_whits = 0; }
+ int psp_mem_watch_hits(void) { return g_whits; }
+ 
++/* The last writers of the watched word, kept in a ring and dumped at the first
++ * bad access: a stack slot is rewritten by every frame that reuses it, so the
++ * first eight writers say nothing; the last one before a crash does. */
++#define WRING 32
++static struct { uint32_t fn, label, ra, ret0; } g_wring[WRING];
++static unsigned g_wring_n;
++void psp_mem_watch_dump(void) {
++    if (!g_wwatch) return;
++    fprintf(stderr, "last %u writers of 0x%08X, oldest first:\n", g_wring_n < WRING ? g_wring_n : WRING, g_wwatch);
++    for (unsigned k = g_wring_n > WRING ? g_wring_n - WRING : 0; k < g_wring_n; k++) {
++        const unsigned i = k % WRING;
++        fprintf(stderr, "  fn 0x%08X label 0x%08X ra 0x%08X caller-ret 0x%08X\n",
++                g_wring[i].fn, g_wring[i].label, g_wring[i].ra, g_wring[i].ret0);
++    }
++}
++
+ static void note_write(uint32_t addr, uint32_t width) {
+     if (!g_wwatch || addr + width <= g_wwatch || addr > g_wwatch) return;
++    {
++        const unsigned i = g_wring_n++ % WRING;
++        g_wring[i].fn = psp_trace_last();
++        g_wring[i].label = psp_trace_last_mark();
++        g_wring[i].ra = psp_cpu.r[PSP_REG_RA];
++        g_wring[i].ret0 = psp_cpu.frame ? psp_cpu.frame->ret : 0;
++    }
+     if (g_whits++ < 8)
+     {
+         fprintf(stderr, "write%u to 0x%08X (watch 0x%08X) from fn 0x%08X ra 0x%08X calls",
+@@ -63,12 +86,13 @@ static void bad_access(uint32_t addr, int write, int width) {
+             "zero","at","v0","v1","a0","a1","a2","a3","t0","t1","t2","t3",
+             "t4","t5","t6","t7","s0","s1","s2","s3","s4","s5","s6","s7",
+             "t8","t9","k0","k1","gp","sp","fp","ra" };
+-        fprintf(stderr, "\n--- first bad access: %s%d at 0x%08X (last fn 0x%08X) ---\n",
+-                write ? "write" : "read", width * 8, addr, psp_trace_last());
++        fprintf(stderr, "\n--- first bad access: %s%d at 0x%08X (last fn 0x%08X, last label 0x%08X) ---\n",
++                write ? "write" : "read", width * 8, addr, psp_trace_last(), psp_trace_last_mark());
+         for (int i = 0; i < 32; i += 4)
+             fprintf(stderr, "  %-3s=0x%08X  %-3s=0x%08X  %-3s=0x%08X  %-3s=0x%08X\n",
+                     N[i], psp_cpu.r[i], N[i+1], psp_cpu.r[i+1],
+                     N[i+2], psp_cpu.r[i+2], N[i+3], psp_cpu.r[i+3]);
++        psp_mem_watch_dump();
+     }
+     if (psp_mem_bad_access < 32)
+         fprintf(stderr, "psprecomp: bad %s%d at 0x%08X (last fn 0x%08X)\n",
+diff --git a/tools/allegrexrecomp/emit.c b/tools/allegrexrecomp/emit.c
+index db17ea8..648a9b8 100644
+--- a/tools/allegrexrecomp/emit.c
++++ b/tools/allegrexrecomp/emit.c
+@@ -851,7 +851,13 @@ static void emit_function(ectx *c, const a_func *fn) {
+         if (c->is_label[i]) { fprintf(f, "L_%08X: PSP_MARK(0x%08Xu);\n", a, a); g_label_out[i] = 1; }
+         /* A hook inside a function runs before the instruction it names. */
+         if (a != fn->addr && is_hooked(a)) fprintf(f, "    psp_game_hook(0x%08Xu);\n", a);
+-        last_terminal = in.is_return || in.is_indirect ||
++        /* jalr is indirect but a call: it comes back, and the code after it can
++         * fall into the next body. Counting it as terminal dropped that
++         * fall-through, so a body ending in jalr returned early and left its
++         * caller's frame unpopped (NPJH50465 0x08959704: a switch case ending in
++         * jalr, then the shared epilogue in the next body; sp came back -16 and
++         * the caller read a stale stack slot as a pointer). */
++        last_terminal = in.is_return || (in.is_indirect && !in.is_call) ||
+                         (in.is_jump && !in.is_call);
+         comment(c, &in);
+ 
+-- 
+2.53.0.windows.1
+

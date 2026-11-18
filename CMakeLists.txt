@@ -27,7 +27,7 @@ if(DIVAEX_GEN)
     target_link_libraries(diva_extend PRIVATE psprecomp winmm gdi32 user32)
     set_source_files_properties(${DIVAEX_GEN} PROPERTIES
         COMPILE_OPTIONS "-O2;-w"
-        COMPILE_DEFINITIONS "PSPRECOMP_FAST_MEMORY;$<$<BOOL:${DIVAEX_TRACE}>:PSPRECOMP_TRACE>")
+        COMPILE_DEFINITIONS "$<$<NOT:$<BOOL:${DIVAEX_TRACE}>>:PSPRECOMP_FAST_MEMORY>;$<$<BOOL:${DIVAEX_TRACE}>:PSPRECOMP_TRACE>")
     # Las llamadas del juego se anidan como llamadas del host: la pila del hilo
     # de arranque necesita el mismo tamaño que la de los hilos del juego.
     target_link_options(diva_extend PRIVATE -Wl,--stack,67108864)

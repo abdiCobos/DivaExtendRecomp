@@ -147,6 +147,19 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - Mando Xbox (XInput), según el mapeo por defecto de psprecomp: A = ✕, B = ○, X = □, Y = △, LB/LT = L, RB/RT = R, Start = Start, Back = Select, cruceta = cruceta.
 - Probado sin efecto: copiar `INSDIR/DATA1.DNS` a `ms0:/PSP/SAVEDATA/NPJH50465INSTALL/`. Tras NEW GAME el juego ni siquiera lo abre.
 
+## 2026-11-18: 🎵 ¡primera canción jugada!
+
+Con `-Keys "circle,none,none,start,up,circle,none,none" + ",circle,none"×50` (borrando antes la partida), en 200 s y **sin caídas**:
+NEW GAME → traspaso de datos de 2nd → ajuste de instalación (OFF) → autoguardado (crea `NPJH50465MAIN00`, 285 KB) → menú **リズムゲーム** (Tutorial / Free Play / Extra, con Miku en 3D) → **«ねこみみスイッチ» NORMAL** → **la canción se reproduce con su PV en 3D, el HUD y la barra de vida**.
+
+**Último bug corregido (parche `0008`)**: tras el autoguardado se caía con una escritura en `0x152`.
+- Método: `last label` por hilo en el informe del acceso inválido → `0x089AC6F0 sw $zero, 0($a1)`, con `a1` leído de `sp+120`. Vigilancia de escrituras (`DIVAEX_WATCH=09FBF8E8`, un anillo de los últimos 32 escritores que se vuelca en el fallo) → lo pisaba `0x088DC444` con su tabla local, porque su `sp` estaba **dentro** del marco del llamador. La auditoría de pila del runtime dio la pista: `sp NOT RESTORED by callee 0x08959544: -16`.
+- Causa: `0x08959544` es un `switch` con tabla de saltos que reserva 16 bytes. Su caso 3 (`0x08959704`) termina en `jalr` y sigue en el bloque siguiente hasta el epílogo común. El emisor contaba **`jalr` como terminal** (`in.is_indirect`), igual que `jr`, así que no generaba la continuación: la función volvía sin liberar la pila.
+- Arreglo: `last_terminal = in.is_return || (in.is_indirect && !in.is_call) || (in.is_jump && !in.is_call)`. Es un bug general de psprecomp.
+- Los avisos `sp UNBALANCED in …` de los saltos de cola (un fragmento con epílogo al que se salta y luego `return`) son esperables. Los que importan son los de `sp NOT RESTORED by callee`.
+
+**Pendiente**: comprobar que las notas aparecen y responden a los botones (en la prueba solo se pulsa ○ cada 3 s); que la canción termina y llega a la pantalla de resultados; y el rendimiento (FPS) en el PV.
+
 ### ✅ RESUELTO: la pantalla negra y la falta de audio eran un mutex ligero injusto (parche `0007`)
 
 **Método**: traza HLE por hilo (`PSPRECOMP_TRACE_HLE_MS=<ms>`, que escribe `hle_trace.txt` con búfer; `PSPRECOMP_TRACE_HLE_ENTER=1` también registra entradas en `hle_enter.txt`; `PSPRECOMP_TRACE_HLE_ALL=1` no filtra nada). La compara con el log de PPSSPP `scripts/hlediff.py <traza> <ppsspplog> --thread "<hilo>"`, que junta las rachas de cerrojos.
