@@ -158,6 +158,15 @@ NEW GAME → traspaso de datos de 2nd → ajuste de instalación (OFF) → autog
 - Arreglo: `last_terminal = in.is_return || (in.is_indirect && !in.is_call) || (in.is_jump && !in.is_call)`. Es un bug general de psprecomp.
 - Los avisos `sp UNBALANCED in …` de los saltos de cola (un fragmento con epílogo al que se salta y luego `return`) son esperables. Los que importan son los de `sp NOT RESTORED by callee`.
 
+**Prueba del usuario (2026-11-18, Jugar.bat con mando)**: jugó *Palette* (EASY) con **sonido**. Funcionan las notas, la puntuación, la letra y el menú de pausa (RESUME/RETRY/RETURN). La canción termina y aparece la **pantalla de resultados** («リザルト»).
+- Las estadísticas `[audio]` del host (cada 5 s: bloques, pico y volumen) confirman que el juego entrega PCM real (picos de ~27 000).
+
+**Bug abierto: la aguja de los objetivos no gira.** En el original, cada objetivo tiene una aguja de reloj que gira hasta el momento de pulsar; aquí sale siempre apuntando arriba.
+- Pasa igual con `DIVAEX_RENDERER=software`, así que no es el renderizador GL: es la lógica del juego o el intérprete de la GE, que comparten los dos.
+- `vsin`/`vcos` de la VFPU están bien implementados, y solo aparece un uso de cada uno y ningún `vrot`.
+- Sospechosos: primitivas con *morphing* (`ge.c` las descarta: `VT_MORPHS > 1 → return 0`), alguna matriz o algún comando de la GE ignorado, o la conversión de ángulo en código del juego.
+- `PSPRECOMP_TRACE_GE=<vblank>` no registró el frame pedido; hay que revisar esa herramienta.
+
 **Pendiente**: comprobar que las notas aparecen y responden a los botones (en la prueba solo se pulsa ○ cada 3 s); que la canción termina y llega a la pantalla de resultados; y el rendimiento (FPS) en el PV.
 
 ### ✅ RESUELTO: la pantalla negra y la falta de audio eran un mutex ligero injusto (parche `0007`)

@@ -49,7 +49,18 @@ void psp_recomp_register(void); /* generado: build/generated/divaex_register.c *
 
 /* DIVAEX_MUTE=1: el audio sigue su ritmo real, pero a volumen cero (pruebas sin manos). */
 static int g_mute;
+/* Estadísticas de audio (para el log cada 5 s): bloques, pico de muestra y volumen pedido. */
+static volatile LONG g_aud_blocks, g_aud_peak, g_aud_vmax;
 static void audio_sink(int slot, const int16_t *samples, uint32_t frames, int stereo, uint32_t vl, uint32_t vr) {
+    InterlockedIncrement(&g_aud_blocks);
+    {
+        const uint32_t n = frames * (stereo ? 2u : 1u);
+        int peak = 0;
+        for (uint32_t i = 0; i < n; i += 7) { const int a = samples[i] < 0 ? -samples[i] : samples[i]; if (a > peak) peak = a; }
+        if (peak > g_aud_peak) g_aud_peak = peak;
+        const LONG v = (LONG)(vl > vr ? vl : vr);
+        if (v > g_aud_vmax) g_aud_vmax = v;
+    }
     if (g_mute) vl = vr = 0;
     audio_out_submit(slot, samples, frames, stereo, vl, vr);
 }
@@ -250,6 +261,10 @@ static unsigned __stdcall watchdog(void *arg) {
                     (unsigned long long)((now - g_started_ms) / 1000),
                     (unsigned long long)psp_display_vblanks(), (unsigned long long)psp_display_flips(),
                     (unsigned long long)psp_ge_command_count());
+            fprintf(stderr, "[audio] bloques %ld  pico %ld  volumen max 0x%lX  subidas sin datos %llu%s%c",
+                    g_aud_blocks, g_aud_peak, g_aud_vmax, (unsigned long long)audio_out_underruns(),
+                    g_mute ? "  (silenciado)" : "", 10);
+            g_aud_peak = 0; g_aud_vmax = 0;
             /* Una captura del framebuffer cada 5 s (PPM), para ver el arranque. */
             char shot[1100];
             snprintf(shot, sizeof shot, "%s/frame_%06llums.ppm", g_data_dir,
