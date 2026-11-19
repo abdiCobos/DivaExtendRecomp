@@ -1,0 +1,257 @@
+From 913027ce210c4a4264044956ef00d7d8c229f1d8 Mon Sep 17 00:00:00 2001
+From: abdiCobos <noreply@localhost>
+Date: Thu, 19 Nov 2026 11:56:34 -0700
+Subject: [PATCH] GL: batch consecutive draws with unchanged state (3500 draws
+ -> ~80 calls a frame); poll input every 4 ms
+
+---
+ src/render_gl.c | 119 +++++++++++++++++++++++++++++++++++++++++++-----
+ src/window.c    |   4 +-
+ 2 files changed, 110 insertions(+), 13 deletions(-)
+
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 6b2dc8f..0a8ceae 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -136,6 +136,8 @@ GL_FUNCS(X)
+  * through it, so the copy cannot drift from what GL has. There is one program,
+  * so uniforms are known by their location alone. Everything starts unknown, and
+  * sh_forget() makes it so again (a new context). */
++static void batch_flush(void);   /* draws what is batched; see below */
++
+ enum { SH_SCISSOR, SH_BLEND, SH_DEPTH, SH_CULL, SH_CAPS };
+ #define SH_UNIFORMS 64
+ static struct {
+@@ -176,7 +178,7 @@ static void sh_enable(GLenum c, int on) {
+     const int i = sh_cap_index(c);
+     if (i >= 0 && g_sh.cap[i] == on) { g_sh.skipped++; return; }
+     if (i >= 0) g_sh.cap[i] = (signed char)on;
+-    g_sh.issued++;
++    g_sh.issued++; batch_flush();
+     if (on) glEnable(c); else glDisable(c);
+ }
+ 
+@@ -187,7 +189,7 @@ static void sh_scissor(GLint x, GLint y, GLsizei w, GLsizei h) {
+     }
+     g_sh.scissor_known = 1;
+     g_sh.scissor[0] = x; g_sh.scissor[1] = y; g_sh.scissor[2] = w; g_sh.scissor[3] = h;
+-    g_sh.issued++;
++    g_sh.issued++; batch_flush();
+     glScissor(x, y, w, h);
+ }
+ 
+@@ -198,25 +200,25 @@ static void sh_color_mask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
+     }
+     g_sh.mask_known = 1;
+     g_sh.mask[0] = r; g_sh.mask[1] = g; g_sh.mask[2] = b; g_sh.mask[3] = a;
+-    g_sh.issued++;
++    g_sh.issued++; batch_flush();
+     glColorMask(r, g, b, a);
+ }
+ 
+ static void sh_depth_func(GLenum f) {
+     if (g_sh.depth_func_known && g_sh.depth_func == f) { g_sh.skipped++; return; }
+-    g_sh.depth_func_known = 1; g_sh.depth_func = f; g_sh.issued++;
++    g_sh.depth_func_known = 1; g_sh.depth_func = f; g_sh.issued++; batch_flush();
+     glDepthFunc(f);
+ }
+ 
+ static void sh_depth_mask(GLboolean m) {
+     if (g_sh.depth_mask_known && g_sh.depth_mask == m) { g_sh.skipped++; return; }
+-    g_sh.depth_mask_known = 1; g_sh.depth_mask = m; g_sh.issued++;
++    g_sh.depth_mask_known = 1; g_sh.depth_mask = m; g_sh.issued++; batch_flush();
+     glDepthMask(m);
+ }
+ 
+ static void sh_front_face(GLenum f) {
+     if (g_sh.front_known && g_sh.front == f) { g_sh.skipped++; return; }
+-    g_sh.front_known = 1; g_sh.front = f; g_sh.issued++;
++    g_sh.front_known = 1; g_sh.front = f; g_sh.issued++; batch_flush();
+     glFrontFace(f);
+ }
+ 
+@@ -227,13 +229,13 @@ static void sh_blend_func_separate(GLenum a, GLenum b, GLenum c, GLenum d) {
+     }
+     g_sh.bfunc_known = 1;
+     g_sh.bfunc[0] = a; g_sh.bfunc[1] = b; g_sh.bfunc[2] = c; g_sh.bfunc[3] = d;
+-    g_sh.issued++;
++    g_sh.issued++; batch_flush();
+     p_glBlendFuncSeparate(a, b, c, d);
+ }
+ 
+ static void sh_blend_equation_separate(GLenum a, GLenum b) {
+     if (g_sh.beq_known && g_sh.beq[0] == a && g_sh.beq[1] == b) { g_sh.skipped++; return; }
+-    g_sh.beq_known = 1; g_sh.beq[0] = a; g_sh.beq[1] = b; g_sh.issued++;
++    g_sh.beq_known = 1; g_sh.beq[0] = a; g_sh.beq[1] = b; g_sh.issued++; batch_flush();
+     p_glBlendEquationSeparate(a, b);
+ }
+ 
+@@ -244,7 +246,7 @@ static void sh_blend_color(GLfloat r, GLfloat g, GLfloat b, GLfloat a) {
+     }
+     g_sh.bcolor_known = 1;
+     g_sh.bcolor[0] = r; g_sh.bcolor[1] = g; g_sh.bcolor[2] = b; g_sh.bcolor[3] = a;
+-    g_sh.issued++;
++    g_sh.issued++; batch_flush();
+     p_glBlendColor(r, g, b, a);
+ }
+ 
+@@ -260,7 +262,7 @@ static int sh_uniform_same(GLint loc, int kind, GLint i, GLfloat x, GLfloat y, G
+     g_sh.u_known[loc] = (unsigned char)kind;
+     g_sh.ui[loc] = i;
+     g_sh.u[loc][0] = x; g_sh.u[loc][1] = y; g_sh.u[loc][2] = z;
+-    g_sh.issued++;
++    g_sh.issued++; batch_flush();
+     return 0;
+ }
+ 
+@@ -297,6 +299,7 @@ static GLsizeiptr g_stream_off;
+ static int g_stream_ready;
+ 
+ static void sh_buffer_data(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {
++    batch_flush();
+     g_stream_ready = 0;
+     p_glBufferData(target, size, data, usage);
+ }
+@@ -321,6 +324,91 @@ static void stream_draw(GLenum mode, const void *data, int n, size_t stride) {
+     g_stream_off = at + bytes;
+ }
+ 
++/* ---- draw batching ------------------------------------------------------------
++ *
++ * A song draws some 3500 times a frame, most of them in a row with the same
++ * state. A phone's driver can spend 5-20 us on each draw call, which would be the
++ * whole frame. So triangles are gathered while nothing changes and drawn with one
++ * call: strips and fans become lists (each triangle keeps its winding and its last
++ * vertex, which flat shading takes its colour from), and the batch is drawn before
++ * anything that could see it missing -- any state that really changes (the shadow
++ * above), and every call below that binds, reads, clears or draws by itself. */
++#define BATCH_VERTS 65536
++static uint8_t g_batch[BATCH_VERTS * 64];
++static int g_batch_n;                      /* vertices batched */
++static size_t g_batch_stride;
++static uint64_t g_batch_draws, g_batch_calls;  /* draws batched, and the calls that drew them */
++
++static void batch_flush(void) {
++    if (!g_batch_n) return;
++    const int n = g_batch_n;
++    g_batch_n = 0;                         /* first: stream_draw may come back through here */
++    g_batch_calls++;
++    stream_draw(GL_TRIANGLES, g_batch, n, g_batch_stride);
++}
++
++/* Adds a draw of `n` vertices of `stride` bytes; 0 if it cannot be batched. */
++static int batch_add(GLenum mode, const uint8_t *v, int n, size_t stride) {
++    if (stride > 64 || (mode != GL_TRIANGLES && mode != GL_TRIANGLE_STRIP && mode != GL_TRIANGLE_FAN)) return 0;
++    const int tris = mode == GL_TRIANGLES ? n / 3 : n - 2;
++    if (tris <= 0) return 1;
++    if (tris * 3 > BATCH_VERTS) return 0;
++    if (g_batch_n + tris * 3 > BATCH_VERTS || (g_batch_n && g_batch_stride != stride)) batch_flush();
++    g_batch_stride = stride;
++    uint8_t *out = g_batch + (size_t)g_batch_n * stride;
++    if (mode == GL_TRIANGLES) {
++        memcpy(out, v, (size_t)tris * 3 * stride);
++    } else {
++        for (int t = 0; t < tris; t++) {
++            int a, b, c;
++            if (mode == GL_TRIANGLE_FAN) { a = 0; b = t + 1; c = t + 2; }
++            else if (t & 1)              { a = t + 1; b = t; c = t + 2; }
++            else                         { a = t; b = t + 1; c = t + 2; }
++            memcpy(out, v + (size_t)a * stride, stride); out += stride;
++            memcpy(out, v + (size_t)b * stride, stride); out += stride;
++            memcpy(out, v + (size_t)c * stride, stride); out += stride;
++        }
++    }
++    g_batch_n += tris * 3;
++    g_batch_draws++;
++    return 1;
++}
++
++/* The texture bound, so that binding it again neither flushes nor reaches GL. */
++static GLuint g_sh_texture = (GLuint)-1;
++static void sh_bind_texture(GLenum target, GLuint tex) {
++    if (target == GL_TEXTURE_2D && tex == g_sh_texture) { g_sh.skipped++; return; }
++    batch_flush();
++    if (target == GL_TEXTURE_2D) g_sh_texture = tex;
++    glBindTexture(target, tex);
++}
++static void sh_delete_textures(GLsizei n, const GLuint *t) {
++    batch_flush();
++    for (GLsizei i = 0; i < n; i++) if (t[i] == g_sh_texture) g_sh_texture = (GLuint)-1;
++    glDeleteTextures(n, t);
++}
++#define glBindTexture(t, x)    sh_bind_texture((t), (x))
++#define glDeleteTextures(n, t) sh_delete_textures((n), (t))
++
++/* Everything else that draws, clears, reads or changes what a draw would use. */
++#define BATCH_FIRST(call) (batch_flush(), (call))
++#define glDrawArrays(...)              BATCH_FIRST(glDrawArrays(__VA_ARGS__))
++#define glClear(...)                   BATCH_FIRST(glClear(__VA_ARGS__))
++#define glReadPixels(...)              BATCH_FIRST(glReadPixels(__VA_ARGS__))
++#define glTexParameteri(...)           BATCH_FIRST(glTexParameteri(__VA_ARGS__))
++#define glTexImage2D(...)              BATCH_FIRST(glTexImage2D(__VA_ARGS__))
++#define glTexSubImage2D(...)           BATCH_FIRST(glTexSubImage2D(__VA_ARGS__))
++#define glViewport(...)                BATCH_FIRST(glViewport(__VA_ARGS__))
++#define glCullFace(...)                BATCH_FIRST(glCullFace(__VA_ARGS__))
++#define glBlendFunc(...)               BATCH_FIRST(glBlendFunc(__VA_ARGS__))
++#define p_glBindFramebuffer(...)       BATCH_FIRST(p_glBindFramebuffer(__VA_ARGS__))
++#define p_glBlitFramebuffer(...)       BATCH_FIRST(p_glBlitFramebuffer(__VA_ARGS__))
++#define p_glGenerateMipmap(...)        BATCH_FIRST(p_glGenerateMipmap(__VA_ARGS__))
++#define p_glDeleteFramebuffers(...)    BATCH_FIRST(p_glDeleteFramebuffers(__VA_ARGS__))
++#define p_glFramebufferTexture2D(...)  BATCH_FIRST(p_glFramebufferTexture2D(__VA_ARGS__))
++#define p_glRenderbufferStorage(...)   BATCH_FIRST(p_glRenderbufferStorage(__VA_ARGS__))
++#define SwapBuffers(dc)                BATCH_FIRST(SwapBuffers(dc))
++
+ static const char VERTEX_SHADER[] =
+     "#version 330 core\n"
+     "layout(location = 0) in vec4 a_pos;\n"
+@@ -1391,6 +1479,8 @@ static int gl_thread_init(void) {
+         return -1;
+     }
+     sh_forget();   /* a new context: nothing about its state is known yet */
++    g_sh_texture = (GLuint)-1;
++    g_batch_n = 0;
+ 
+     const char *version = (const char *)glGetString(GL_VERSION);
+     int major = 0, minor = 0;
+@@ -1968,8 +2058,10 @@ static void tex_stats_frame(void) {
+     fprintf(stderr, "[tex] por frame: %.0f texturas pedidas, clut %.3f ms, %.1f hashes %.3f ms, %.2f decodificadas %.3f ms\n",
+             g_ts_calls / f, g_ts_clut_us / f / 1000.0, g_ts_hashes / f, g_ts_hash_us / f / 1000.0,
+             g_ts_decodes / f, g_ts_decode_us / f / 1000.0);
+-    fprintf(stderr, "[gl] por frame: %.0f llamadas de estado hechas, %.0f evitadas\n", g_sh.issued / f, g_sh.skipped / f);
++    fprintf(stderr, "[gl] por frame: %.0f llamadas de estado hechas, %.0f evitadas; %.0f dibujos en %.0f llamadas\n",
++            g_sh.issued / f, g_sh.skipped / f, g_batch_draws / f, g_batch_calls / f);
+     g_sh.issued = g_sh.skipped = 0;
++    g_batch_draws = g_batch_calls = 0;
+     g_ts_calls = g_ts_clut_us = g_ts_hash_us = g_ts_hashes = g_ts_decode_us = g_ts_decodes = 0;
+     g_ts_frame0 = g_frame;
+ }
+@@ -2982,7 +3074,10 @@ static void gl_draw(int prim, const psp_vertex *v, int count, const psp_draw_sta
+         }
+     }
+     if (!n) return;
+-    stream_draw(mode, g_vb, n, sizeof(gl_vertex));
++    if (!batch_add(mode, (const uint8_t *)g_vb, n, sizeof(gl_vertex))) {
++        batch_flush();
++        stream_draw(mode, g_vb, n, sizeof(gl_vertex));
++    }
+ }
+ 
+ /* ---- the frame rate overlay ---------------------------------------------- *
+diff --git a/src/window.c b/src/window.c
+index 3c83a77..3d58713 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -372,7 +372,9 @@ static DWORD WINAPI input_main(LPVOID arg) {
+         if (GetForegroundWindow() == h) b |= keyboard();   /* keys only when focused */
+         psp_ctrl_set(b, ax, ay);
+         InterlockedExchange(&g_buttons, (LONG)b);
+-        Sleep(1);
++        /* The game reads the pad once a frame (16.7 ms); 4 ms between reads adds no
++         * lag anyone could feel and costs a quarter of polling every millisecond. */
++        Sleep(4);
+     }
+     return 0;
+ }
+-- 
+2.53.0.windows.1
+
