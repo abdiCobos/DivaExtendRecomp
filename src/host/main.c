@@ -254,6 +254,10 @@ void psp_game_hook(uint32_t addr) {
         }
         return;
     }
+    /* El rastreo de CRI/ADX es para depurar: al jugar, solo los informes de error de CRI. */
+    static int debug_hooks = -1;
+    if (debug_hooks < 0) debug_hooks = getenv("DIVAEX_HOOKS") != NULL || getenv("DIVAEX_ADX") != NULL;
+    if (!debug_hooks && addr != 0x08B93C7Cu && addr != 0x08B93CFCu) return;
     for (size_t k = 0; k < sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]; k++) {
         if (addr != TRACE_HOOKS[k]) continue;
         if (InterlockedIncrement(&g_trace_hits[k]) <= 40)
