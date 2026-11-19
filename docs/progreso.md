@@ -230,6 +230,20 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 | Integrada + 1 núcleo de eficiencia | 29,8 | 24 % | 241 MB |
 | Software, sin GPU (núcleo rápido) | 29,0 | 76 % (la GE, 54 %) | — |
 
+**Regularidad del ritmo** (`PSPRECOMP_TRACE_GE_TIME`): 330 flips seguidos en la canción, todos entre 32,0 y 34,5 ms (mediana 33,38 ms).
+
+**Cargas:** entre confirmar la canción y que empiece (~15 s), el juego no lee ningún archivo. Va frame a frame descomprimiendo datos que ya tiene en memoria mientras muestra la animación, así que la duración la marca el propio juego. Para acortarla está el turbo (mantener Tab).
+
+**Prueba de resistencia** (`scripts/soak.ps1`: partida nueva y ○ cada 3 s durante 15 min):
+- La RAM se mantiene entre 155 y 172 MB, sin fugas.
+- 30 FPS en todos los tramos y sin caídas.
+
+**🐞 Bug encontrado: la segunda pantalla de resultados no acepta botones.**
+- Canción → resultados → ○ en RETRY → canción → resultados: en esos segundos resultados, ni ○ ni las flechas hacen nada, y Miku no aparece en el foco (en los primeros sí).
+- El juego sigue dibujando y leyendo el mando: la escena parece esperar algo que no llega.
+- **No lo introdujo el trabajo de rendimiento:** la versión anterior (host `c1d6c75` + runtime del parche `0009`) hace lo mismo.
+- En investigación con el build de traza (perfil de funciones por frame).
+
 **Pendiente:**
 - **Renderizador por software:** para equipos sin OpenGL 3.3 hay que rehacer su bucle por píxel (recorrer por tramos, atributos incrementales, sin comprobaciones repetidas).
 - **Perfilador:** en el último build con símbolos, DbgHelp no carga el `.pdb` (error 487); falta averiguar por qué.
