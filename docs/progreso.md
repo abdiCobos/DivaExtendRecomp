@@ -230,6 +230,15 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 | Integrada + 1 núcleo de eficiencia | 29,8 | 24 % | 241 MB |
 | Software, sin GPU (núcleo rápido) | 29,0 | 76 % (la GE, 54 %) | — |
 
+**Pruebas de psprecomp** (`build/psprecomp-tests`: el runtime como proyecto principal con `-DPSPRECOMP_REAL_THREADS=ON`, y luego `ctest`): **pasan las 21**.
+- Antes de hoy ya fallaban 2, por cambios intencionados de parches anteriores. Ahora sus expectativas están actualizadas:
+  - `emit`: el *delay slot* de una llamada que pertenece a otra función se ejecuta antes de la llamada (parche `0003`).
+  - `hle`: el contador de vblank cuenta tiempo, no esperas (parche `0006`).
+- Mis cambios de hoy rompieron 2 y ya están corregidos:
+  - `raster`: la caché de texturas por software ahora también compara un hash rápido en cada dibujo.
+  - `hle`: dos NID informativos cuyo nombre real no se conoce se registran sin nombre, como pide psprecomp.
+- Arreglo real que salió de una prueba: el contador de vblank (`sceDisplayGetVcount`) y las esperas de vblank contaban desde orígenes distintos. Ahora comparten origen, así que el contador cambia justo cuando despiertan los que esperan.
+
 **Regularidad del ritmo** (`PSPRECOMP_TRACE_GE_TIME`): 330 flips seguidos en la canción, todos entre 32,0 y 34,5 ms (mediana 33,38 ms).
 
 **Cargas:** entre confirmar la canción y que empiece (~15 s), el juego no lee ningún archivo. Va frame a frame descomprimiendo datos que ya tiene en memoria mientras muestra la animación, así que la duración la marca el propio juego. Para acortarla está el turbo (mantener Tab).

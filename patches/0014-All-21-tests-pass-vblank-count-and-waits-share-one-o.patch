@@ -1,0 +1,159 @@
+From 16ff8c82dd79d821539dd4db6e976f9b9ba2490d Mon Sep 17 00:00:00 2001
+From: abdiCobos <noreply@localhost>
+Date: Thu, 19 Nov 2026 14:14:03 -0700
+Subject: [PATCH] All 21 tests pass: vblank count and waits share one origin;
+ unnamed NIDs whose names are unknown; software texture cache also checks a
+ quick hash per draw; tests updated for foreign call slots and time-based
+ vblank count
+
+---
+ src/hle/display.c |  5 ++++-
+ src/hle/misc.c    |  6 ++++--
+ src/render.c      | 17 +++++++++++------
+ tests/test_emit.c | 16 +++++++++++-----
+ tests/test_hle.c  | 11 +++++++++--
+ 5 files changed, 39 insertions(+), 16 deletions(-)
+
+diff --git a/src/hle/display.c b/src/hle/display.c
+index f0d072a..a489514 100644
+--- a/src/hle/display.c
++++ b/src/hle/display.c
+@@ -180,7 +180,10 @@ static uint64_t g_vb_last_us, g_vb_carry_us, g_vb_index;
+ static uint64_t vblank_index(uint64_t now, uint32_t frame_us) {
+     const uint64_t fu = frame_us ? frame_us : 16683u;
+     if (!g_vblank_origin) g_vblank_origin = now;
+-    if (!g_vb_last_us) g_vb_last_us = now;
++    /* Counted from the same origin as the waits (pace_vblank), so the count moves
++     * at the moment the waiters wake and not at some other point of the frame:
++     * when the first wait came before the first count, the two were out of step. */
++    if (!g_vb_last_us) g_vb_last_us = g_vblank_origin;
+     if (now > g_vb_last_us) {
+         g_vb_carry_us += now - g_vb_last_us;
+         g_vb_last_us = now;
+diff --git a/src/hle/misc.c b/src/hle/misc.c
+index c10725c..16801d7 100644
+--- a/src/hle/misc.c
++++ b/src/hle/misc.c
+@@ -519,9 +519,11 @@ void psp_misc_init(void) { psp_misc_reset(); }
+ static void hle_Advisory(void) { psp_ret(0); }
+ 
+ void psp_misc_register(void) {
+-    psp_hle_register(0x1B4217BC, "SysMemUserForUser", "sceKernelSetCompiledSdkVersion603_605", hle_Advisory);
++    /* Unnamed: no name that hashes to these is known (PPSSPP calls them
++     * sceKernelSetCompiledSdkVersion603_605 and scePower_469989AD). */
++    psp_hle_register(0x1B4217BC, "SysMemUserForUser", NULL, hle_Advisory);
+     psp_hle_register(0x36AA6E91, "sceImpose_driver", "sceImposeSetLanguageMode", hle_Advisory);
+-    psp_hle_register(0x469989AD, "scePower", "scePower_469989AD", hle_Advisory);
++    psp_hle_register(0x469989AD, "scePower", NULL, hle_Advisory);
+     psp_hle_register(0xA1336091, "scePspNpDrm_user", "sceNpDrmSetLicenseeKey", hle_Advisory);
+     psp_hle_register(0x092968F4, "Kernel_Library", "sceKernelCpuSuspendIntr", hle_CpuSuspendIntr);
+     psp_hle_register(0xA089ECA4, "Kernel_Library", "sceKernelMemset",         hle_KernelMemset);
+diff --git a/src/render.c b/src/render.c
+index 7764c4f..452e5a6 100644
+--- a/src/render.c
++++ b/src/render.c
+@@ -203,7 +203,7 @@ uint32_t psp_tex_fetch(const psp_draw_state *st, int x, int y) {
+ #define SW_HASH_SAMPLES 4096
+ typedef struct {
+     int used;
+-    uint32_t addr, clut_hash, data_hash;
++    uint32_t addr, clut_hash, data_hash, quick_hash;
+     int w, h, fmt, bw, swizzle, clut_fmt, clut_shift, clut_mask, clut_start;
+     uint64_t checked, last_used;
+     uint32_t *px;
+@@ -213,12 +213,12 @@ static uint64_t g_swtex_tick;
+ static const uint32_t *g_cur_tex;      /* the decoded texture of the primitive being drawn */
+ static int g_cur_tex_w, g_cur_tex_h;
+ 
+-static uint32_t sw_texture_hash(const psp_draw_state *st) {
++static uint32_t sw_texture_hash(const psp_draw_state *st, size_t samples) {
+     const int bpp = st->tex_fmt >= 0 && st->tex_fmt <= 10 ? TEX_BPP[st->tex_fmt] : 32;
+     const size_t bytes = (size_t)(st->tex_bw > st->tex_w ? st->tex_bw : st->tex_w) * (size_t)st->tex_h * (size_t)bpp / 8u;
+     const uint8_t *p = psp_fast_ptr(st->tex_addr, (uint32_t)bytes);
+     if (!p) return 0;
+-    const size_t words = bytes / 4, step = words > SW_HASH_SAMPLES ? words / SW_HASH_SAMPLES : 1;
++    const size_t words = bytes / 4, step = words > samples ? words / samples : 1;
+     uint32_t h = 2166136261u;
+     for (size_t i = 0; i < words; i += step) {
+         uint32_t w;
+@@ -258,9 +258,13 @@ static void sw_bind_texture(const psp_draw_state *st) {
+         e->bw = st->tex_bw; e->swizzle = st->tex_swizzle; e->clut_hash = clut; e->clut_fmt = st->clut_fmt;
+         e->clut_shift = st->clut_shift; e->clut_mask = st->clut_mask; e->clut_start = st->clut_start;
+     }
+-    if (e->checked != frame) {
+-        const uint32_t h = sw_texture_hash(st);
+-        if (!e->checked || h != e->data_hash) {
++    /* A few words at every draw as well: a texture rewritten between two draws of
++     * one frame (tests/test_raster.c does it; a game may) must not show the old
++     * picture. The full look stays once a frame. */
++    const uint32_t quick = sw_texture_hash(st, 64);
++    if (e->checked != frame || quick != e->quick_hash) {
++        const uint32_t h = sw_texture_hash(st, SW_HASH_SAMPLES);
++        if (!e->checked || h != e->data_hash || quick != e->quick_hash) {
+             /* Decoded unclamped: the coordinates are wrapped or clamped when read. */
+             psp_draw_state plain = *st;
+             plain.tex_clamp_u = plain.tex_clamp_v = 0;
+@@ -268,6 +272,7 @@ static void sw_bind_texture(const psp_draw_state *st) {
+                 for (int x = 0; x < st->tex_w; x++) e->px[y * st->tex_w + x] = psp_tex_fetch(&plain, x, y);
+             e->data_hash = h;
+         }
++        e->quick_hash = quick;
+         e->checked = frame;
+     }
+     e->last_used = ++g_swtex_tick;
+diff --git a/tests/test_emit.c b/tests/test_emit.c
+index 2fe1020..ee4bc92 100644
+--- a/tests/test_emit.c
++++ b/tests/test_emit.c
+@@ -340,12 +340,18 @@ static void check_slot_of_another_body(void) {
+         char *src = emit_case(&an, "t_slot_call");
+         CHECK(src != NULL, "call case: generated .c is readable");
+         if (src) {
+-            expect_contains(src, "/* falls into 0x08804004, owned by another function */",
+-                            "after the call, control continues at the delay slot");
+-            expect_contains(src, "psp_func_08804004();",
+-                            "and reaches it as a function");
++            /* The slot runs before the callee, as on the hardware, even though
++             * another body owns it: the caller runs a copy of it, then resumes
++             * after it (0x08804008) -- falling into the slot instead ran it only
++             * after the call, with the argument the callee needed still stale. */
++            const char *slot = strstr(src, "r_v0 = r_zero + 76;");
++            const char *call = strstr(src, "PSP_CALL_BEGIN");
++            CHECK(slot && call && slot < call, "the caller runs the slot before the call");
++            CHECK(strstr(src, "psp_at_08804008();") || strstr(src, "psp_func_08804008();") ||
++                  strstr(src, "psp_dispatch(0x08804008u);"),
++                  "and resumes after the slot, not at it");
+             int n = count_of(src, "r_v0 = r_zero + 76;");
+-            CHECK(n == 1, "the delay slot is still emitted exactly once, got %d", n);
++            CHECK(n == 2, "one copy for the caller, one in the body that owns the slot, got %d", n);
+             free(src);
+         }
+     }
+diff --git a/tests/test_hle.c b/tests/test_hle.c
+index abbf6e6..22f6788 100644
+--- a/tests/test_hle.c
++++ b/tests/test_hle.c
+@@ -688,11 +688,18 @@ static void test_display(void) {
+           "set framebuffer");
+     CHECK(psp_display_framebuffer() == PSP_VRAM_BASE, "framebuffer recorded");
+ 
++    /* The count is the vblanks that have passed, not the waits (several threads
++     * wait for each one), so the waits must be paced for it to move: each waits
++     * for the next refresh. One may come late on a busy host, hence the range. */
++    psp_display_set_refresh_rate(59.94);
++    call(psp_nid("sceDisplayWaitVblank"), 0, 0, 0, 0);       /* lines up with the clock */
+     uint64_t v0 = psp_display_vblanks();
+     call(psp_nid("sceDisplayWaitVblank"), 0, 0, 0, 0);
+     call(psp_nid("sceDisplayWaitVblankStartCB"), 0, 0, 0, 0);
+-    CHECK(psp_display_vblanks() == v0 + 2,
+-          "vblank waits advance the frame counter (the bring-up heartbeat)");
++    const uint64_t moved = psp_display_vblanks() - v0;
++    psp_display_set_refresh_rate(0);
++    CHECK(moved >= 2 && moved <= 3,
++          "vblank waits advance the frame counter (the bring-up heartbeat): moved %llu", (unsigned long long)moved);
+ }
+ 
+ 
+-- 
+2.53.0.windows.1
+
