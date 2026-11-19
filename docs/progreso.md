@@ -235,14 +235,19 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 **Cargas:** entre confirmar la canción y que empiece (~15 s), el juego no lee ningún archivo. Va frame a frame descomprimiendo datos que ya tiene en memoria mientras muestra la animación, así que la duración la marca el propio juego. Para acortarla está el turbo (mantener Tab).
 
 **Prueba de resistencia** (`scripts/soak.ps1`: partida nueva y ○ cada 3 s durante 15 min):
-- La RAM se mantiene entre 155 y 172 MB, sin fugas.
-- 30 FPS en todos los tramos y sin caídas.
+- El juego repite canción → resultados → RETRY durante 15 min (unas 5 partidas).
+- RAM estable en 156 MB, sin fugas; entre 29,8 y 29,9 FPS en todos los tramos; ninguna caída.
 
-**🐞 Bug encontrado: la segunda pantalla de resultados no acepta botones.**
-- Canción → resultados → ○ en RETRY → canción → resultados: en esos segundos resultados, ni ○ ni las flechas hacen nada, y Miku no aparece en el foco (en los primeros sí).
-- El juego sigue dibujando y leyendo el mando: la escena parece esperar algo que no llega.
-- **No lo introdujo el trabajo de rendimiento:** la versión anterior (host `c1d6c75` + runtime del parche `0009`) hace lo mismo.
-- En investigación con el build de traza (perfil de funciones por frame).
+**Falsa alarma: «la segunda pantalla de resultados no acepta botones».** Era la herramienta de prueba, no el juego.
+- `DIVAEX_AUTO` guardaba como mucho 64 pasos (y cortaba el texto a 512 caracteres), así que la secuencia se acababa a los 212 s y repetía su último paso, que era «nada».
+- Ahora admite 4096 pasos y anuncia cuántos leyó (`[host] DIVAEX_AUTO: N pasos`).
+- Por el camino quedaron herramientas útiles para el futuro:
+  - `DIVAEX_PEEK=<dir>,<bytes>` vuelca memoria del juego cada 5 s.
+  - Un hook en `0x08A9C870`, el lector del mando del motor Alchemy, anota cada cambio de botones.
+- Lo que se aprendió del juego:
+  - El menú de resultados (`0x08971D6C`) es una máquina de estados en `obj+112`, con la tabla en `0x08C04198`.
+  - El gestor de entrada está en `0x08CC5D18`; los botones pulsados, en `+28`.
+  - La entrada se bloquea mientras dura un fundido de pantalla, con su alfa en `0x08CAD678+1072`.
 
 **Pendiente:**
 - **Renderizador por software:** para equipos sin OpenGL 3.3 hay que rehacer su bucle por píxel (recorrer por tramos, atributos incrementales, sin comprobaciones repetidas).

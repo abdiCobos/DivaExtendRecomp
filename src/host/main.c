@@ -103,7 +103,7 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
  * comas ("up,circle,circle"); desde el segundo 20 pulsa uno cada 3 s durante
  * 200 ms, y repite el último cuando se acaba la lista. "1" equivale a "circle".
  * Mientras está activo, el teclado y el mando no cuentan. */
-#define AUTO_MAX 64
+#define AUTO_MAX 4096   /* pasos de 3 s: hasta ~3,4 h de prueba */
 static uint32_t g_auto_seq[AUTO_MAX];
 static int g_auto_n;
 
@@ -120,10 +120,14 @@ static uint32_t button_bit(const char *name) {
 }
 
 static void auto_parse(const char *spec) {
-    char buf[512];
-    snprintf(buf, sizeof buf, "%s", spec);
+    /* Antes se copiaba a un búfer de 512 caracteres y se guardaban 64 pasos: una
+     * secuencia más larga se cortaba sin avisar y la prueba dejaba de pulsar a los 212 s. */
+    char *buf = _strdup(spec);
+    if (!buf) return;
     for (char *t = strtok(buf, ","); t && g_auto_n < AUTO_MAX; t = strtok(NULL, ","))
         g_auto_seq[g_auto_n++] = button_bit(t);
+    free(buf);
+    fprintf(stderr, "[host] DIVAEX_AUTO: %d pasos\n", g_auto_n);
 }
 
 static void auto_press(ULONGLONG elapsed_ms) {
@@ -225,6 +229,31 @@ static const uint32_t TRACE_HOOKS[] = {
 static volatile LONG g_trace_hits[sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]];
 
 void psp_game_hook(uint32_t addr) {
+    /* Lector del mando de Alchemy (a0 = mando, a1 = oyente que recibe los eventos):
+     * uno cada 2 s, para ver si el oyente cambia (bug de la segunda pantalla de resultados). */
+    if (addr == 0x08A9C870u) {
+        static int on = -1;   /* solo con DIVAEX_PADLOG=1 */
+        if (on < 0) on = getenv("DIVAEX_PADLOG") != NULL;
+        if (!on) return;
+        static ULONGLONG next;
+        static uint32_t last_buttons;
+        const ULONGLONG now = GetTickCount64();
+        const uint32_t buttons = psp_read32(psp_cpu.r[PSP_REG_A0] + 32);   /* los del frame anterior */
+        if (buttons != last_buttons) {
+            last_buttons = buttons;
+            fprintf(stderr, "[pad] t=%.2fs botones %08X  gestor+28=%04X +24=%08X +32=%08X\n",
+                    (double)(now - g_started_ms) / 1000.0, buttons, psp_read16(0x08CC5D18u + 28),
+                    psp_read32(0x08CC5D18u + 24), psp_read32(0x08CC5D18u + 32));
+        }
+        if (now >= next) {
+            next = now + 2000;
+            const uint32_t l = psp_cpu.r[PSP_REG_A1];
+            fprintf(stderr, "[pad] t=%llus mando=%08X oyente=%08X vtable=%08X ra=%08X\n",
+                    (unsigned long long)((now - g_started_ms) / 1000), psp_cpu.r[PSP_REG_A0], l,
+                    l ? psp_read32(l + 4) : 0, psp_cpu.r[PSP_REG_RA]);
+        }
+        return;
+    }
     for (size_t k = 0; k < sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]; k++) {
         if (addr != TRACE_HOOKS[k]) continue;
         if (InterlockedIncrement(&g_trace_hits[k]) <= 40)
@@ -291,6 +320,26 @@ static unsigned __stdcall watchdog(void *arg) {
             snprintf(shot, sizeof shot, "%s/frame_%06llums.ppm", g_data_dir,
                      (unsigned long long)(now - g_started_ms));
             if (adx_debug) adx_report();
+            /* DIVAEX_PEEK=<dirección hex>,<bytes>: vuelca esa memoria del juego cada 5 s
+             * (palabras y, al lado, las mismas como float). */
+            const char *peek = getenv("DIVAEX_PEEK");
+            if (peek) {
+                uint32_t at = (uint32_t)strtoul(peek, NULL, 16), len = 64;
+                const char *comma = strchr(peek, ',');
+                if (comma) len = (uint32_t)strtoul(comma + 1, NULL, 0);
+                for (uint32_t o = 0; o < len; o += 16) {
+                    fprintf(stderr, "[peek] %08X:", at + o);
+                    for (uint32_t k = 0; k < 16 && o + k < len; k += 4) fprintf(stderr, " %08X", psp_read32(at + o + k));
+                    fprintf(stderr, "  |");
+                    for (uint32_t k = 0; k < 16 && o + k < len; k += 4) {
+                        uint32_t w = psp_read32(at + o + k);
+                        float fv;
+                        memcpy(&fv, &w, 4);
+                        fprintf(stderr, " %g", fv);
+                    }
+                    fprintf(stderr, "\n");
+                }
+            }
             /* DIVAEX_NOSHOT=1: estadísticas sí, capturas no (para medir rendimiento sin
              * los parones de leer la imagen de la GPU). */
             static int noshot = -1;
