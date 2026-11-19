@@ -1,7 +1,7 @@
-/* Perfilador por muestreo (DIVAEX_SAMPLE=1): cada ~1 ms detiene un instante los
- * demás hilos del proceso y anota su contador de programa. Al final vuelca las
- * direcciones más frecuentes relativas al ejecutable (RVA), que
- * scripts/sampler.py traduce a funciones con el mapa del enlazador. */
+/* Perfilador por muestreo (DIVAEX_SAMPLE=<ms>): cada ~1 ms detiene un instante los
+ * demás hilos del proceso y anota dónde están; al final lo agrupa por función con
+ * los símbolos del .pdb (build con DIVAEX_PROFILE=ON). Y, siempre disponible, el
+ * tiempo de CPU de cada hilo entre dos instantes (cpu_mark / cpu_report). */
 #include "sampler.h"
 
 #include <process.h>
@@ -12,6 +12,87 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <dbghelp.h>
+
+/* ---- CPU por hilo ---------------------------------------------------------- */
+
+typedef struct { DWORD tid; uint64_t cpu100ns; } cpu_entry;
+static cpu_entry g_cpu_mark[256];
+static int g_ncpu_mark;
+static ULONGLONG g_cpu_mark_ms;
+
+typedef HRESULT (WINAPI *get_desc_fn)(HANDLE, PWSTR *);
+
+static int cpu_snapshot(cpu_entry *out, char (*names)[48]) {
+    const DWORD pid = GetCurrentProcessId();
+    const get_desc_fn get_desc = (get_desc_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetThreadDescription");
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 te = { sizeof te };
+    int n = 0;
+    for (BOOL ok = Thread32First(snap, &te); ok && n < 256; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != pid) continue;
+        HANDLE h = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, te.th32ThreadID);
+        if (!h) continue;
+        FILETIME c, e, k, u;
+        if (GetThreadTimes(h, &c, &e, &k, &u)) {
+            out[n].tid = te.th32ThreadID;
+            out[n].cpu100ns = ((uint64_t)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((uint64_t)u.dwHighDateTime << 32 | u.dwLowDateTime);
+            if (names) {
+                PWSTR d = NULL;
+                names[n][0] = 0;
+                if (get_desc && SUCCEEDED(get_desc(h, &d)) && d) {
+                    WideCharToMultiByte(CP_UTF8, 0, d, -1, names[n], 48, NULL, NULL);
+                    LocalFree(d);
+                }
+                if (!names[n][0]) {
+                    /* Sin nombre: el módulo de su función de arranque (un driver, el CRT...). */
+                    typedef LONG (WINAPI *nqit_fn)(HANDLE, int, PVOID, ULONG, PULONG);
+                    static nqit_fn nqit;
+                    if (!nqit) nqit = (nqit_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread");
+                    void *start = NULL;
+                    HANDLE q = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+                    if (q && nqit) nqit(q, 9 /* ThreadQuerySetWin32StartAddress */, &start, sizeof start, NULL);
+                    if (q) CloseHandle(q);
+                    HMODULE mod = NULL;
+                    char mname[32] = "?";
+                    if (start && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                                    (LPCWSTR)start, &mod)) {
+                        wchar_t w[MAX_PATH];
+                        GetModuleFileNameW(mod, w, MAX_PATH);
+                        const wchar_t *b = wcsrchr(w, L'\\');
+                        WideCharToMultiByte(CP_UTF8, 0, b ? b + 1 : w, -1, mname, sizeof mname, NULL, NULL);
+                    }
+                    snprintf(names[n], 48, "(hilo %lu de %s)", (unsigned long)te.th32ThreadID, mname);
+                }
+            }
+            n++;
+        }
+        CloseHandle(h);
+    }
+    CloseHandle(snap);
+    return n;
+}
+
+void cpu_mark(void) {
+    g_ncpu_mark = cpu_snapshot(g_cpu_mark, NULL);
+    g_cpu_mark_ms = GetTickCount64();
+}
+
+void cpu_report(FILE *out) {
+    static cpu_entry now[256];
+    static char names[256][48];
+    const int n = cpu_snapshot(now, names);
+    const double secs = (double)(GetTickCount64() - g_cpu_mark_ms) / 1000.0;
+    double total = 0;
+    fprintf(out, "[cpu] %.1f s medidos; %% de un núcleo por hilo (los que pasan del 0,5 %%):\n", secs);
+    for (int i = 0; i < n; i++) {
+        uint64_t before = 0;
+        for (int j = 0; j < g_ncpu_mark; j++) if (g_cpu_mark[j].tid == now[i].tid) before = g_cpu_mark[j].cpu100ns;
+        const double pct = secs > 0 ? (double)(now[i].cpu100ns - before) / 1e7 / secs * 100.0 : 0;
+        total += pct;
+        if (pct >= 0.5) fprintf(out, "[cpu]   %6.1f %%  %s\n", pct, names[i]);
+    }
+    fprintf(out, "[cpu]   %6.1f %%  TOTAL\n", total);
+}
 
 #define SLOTS (1u << 20)
 typedef struct { uint32_t rva, count; } slot;

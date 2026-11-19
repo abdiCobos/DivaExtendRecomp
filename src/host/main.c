@@ -260,6 +260,10 @@ static unsigned __stdcall watchdog(void *arg) {
     const char *prof_env = getenv("DIVAEX_PROF_AT");   /* ms: cuándo empezar a contar funciones */
     const ULONGLONG prof_at = prof_env ? (ULONGLONG)atoi(prof_env) : 0;
     int prof_started = 0;
+    psp_name_host_thread("host watchdog");
+    /* DIVAEX_CPU_FROM=<ms>: medir la CPU por hilo desde ese momento hasta el final de la prueba. */
+    const char *cpu_env = getenv("DIVAEX_CPU_FROM");
+    int cpu_marked = 0;
     const char *ms_env = getenv("DIVAEX_SHOT_MS");
     const ULONGLONG shot_ms = ms_env && atoi(ms_env) > 0 ? (ULONGLONG)atoi(ms_env) : 5000;
     ULONGLONG next = g_started_ms + shot_ms;
@@ -267,6 +271,7 @@ static unsigned __stdcall watchdog(void *arg) {
         Sleep(50);
         const ULONGLONG now = GetTickCount64();
         auto_press(now - g_started_ms);
+        if (cpu_env && !cpu_marked && now - g_started_ms >= (ULONGLONG)atoi(cpu_env)) { cpu_mark(); cpu_marked = 1; }
         turbo_poll();
         if (prof_env && !prof_started && now - g_started_ms >= prof_at) { psp_prof_reset(); prof_started = 1; }
         if (now >= next && !g_test_mode) next = now + 3600000ull;   /* jugando: sin capturas ni estadísticas */
@@ -284,15 +289,22 @@ static unsigned __stdcall watchdog(void *arg) {
             snprintf(shot, sizeof shot, "%s/frame_%06llums.ppm", g_data_dir,
                      (unsigned long long)(now - g_started_ms));
             if (adx_debug) adx_report();
-            psp_display_capture(shot);
-            snprintf(g_gl_shot, sizeof g_gl_shot, "%s/frame_%06llums_gl.ppm", g_data_dir,
-                     (unsigned long long)(now - g_started_ms));
-            psp_render_gl_take_screenshot(on_gl_shot);
+            /* DIVAEX_NOSHOT=1: estadísticas sí, capturas no (para medir rendimiento sin
+             * los parones de leer la imagen de la GPU). */
+            static int noshot = -1;
+            if (noshot < 0) noshot = getenv("DIVAEX_NOSHOT") != NULL;
+            if (!noshot) {
+                psp_display_capture(shot);
+                snprintf(g_gl_shot, sizeof g_gl_shot, "%s/frame_%06llums_gl.ppm", g_data_dir,
+                         (unsigned long long)(now - g_started_ms));
+                psp_render_gl_take_screenshot(on_gl_shot);
+            }
             next += shot_ms;
         }
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
             sampler_dump("sample.txt");
+            if (cpu_marked) cpu_report(stderr);
             if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 0); }
             fflush(NULL);
             _Exit(0);
@@ -371,6 +383,7 @@ int main(int argc, char **argv) {
     g_started_ms = GetTickCount64();
     sampler_start();
     _beginthreadex(NULL, 0, watchdog, NULL, 0, NULL);
+    psp_name_host_thread("host vblank");
     const uint32_t result = psp_module_start(&m);
     fprintf(stderr, "[host] module_start devolvió 0x%08X\n", result);
 

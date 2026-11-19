@@ -22,6 +22,8 @@
 
 #include "audio_out.h"
 
+#include <psprecomp/hle.h>
+
 #include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,6 +131,7 @@ static void mix(int16_t *out, uint32_t frames) {
 
 static unsigned __stdcall audio_thread(void *arg) {
     HANDLE ready = (HANDLE)arg;
+    psp_name_host_thread("host audio");
     WAVEFORMATEX fmt = { 0 };
     fmt.wFormatTag = WAVE_FORMAT_PCM;
     fmt.nChannels = 2;

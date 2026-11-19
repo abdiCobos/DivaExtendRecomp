@@ -1,0 +1,530 @@
+From 6f42c703022a3ea3d9f47d554ad8e2631d9cc78e Mon Sep 17 00:00:00 2001
+From: abdiCobos <noreply@localhost>
+Date: Thu, 19 Nov 2026 11:45:36 -0700
+Subject: [PATCH] Performance: precise sleep only for the vblank
+ (high-resolution timer), CLUT hash per CLOAD, GL state shadow, vertex stream
+ buffer, host thread names
+
+---
+ include/psprecomp/hle.h    |   3 +
+ include/psprecomp/render.h |   1 +
+ src/hle/display.c          |   2 +-
+ src/hle/ge.c               |  15 +++
+ src/hle/threadman.c        |  71 ++++++++++--
+ src/render_gl.c            | 226 ++++++++++++++++++++++++++++++++++++-
+ src/window.c               |   2 +
+ 7 files changed, 304 insertions(+), 16 deletions(-)
+
+diff --git a/include/psprecomp/hle.h b/include/psprecomp/hle.h
+index bad6316..c342ced 100644
+--- a/include/psprecomp/hle.h
++++ b/include/psprecomp/hle.h
+@@ -332,6 +332,7 @@ void psp_threadman_yield(void);
+ void psp_threadman_set_realtime(int on);
+ /* Give the CPU away for this long in real time, or for a tick outside that mode. */
+ void psp_threadman_sleep_us(uint64_t us);
++void psp_threadman_sleep_precise_us(uint64_t us);   /* for the vblank: hits its deadline */
+ /* Wake a thread waiting on a semaphore or event flag, so that it runs pending
+  * callbacks. Safe from a host thread that is not running guest code. */
+ void psp_threadman_kick(void);
+@@ -349,6 +350,8 @@ void psp_threadman_frame_wait(void);
+ int  psp_threadman_intr_suspend(void);
+ void psp_threadman_intr_resume(uint32_t cookie);
+ int  psp_threadman_intr_disabled(void);
++/* Names the calling host thread (shown by profilers and debuggers). */
++void psp_name_host_thread(const char *name);
+ 
+ /* What the scheduler did, for a host's report. `switches` counts CPU
+  * handovers and `parks` counts blocked calls: a run with threads and no
+diff --git a/include/psprecomp/render.h b/include/psprecomp/render.h
+index 25462a2..b2259f7 100644
+--- a/include/psprecomp/render.h
++++ b/include/psprecomp/render.h
+@@ -74,6 +74,7 @@ typedef struct {
+     uint32_t tex_env;        /* TEC, for the blend function */
+ 
+     const uint8_t *clut;     /* bytes captured at the last CLOAD */
++    uint32_t clut_hash;      /* their hash, worked out once per CLOAD rather than per draw */
+     int      clut_fmt;       /* CMODE bits 0-1 */
+     int      clut_shift;     /* CMODE bits 2-6 */
+     int      clut_mask;      /* CMODE bits 8-15 */
+diff --git a/src/hle/display.c b/src/hle/display.c
+index e5bba2d..f0d072a 100644
+--- a/src/hle/display.c
++++ b/src/hle/display.c
+@@ -198,7 +198,7 @@ static uint64_t pace_vblank(uint32_t frame_us) {
+     const uint64_t boundary = (now - origin) / frame_us + 1;
+     const uint64_t target = origin + boundary * frame_us;
+     while (now < target) {
+-        psp_threadman_sleep_us(target - now);
++        psp_threadman_sleep_precise_us(target - now);
+         now = display_now_us();
+     }
+     return boundary;
+diff --git a/src/hle/ge.c b/src/hle/ge.c
+index 6cb9330..8226afa 100644
+--- a/src/hle/ge.c
++++ b/src/hle/ge.c
+@@ -238,6 +238,18 @@ static uint64_t g_unsupported;     /* vertices in a format we do not read */
+ static psp_draw_state g_ds;
+ static uint32_t g_tbp, g_tbw, g_cbp, g_psm;
+ static uint8_t  g_clut[1024];      /* the GE's CLUT cache, filled by CLOAD */
++
++/* FNV-1a over the CLUT's words. A renderer keys its textures by it; hashing it at
++ * every draw cost DIVA extend about 1 ms a frame (some 3500 textured draws). */
++static uint32_t clut_hash(void) {
++    uint32_t h = 2166136261u;
++    for (size_t i = 0; i < sizeof g_clut; i += 4) {
++        uint32_t w;
++        memcpy(&w, g_clut + i, 4);
++        h = (h ^ w) * 16777619u;
++    }
++    return h;
++}
+ /* A vertex with no colour takes the material colour: AMC's RGB, AMA's alpha. */
+ static uint32_t g_material = 0xFFFFFFFFu;
+ 
+@@ -448,6 +460,7 @@ void psp_ge_reset(void) {
+     g_psm = 3;
+     g_material = 0xFFFFFFFFu;
+     g_ds.clut = g_clut;
++    g_ds.clut_hash = clut_hash();
+     g_ds.clut_mask = 0xFF;
+     g_ds.atest_func = 1;
+     g_ds.atest_mask = 0xFF;
+@@ -922,6 +935,7 @@ static void run_list(ge_queue *q) {
+             uint32_t n = (arg & 0x3F) * 32u;
+             if (n > sizeof g_clut) n = sizeof g_clut;
+             for (uint32_t i = 0; i < n; i++) g_clut[i] = psp_fast_read8(g_cbp + i);
++            g_ds.clut_hash = clut_hash();
+             break;
+         }
+         case GE_CMODE:
+@@ -1025,6 +1039,7 @@ static uint32_t g_flip_after, g_flip_addr, g_flip_stride;
+ static int g_flip_fmt;
+ 
+ static void ge_worker(void) {
++    psp_name_host_thread("host GE");
+     if (psp_render_current()->thread_init && psp_render_current()->thread_init() != 0) {
+         fprintf(stderr, "ge: falling back to the software renderer\n");
+         psp_render_select("software");
+diff --git a/src/hle/threadman.c b/src/hle/threadman.c
+index 8f4925d..989af38 100644
+--- a/src/hle/threadman.c
++++ b/src/hle/threadman.c
+@@ -110,6 +110,35 @@
+ #define PRECISE_US 2000ull
+ static int g_realtime;
+ static HOST_TLS uint64_t g_tls_real_us;   /* how long the next park really sleeps */
++static HOST_TLS int g_tls_precise;        /* the next park must hit its deadline */
++
++/* Sleeps until `deadline` (host_deadline_us) on a high-resolution waitable timer
++ * (Windows 10 1803 and later: about half a millisecond, without spinning).
++ * Returns 0 where there is none, and the caller watches the clock instead. */
++static int precise_sleep_until(uint64_t deadline) {
++#ifdef _WIN32
++#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
++#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
++#endif
++    static HOST_TLS HANDLE timer;
++    static HOST_TLS int tried;
++    if (!tried) {
++        tried = 1;
++        timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
++    }
++    if (!timer) return 0;
++    const uint64_t now = host_deadline_us();
++    if (now >= deadline) return 1;
++    LARGE_INTEGER due;
++    due.QuadPart = -(LONGLONG)((deadline - now) * 10u);   /* relative, in 100 ns */
++    if (!SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) return 0;
++    WaitForSingleObject(timer, INFINITE);
++    return 1;
++#else
++    (void)deadline;
++    return 0;
++#endif
++}
+ 
+ enum { TH_DORMANT = 0, TH_READY, TH_RUNNING, TH_SUSPENDED };
+ 
+@@ -436,15 +465,22 @@ static int park_us(uint64_t timeout_us) {
+         host_mutex_lock(&t->wlock);
+         if (!t->woken) {
+             const uint64_t dl = host_deadline_us() + real;
+-            const int precise = g_realtime && waiting_for == W_DELAY && real > PRECISE_US;
++            /* Only a wait that asked for it (the vblank pacing) is precise. Every
++             * other delay -- CRI's threads, blocking audio -- used to spin its last
++             * 2 ms too, and with blocks of 5.8 ms that was a third of a core per
++             * thread spent doing nothing; a millisecond late harms none of them. */
++            const int precise = g_realtime && g_tls_precise && waiting_for == W_DELAY && real > PRECISE_US;
+             const uint64_t coarse_dl = precise ? dl - PRECISE_US : dl;
+             while (!t->woken) {
+                 if (host_cond_until(&t->wcv, &t->wlock, coarse_dl))
+                     break;
+             }
+-            while (precise && !t->woken && host_deadline_us() < dl) {
++            if (precise && !t->woken) {
++                /* The rest on a high-resolution timer, which sleeps instead of
++                 * spinning; where there is none, watch the clock as before. */
+                 host_mutex_unlock(&t->wlock);
+-                host_thread_yield();
++                if (!precise_sleep_until(dl))
++                    while (!t->woken && host_deadline_us() < dl) host_thread_yield();
+                 host_mutex_lock(&t->wlock);
+             }
+         }
+@@ -675,6 +711,13 @@ void psp_threadman_sleep_us(uint64_t us) {
+     else park_for(W_DELAY, TICK_US);
+ }
+ 
++/* The same, for a deadline that matters to the frame: the vblank. */
++void psp_threadman_sleep_precise_us(uint64_t us) {
++    g_tls_precise = 1;
++    psp_threadman_sleep_us(us);
++    g_tls_precise = 0;
++}
++
+ /* Called from the GE's thread. One waiter is enough: whichever wakes delivers the
+  * pending callbacks, and those wake whoever the game had waiting on them. */
+ void psp_threadman_kick(void) {
+@@ -974,18 +1017,22 @@ static void set_thread_stack(const psp_thread *t) {
+ }
+ 
+ #if PSPRECOMP_REAL_THREADS
++void psp_name_host_thread(const char *name) {
++#ifdef _WIN32
++    typedef HRESULT (WINAPI *set_desc_fn)(HANDLE, PCWSTR);
++    static set_desc_fn set_desc;
++    if (!set_desc) set_desc = (set_desc_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription");
++    wchar_t wname[64];
++    if (set_desc && MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, 64)) set_desc(GetCurrentThread(), wname);
++#else
++    (void)name;
++#endif
++}
++
+ static void *guest_thread_main(void *arg) {
+     psp_thread *t = (psp_thread *)arg;
+ 
+-#ifdef _WIN32
+-    {   /* The guest's name on the host thread too: profilers and debuggers show it. */
+-        typedef HRESULT (WINAPI *set_desc_fn)(HANDLE, PCWSTR);
+-        static set_desc_fn set_desc;
+-        if (!set_desc) set_desc = (set_desc_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription");
+-        wchar_t wname[64];
+-        if (set_desc && MultiByteToWideChar(CP_UTF8, 0, t->name, -1, wname, 64)) set_desc(GetCurrentThread(), wname);
+-    }
+-#endif
++    psp_name_host_thread(t->name);   /* the guest's name on the host thread too */
+     baton_acquire();                        /* wait for our turn on the CPU */
+     g_tls_me = t;
+     g_current = t;
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 79e0237..6b2dc8f 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -100,6 +100,7 @@
+     X(PFNGLGENBUFFERSPROC, glGenBuffers) \
+     X(PFNGLBINDBUFFERPROC, glBindBuffer) \
+     X(PFNGLBUFFERDATAPROC, glBufferData) \
++    X(PFNGLBUFFERSUBDATAPROC, glBufferSubData) \
+     X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays) \
+     X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
+     X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray) \
+@@ -124,6 +125,202 @@
+ GL_FUNCS(X)
+ #undef X
+ 
++/* ---- state shadow -----------------------------------------------------------
++ *
++ * Every draw used to set all of its state again: about 25 GL calls, and DIVA
++ * extend's songs make some 3500 draws a frame -- 90 000 calls, most of them
++ * setting what was already set. A driver pays for each one (the NVIDIA driver's
++ * own thread took more CPU than the GE), and a phone's pays more. So the calls
++ * that set plain state go through a copy of it, and reach GL only when they
++ * change something. The macros below send *every* such call in this file
++ * through it, so the copy cannot drift from what GL has. There is one program,
++ * so uniforms are known by their location alone. Everything starts unknown, and
++ * sh_forget() makes it so again (a new context). */
++enum { SH_SCISSOR, SH_BLEND, SH_DEPTH, SH_CULL, SH_CAPS };
++#define SH_UNIFORMS 64
++static struct {
++    signed char cap[SH_CAPS];                 /* -1 unknown, 0 off, 1 on */
++    int scissor_known, scissor[4];
++    int mask_known; GLboolean mask[4];
++    int depth_func_known; GLenum depth_func;
++    int depth_mask_known; GLboolean depth_mask;
++    int front_known; GLenum front;
++    int bfunc_known; GLenum bfunc[4];
++    int beq_known; GLenum beq[2];
++    int bcolor_known; GLfloat bcolor[4];
++    unsigned char u_known[SH_UNIFORMS];
++    GLfloat u[SH_UNIFORMS][3];
++    GLint ui[SH_UNIFORMS];
++    uint64_t skipped, issued;
++} g_sh;
++
++static void sh_forget(void) {
++    const uint64_t skipped = g_sh.skipped, issued = g_sh.issued;
++    memset(&g_sh, 0, sizeof g_sh);
++    memset(g_sh.cap, -1, sizeof g_sh.cap);
++    g_sh.skipped = skipped;
++    g_sh.issued = issued;
++}
++
++static int sh_cap_index(GLenum c) {
++    switch (c) {
++    case GL_SCISSOR_TEST: return SH_SCISSOR;
++    case GL_BLEND:        return SH_BLEND;
++    case GL_DEPTH_TEST:   return SH_DEPTH;
++    case GL_CULL_FACE:    return SH_CULL;
++    default:              return -1;
++    }
++}
++
++static void sh_enable(GLenum c, int on) {
++    const int i = sh_cap_index(c);
++    if (i >= 0 && g_sh.cap[i] == on) { g_sh.skipped++; return; }
++    if (i >= 0) g_sh.cap[i] = (signed char)on;
++    g_sh.issued++;
++    if (on) glEnable(c); else glDisable(c);
++}
++
++static void sh_scissor(GLint x, GLint y, GLsizei w, GLsizei h) {
++    if (g_sh.scissor_known && g_sh.scissor[0] == x && g_sh.scissor[1] == y && g_sh.scissor[2] == w && g_sh.scissor[3] == h) {
++        g_sh.skipped++;
++        return;
++    }
++    g_sh.scissor_known = 1;
++    g_sh.scissor[0] = x; g_sh.scissor[1] = y; g_sh.scissor[2] = w; g_sh.scissor[3] = h;
++    g_sh.issued++;
++    glScissor(x, y, w, h);
++}
++
++static void sh_color_mask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
++    if (g_sh.mask_known && g_sh.mask[0] == r && g_sh.mask[1] == g && g_sh.mask[2] == b && g_sh.mask[3] == a) {
++        g_sh.skipped++;
++        return;
++    }
++    g_sh.mask_known = 1;
++    g_sh.mask[0] = r; g_sh.mask[1] = g; g_sh.mask[2] = b; g_sh.mask[3] = a;
++    g_sh.issued++;
++    glColorMask(r, g, b, a);
++}
++
++static void sh_depth_func(GLenum f) {
++    if (g_sh.depth_func_known && g_sh.depth_func == f) { g_sh.skipped++; return; }
++    g_sh.depth_func_known = 1; g_sh.depth_func = f; g_sh.issued++;
++    glDepthFunc(f);
++}
++
++static void sh_depth_mask(GLboolean m) {
++    if (g_sh.depth_mask_known && g_sh.depth_mask == m) { g_sh.skipped++; return; }
++    g_sh.depth_mask_known = 1; g_sh.depth_mask = m; g_sh.issued++;
++    glDepthMask(m);
++}
++
++static void sh_front_face(GLenum f) {
++    if (g_sh.front_known && g_sh.front == f) { g_sh.skipped++; return; }
++    g_sh.front_known = 1; g_sh.front = f; g_sh.issued++;
++    glFrontFace(f);
++}
++
++static void sh_blend_func_separate(GLenum a, GLenum b, GLenum c, GLenum d) {
++    if (g_sh.bfunc_known && g_sh.bfunc[0] == a && g_sh.bfunc[1] == b && g_sh.bfunc[2] == c && g_sh.bfunc[3] == d) {
++        g_sh.skipped++;
++        return;
++    }
++    g_sh.bfunc_known = 1;
++    g_sh.bfunc[0] = a; g_sh.bfunc[1] = b; g_sh.bfunc[2] = c; g_sh.bfunc[3] = d;
++    g_sh.issued++;
++    p_glBlendFuncSeparate(a, b, c, d);
++}
++
++static void sh_blend_equation_separate(GLenum a, GLenum b) {
++    if (g_sh.beq_known && g_sh.beq[0] == a && g_sh.beq[1] == b) { g_sh.skipped++; return; }
++    g_sh.beq_known = 1; g_sh.beq[0] = a; g_sh.beq[1] = b; g_sh.issued++;
++    p_glBlendEquationSeparate(a, b);
++}
++
++static void sh_blend_color(GLfloat r, GLfloat g, GLfloat b, GLfloat a) {
++    if (g_sh.bcolor_known && g_sh.bcolor[0] == r && g_sh.bcolor[1] == g && g_sh.bcolor[2] == b && g_sh.bcolor[3] == a) {
++        g_sh.skipped++;
++        return;
++    }
++    g_sh.bcolor_known = 1;
++    g_sh.bcolor[0] = r; g_sh.bcolor[1] = g; g_sh.bcolor[2] = b; g_sh.bcolor[3] = a;
++    g_sh.issued++;
++    p_glBlendColor(r, g, b, a);
++}
++
++/* A uniform's last value, as the bits that were set: kind 1 int, 2-4 floats. */
++static int sh_uniform_same(GLint loc, int kind, GLint i, GLfloat x, GLfloat y, GLfloat z) {
++    if (loc < 0) return 1;                            /* GL ignores it anyway */
++    if (loc >= SH_UNIFORMS) return 0;
++    if (g_sh.u_known[loc] == kind &&
++        (kind == 1 ? g_sh.ui[loc] == i : (g_sh.u[loc][0] == x && g_sh.u[loc][1] == y && g_sh.u[loc][2] == z))) {
++        g_sh.skipped++;
++        return 1;
++    }
++    g_sh.u_known[loc] = (unsigned char)kind;
++    g_sh.ui[loc] = i;
++    g_sh.u[loc][0] = x; g_sh.u[loc][1] = y; g_sh.u[loc][2] = z;
++    g_sh.issued++;
++    return 0;
++}
++
++static void sh_uniform1i(GLint loc, GLint v) { if (!sh_uniform_same(loc, 1, v, 0, 0, 0)) p_glUniform1i(loc, v); }
++static void sh_uniform1f(GLint loc, GLfloat x) { if (!sh_uniform_same(loc, 2, 0, x, 0, 0)) p_glUniform1f(loc, x); }
++static void sh_uniform2f(GLint loc, GLfloat x, GLfloat y) { if (!sh_uniform_same(loc, 3, 0, x, y, 0)) p_glUniform2f(loc, x, y); }
++static void sh_uniform3f(GLint loc, GLfloat x, GLfloat y, GLfloat z) { if (!sh_uniform_same(loc, 4, 0, x, y, z)) p_glUniform3f(loc, x, y, z); }
++
++#define glEnable(c)                     sh_enable((c), 1)
++#define glDisable(c)                    sh_enable((c), 0)
++#define glScissor(x, y, w, h)           sh_scissor((x), (y), (w), (h))
++#define glColorMask(r, g, b, a)         sh_color_mask((r), (g), (b), (a))
++#define glDepthFunc(f)                  sh_depth_func(f)
++#define glDepthMask(m)                  sh_depth_mask(m)
++#define glFrontFace(f)                  sh_front_face(f)
++#define p_glBlendFuncSeparate(...)      sh_blend_func_separate(__VA_ARGS__)
++#define p_glBlendEquationSeparate(...)  sh_blend_equation_separate(__VA_ARGS__)
++#define p_glBlendColor(...)             sh_blend_color(__VA_ARGS__)
++#define p_glUniform1i(...)              sh_uniform1i(__VA_ARGS__)
++#define p_glUniform1f(...)              sh_uniform1f(__VA_ARGS__)
++#define p_glUniform2f(...)              sh_uniform2f(__VA_ARGS__)
++#define p_glUniform3f(...)              sh_uniform3f(__VA_ARGS__)
++
++/* ---- vertex stream ----------------------------------------------------------
++ *
++ * Each draw used to give the buffer new storage (glBufferData), 3500 times a frame.
++ * Now one large store is filled from the front, a draw at a time, and replaced
++ * only when full: what the GPU may still be reading is never written over, and the
++ * driver allocates once per several frames instead of once per draw. A call that
++ * fills the buffer itself (a few effects draw a quad from offset 0) leaves it the
++ * wrong size, so it is set up again at the next draw. */
++#define STREAM_BYTES (4u << 20)
++static GLsizeiptr g_stream_off;
++static int g_stream_ready;
++
++static void sh_buffer_data(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {
++    g_stream_ready = 0;
++    p_glBufferData(target, size, data, usage);
++}
++#define p_glBufferData(...) sh_buffer_data(__VA_ARGS__)
++
++/* Draws `n` vertices of `stride` bytes each from `data`, through the stream. */
++static void stream_draw(GLenum mode, const void *data, int n, size_t stride) {
++    const GLsizeiptr bytes = (GLsizeiptr)((size_t)n * stride);
++    GLsizeiptr at = (g_stream_off + (GLsizeiptr)stride - 1) / (GLsizeiptr)stride * (GLsizeiptr)stride;
++    if (!g_stream_ready || at + bytes > (GLsizeiptr)STREAM_BYTES) {
++        if (bytes > (GLsizeiptr)STREAM_BYTES) {   /* larger than the whole store: as before */
++            p_glBufferData(GL_ARRAY_BUFFER, bytes, data, GL_STREAM_DRAW);
++            glDrawArrays(mode, 0, n);
++            return;
++        }
++        p_glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)STREAM_BYTES, NULL, GL_STREAM_DRAW);
++        g_stream_ready = 1;
++        at = 0;
++    }
++    p_glBufferSubData(GL_ARRAY_BUFFER, at, bytes, data);
++    glDrawArrays(mode, (GLint)(at / (GLsizeiptr)stride), n);
++    g_stream_off = at + bytes;
++}
++
+ static const char VERTEX_SHADER[] =
+     "#version 330 core\n"
+     "layout(location = 0) in vec4 a_pos;\n"
+@@ -1193,6 +1390,7 @@ static int gl_thread_init(void) {
+         fprintf(stderr, "gl: no context\n");
+         return -1;
+     }
++    sh_forget();   /* a new context: nothing about its state is known yet */
+ 
+     const char *version = (const char *)glGetString(GL_VERSION);
+     int major = 0, minor = 0;
+@@ -1760,9 +1958,27 @@ static void take_up_language(void) {
+     read_footer_pieces();
+ }
+ 
++/* PSPRECOMP_TEX_STATS=1: where get_texture's time goes, every 300 frames. */
++static uint64_t g_ts_calls, g_ts_clut_us, g_ts_hash_us, g_ts_hashes, g_ts_decode_us, g_ts_decodes, g_ts_frame0;
++static int g_ts_on = -1;
++static void tex_stats_frame(void) {
++    if (g_ts_on < 0) g_ts_on = getenv("PSPRECOMP_TEX_STATS") != NULL;
++    if (!g_ts_on || g_frame - g_ts_frame0 < 300) return;
++    const double f = (double)(g_frame - g_ts_frame0);
++    fprintf(stderr, "[tex] por frame: %.0f texturas pedidas, clut %.3f ms, %.1f hashes %.3f ms, %.2f decodificadas %.3f ms\n",
++            g_ts_calls / f, g_ts_clut_us / f / 1000.0, g_ts_hashes / f, g_ts_hash_us / f / 1000.0,
++            g_ts_decodes / f, g_ts_decode_us / f / 1000.0);
++    fprintf(stderr, "[gl] por frame: %.0f llamadas de estado hechas, %.0f evitadas\n", g_sh.issued / f, g_sh.skipped / f);
++    g_sh.issued = g_sh.skipped = 0;
++    g_ts_calls = g_ts_clut_us = g_ts_hash_us = g_ts_hashes = g_ts_decode_us = g_ts_decodes = 0;
++    g_ts_frame0 = g_frame;
++}
++
+ static gl_texture *get_texture(const psp_draw_state *st) {
+     take_up_language();
+-    const uint32_t clut = is_indexed(st->tex_fmt) && st->clut ? hash_words(st->clut, 1024, 256) : 0;
++    const uint64_t ts0 = g_ts_on > 0 ? gl_now_us() : 0;
++    const uint32_t clut = is_indexed(st->tex_fmt) && st->clut ? st->clut_hash : 0;
++    if (g_ts_on > 0) { g_ts_calls++; g_ts_clut_us += gl_now_us() - ts0; }
+     uint32_t slot = (st->tex_addr * 2654435761u) ^ clut ^ ((uint32_t)st->tex_w << 3) ^
+                     ((uint32_t)st->tex_h << 13) ^ ((uint32_t)st->tex_fmt << 23);
+     slot %= TEX_SLOTS;
+@@ -1795,10 +2011,14 @@ static gl_texture *get_texture(const psp_draw_state *st) {
+     /* Worth looking at the bytes once a frame at most: a game changes a texture
+      * between frames, and a big one would otherwise be read on every draw. */
+     if (e->checked_frame != g_frame) {
++        const uint64_t th0 = g_ts_on > 0 ? gl_now_us() : 0;
+         const uint32_t h = texture_hash(st);
++        if (g_ts_on > 0) { g_ts_hashes++; g_ts_hash_us += gl_now_us() - th0; }
+         if (e->checked_frame == 0 || h != e->data_hash) {
+             e->data_hash = h;
++            const uint64_t td0 = g_ts_on > 0 ? gl_now_us() : 0;
+             decode_texture(e, st);
++            if (g_ts_on > 0) { g_ts_decodes++; g_ts_decode_us += gl_now_us() - td0; }
+         }
+         e->checked_frame = g_frame;
+     }
+@@ -2762,8 +2982,7 @@ static void gl_draw(int prim, const psp_vertex *v, int count, const psp_draw_sta
+         }
+     }
+     if (!n) return;
+-    p_glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)n * sizeof(gl_vertex)), g_vb, GL_STREAM_DRAW);
+-    glDrawArrays(mode, 0, n);
++    stream_draw(mode, g_vb, n, sizeof(gl_vertex));
+ }
+ 
+ /* ---- the frame rate overlay ---------------------------------------------- *
+@@ -3122,6 +3341,7 @@ static void gl_flip(uint32_t addr, uint32_t stride, int fmt) {
+ 
+     g_bound = NULL;
+     g_frame++;
++    tex_stats_frame();
+     g_scale_taken_up = 1;
+     take_up_scale();
+ }
+diff --git a/src/window.c b/src/window.c
+index 63ca099..3c83a77 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -359,6 +359,7 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+  * its messages here. */
+ static DWORD WINAPI input_main(LPVOID arg) {
+     HWND h = (HWND)arg;
++    psp_name_host_thread("host entrada");
+     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+     while (!g_closed) {
+         MSG m;
+@@ -378,6 +379,7 @@ static DWORD WINAPI input_main(LPVOID arg) {
+ 
+ static DWORD WINAPI window_main(LPVOID arg) {
+     HANDLE ready = (HANDLE)arg;
++    psp_name_host_thread("host ventana");
+     WNDCLASSA wc;
+     ZeroMemory(&wc, sizeof wc);
+     wc.style = CS_OWNDC;
+-- 
+2.53.0.windows.1
+
