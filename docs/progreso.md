@@ -180,6 +180,25 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-19: pruebas del usuario
+
+**✅ Turbo (Tab): la imagen se congelaba al soltarlo.** Lo introdujo el parche `0010`.
+- Para no entregar dos veces la interrupción de un vblank, se guardaba su *número*. Con turbo los vblanks son 4 veces más cortos y el número crecía 4 veces más deprisa.
+- Al soltar Tab, los números volvían a ser más pequeños que el último entregado y ya no se entregaba ninguna interrupción. El flip ocurre en el manejador de vblank del juego, así que la imagen se congelaba.
+- Ahora se compara el *instante* en que tocaba cada vblank (parche `0016`).
+- Verificado con `DIVAEX_TURBO_AT=20000,30000` (turbo solo en ese intervalo): después vuelve a 60 vblanks y 30 imágenes por segundo.
+- Además, Tab solo cuenta con la ventana del juego en primer plano. `GetAsyncKeyState` es de todo el sistema, y un Tab en otra aplicación aceleraba el juego.
+
+**🐞 Lista de canciones: el panel (BPM y estrellas) no cambia al moverse.** Lo notó el usuario y está reproducido: siempre muestra BPM 160, EASY ★ y NORMAL ★★★.
+- Ya pasaba antes del trabajo de rendimiento, y también con el renderizador por software, así que es lógica del juego.
+- El índice de la canción enfocada sí se actualiza. Está en `0x08D22D1C+20`; lo escribe `0x0897DF10` en cada frame (tras `0x0897BED0`). Se encontró con la herramienta nueva `DIVAEX_SNAP` + `DIVAEX_SNAP_PAT`, que fotografía la RAM y busca valores que sigan una secuencia.
+- En cada movimiento el juego prepara de nuevo el reproductor ADX `0x08D969F4` (`0x08B7D844` lo deja en DECINFO) y detiene el stream `0x08D98180`. Pero no abre el archivo de la nueva muestra (`0x08B81494`, `0x08B82464`) ni arranca el stream (`0x08B7C3D0`), como sí hace al entrar en la lista.
+- Al parecer, la música de muestra tampoco cambia: el archivo se sigue leyendo en orden.
+- Hipótesis: el panel se actualiza cuando la muestra nueva empieza a sonar. Es la misma familia que el antiguo bug de la pantalla negra (CRI/ADX).
+- Herramientas para seguir:
+  - `DIVAEX_HOOKS=1` con `DIVAEX_HOOKS_FROM=<ms>` (el rastreo de CRI desde un momento dado).
+  - `DIVAEX_WATCH` en el build de traza, que ahora vuelca los últimos escritores al final de la prueba.
+
 ## 2026-11-19: rendimiento para equipos modestos (y pensando en Android)
 
 **Medición repetible:** `scripts/bench.ps1`.

@@ -1,0 +1,56 @@
+From 8f6662951e531a6e9eaa3407c6cf3634472d7368 Mon Sep 17 00:00:00 2001
+From: abdiCobos <noreply@localhost>
+Date: Thu, 19 Nov 2026 15:27:01 -0700
+Subject: [PATCH] Vblank interrupt de-duplicated by due time, not number: after
+ fast-forward the picture froze
+
+---
+ src/hle/display.c | 18 +++++++++++-------
+ 1 file changed, 11 insertions(+), 7 deletions(-)
+
+diff --git a/src/hle/display.c b/src/hle/display.c
+index a489514..4819e77 100644
+--- a/src/hle/display.c
++++ b/src/hle/display.c
+@@ -193,7 +193,7 @@ static uint64_t vblank_index(uint64_t now, uint32_t frame_us) {
+     return g_vb_index;
+ }
+ 
+-/* Returns the number of the vblank it waited for, counted from the origin. */
++/* Returns when the vblank it waited for was due (microseconds, display_now_us). */
+ static uint64_t pace_vblank(uint32_t frame_us) {
+     uint64_t now = display_now_us();
+     if (!g_vblank_origin) g_vblank_origin = now;
+@@ -204,7 +204,7 @@ static uint64_t pace_vblank(uint32_t frame_us) {
+         psp_threadman_sleep_precise_us(target - now);
+         now = display_now_us();
+     }
+-    return boundary;
++    return target;
+ }
+ 
+ /* The vblank interrupt, once per vblank and before anyone waiting for that vblank
+@@ -215,11 +215,15 @@ static uint64_t pace_vblank(uint32_t frame_us) {
+  * frame is ready, so when the main thread woke first a frame was lost: about 40
+  * frames a second instead of 60 during a song. Whoever reaches the vblank first
+  * delivers it -- both run with the CPU baton, so the check needs no lock. */
+-static uint64_t g_intr_boundary;
+-
+-static void vblank_interrupt(uint64_t boundary) {
+-    if (boundary <= g_intr_boundary || psp_threadman_intr_disabled()) return;
+-    g_intr_boundary = boundary;
++/* Known by when it was due, not by its number: the number is counted in periods of
++ * the current rate, so after fast-forward (4x) it went back to smaller values than
++ * the last delivered one, no vblank interrupt was delivered again, and the picture
++ * froze until the turbo key was held once more. */
++static uint64_t g_intr_due_us;
++
++static void vblank_interrupt(uint64_t due_us) {
++    if (due_us <= g_intr_due_us || psp_threadman_intr_disabled()) return;
++    g_intr_due_us = due_us;
+     psp_intr_tick();
+ }
+ 
+-- 
+2.53.0.windows.1
+

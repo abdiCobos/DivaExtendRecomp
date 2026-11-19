@@ -145,7 +145,19 @@ static void auto_press(ULONGLONG elapsed_ms) {
 static int g_turbo_on, g_turbo_fixed;
 
 static void turbo_poll(void) {
-    const int want = g_turbo_fixed || (GetAsyncKeyState(VK_TAB) & 0x8000) != 0;
+    /* DIVAEX_TURBO_AT=<desde ms>,<hasta ms>: turbo solo en ese intervalo (prueba de soltar Tab). */
+    static int window = -1;
+    static ULONGLONG from, to;
+    if (window < 0) {
+        const char *w = getenv("DIVAEX_TURBO_AT");
+        window = w && strchr(w, ',') ? 1 : 0;
+        if (window) { from = strtoull(w, NULL, 10); to = strtoull(strchr(w, ',') + 1, NULL, 10); }
+    }
+    const ULONGLONG t = GetTickCount64() - g_started_ms;
+    /* La tecla solo cuenta con la ventana del juego en primer plano: GetAsyncKeyState
+     * es de todo el sistema, y un Tab en otra aplicación aceleraba el juego. */
+    const int focused = psp_window_handle() && GetForegroundWindow() == (HWND)psp_window_handle();
+    const int want = g_turbo_fixed || (window && t >= from && t < to) || (focused && (GetAsyncKeyState(VK_TAB) & 0x8000) != 0);
     if (want == g_turbo_on) return;
     g_turbo_on = want;
     psp_display_set_refresh_rate(want ? ORIGINAL_REFRESH_HZ * TURBO_FACTOR : ORIGINAL_REFRESH_HZ);
@@ -258,8 +270,12 @@ void psp_game_hook(uint32_t addr) {
     static int debug_hooks = -1;
     if (debug_hooks < 0) debug_hooks = getenv("DIVAEX_HOOKS") != NULL || getenv("DIVAEX_ADX") != NULL;
     if (!debug_hooks && addr != 0x08B93C7Cu && addr != 0x08B93CFCu) return;
+    /* DIVAEX_HOOKS_FROM=<ms>: los hooks de rastreo empiezan a contar desde ese momento. */
+    static ULONGLONG hooks_from = (ULONGLONG)-1;
+    if (hooks_from == (ULONGLONG)-1) hooks_from = getenv("DIVAEX_HOOKS_FROM") ? strtoull(getenv("DIVAEX_HOOKS_FROM"), NULL, 10) : 0;
     for (size_t k = 0; k < sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]; k++) {
         if (addr != TRACE_HOOKS[k]) continue;
+        if (GetTickCount64() - g_started_ms < hooks_from) return;
         if (InterlockedIncrement(&g_trace_hits[k]) <= 40)
             fprintf(stderr, "[hook] %08X a0=%08X a1=%08X a2=%08X a3=%08X ra=%08X t=%llums\n", addr,
                     psp_cpu.r[PSP_REG_A0], psp_cpu.r[PSP_REG_A1], psp_cpu.r[PSP_REG_A2], psp_cpu.r[PSP_REG_A3],
@@ -286,6 +302,51 @@ void psp_game_hook(uint32_t addr) {
     }
 }
 
+/* DIVAEX_SNAP=<ms>,<ms>,... y DIVAEX_SNAP_PAT=<v>,<v>,...: fotografía la RAM del juego
+ * (0x08800000-0x0A000000) en esos instantes y, en la última, lista las direcciones
+ * cuyo valor de 8, 16 o 32 bits siguió exactamente esa secuencia. Sirve para encontrar
+ * una variable que se sabe cómo cambia (p. ej. la canción seleccionada: 0,1,2,3). */
+#define SNAP_BASE 0x08800000u
+#define SNAP_SIZE 0x01800000u
+static void snap_poll(ULONGLONG elapsed) {
+    static int n_times = -1, taken;
+    static ULONGLONG times[16];
+    static long pat[16];
+    static uint8_t *shots[16];
+    if (n_times < 0) {
+        n_times = 0;
+        const char *t = getenv("DIVAEX_SNAP"), *p = getenv("DIVAEX_SNAP_PAT");
+        if (!t || !p) return;
+        for (const char *s = t; s && *s && n_times < 16; s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL)
+            times[n_times++] = strtoull(s, NULL, 10);
+        int n_pat = 0;
+        for (const char *s = p; s && *s && n_pat < 16; s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL)
+            pat[n_pat++] = strtol(s, NULL, 0);
+        if (n_pat != n_times) { fprintf(stderr, "[snap] hacen falta tantos valores como instantes\n"); n_times = 0; }
+    }
+    if (taken >= n_times || elapsed < times[taken]) return;
+    const uint8_t *ram = (const uint8_t *)psp_mem_ptr(SNAP_BASE, SNAP_SIZE);
+    shots[taken] = (uint8_t *)malloc(SNAP_SIZE);
+    if (!ram || !shots[taken]) { n_times = 0; return; }
+    memcpy(shots[taken], ram, SNAP_SIZE);
+    fprintf(stderr, "[snap] foto %d a los %llu ms\n", taken, (unsigned long long)elapsed);
+    if (++taken < n_times) return;
+    static const int W[3] = { 1, 2, 4 };
+    for (int wi = 0; wi < 3; wi++) {
+        const int w = W[wi];
+        int hits = 0;
+        for (uint32_t o = 0; o + (uint32_t)w <= SNAP_SIZE && hits < 40; o += (uint32_t)w) {
+            int ok = 1;
+            for (int k = 0; k < n_times && ok; k++) {
+                long v = w == 1 ? shots[k][o] : w == 2 ? (long)*(uint16_t *)(shots[k] + o) : (long)*(int32_t *)(shots[k] + o);
+                ok = v == pat[k];
+            }
+            if (ok) { fprintf(stderr, "[snap] %d bytes en 0x%08X\n", w, SNAP_BASE + o); hits++; }
+        }
+    }
+    for (int k = 0; k < n_times; k++) free(shots[k]);
+}
+
 /* Modo de prueba: con segundos en la línea de órdenes o DIVAEX_SHOT_MS. */
 static int g_test_mode;
 
@@ -307,6 +368,7 @@ static unsigned __stdcall watchdog(void *arg) {
         const ULONGLONG now = GetTickCount64();
         auto_press(now - g_started_ms);
         if (cpu_env && !cpu_marked && now - g_started_ms >= (ULONGLONG)atoi(cpu_env)) { cpu_mark(); cpu_marked = 1; }
+        snap_poll(now - g_started_ms);
         turbo_poll();
         if (prof_env && !prof_started && now - g_started_ms >= prof_at) { psp_prof_reset(); prof_started = 1; }
         if (now >= next && !g_test_mode) next = now + 3600000ull;   /* jugando: sin capturas ni estadísticas */
@@ -359,6 +421,7 @@ static unsigned __stdcall watchdog(void *arg) {
         if (g_seconds && now - g_started_ms >= g_seconds * 1000ull) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
             sampler_dump("sample.txt");
+            if (getenv("DIVAEX_WATCH")) psp_mem_watch_dump();   /* últimos escritores (build de traza) */
             if (cpu_marked) cpu_report(stderr);
             if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 0); }
             fflush(NULL);
