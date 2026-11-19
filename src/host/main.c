@@ -31,8 +31,10 @@
  * otra cosa. Estos dos símbolos exportados piden la dedicada a los drivers de
  * NVIDIA (Optimus) y AMD (PowerXpress). Medido en una canción con Iris Xe frente
  * a una RTX 3050: casi todo el tiempo de la GE se iba en el driver de Intel. */
+#ifndef DIVAEX_INTEGRATED_GPU   /* la variante de pruebas diva_extend_igpu no la pide */
 __declspec(dllexport) unsigned long NvOptimusEnablement = 1;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+#endif
 
 #include <psprecomp/render.h>
 

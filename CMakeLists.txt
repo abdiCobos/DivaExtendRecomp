@@ -30,20 +30,38 @@ file(GLOB DIVAEX_GEN CONFIGURE_DEPENDS "${DIVAEX_GEN_DIR}/*.c")
 option(DIVAEX_TRACE "Compilar el código generado con PSPRECOMP_TRACE" OFF)
 
 if(DIVAEX_GEN)
-    add_executable(diva_extend src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c ${DIVAEX_GEN})
-    target_include_directories(diva_extend PRIVATE "${DIVAEX_GEN_DIR}")
-    target_link_libraries(diva_extend PRIVATE psprecomp winmm gdi32 user32 dbghelp)
-    # DIVAEX_PROFILE=ON: símbolos (.pdb) para el perfilador por muestreo (DIVAEX_SAMPLE=1).
-    option(DIVAEX_PROFILE "Compilar con símbolos para perfilar" OFF)
-    if(DIVAEX_PROFILE)
-        add_compile_options(-g)
-        target_compile_options(diva_extend PRIVATE -g)
-        target_link_options(diva_extend PRIVATE -g)
-    endif()
+    # El código generado, compilado una vez y enlazado en las variantes del ejecutable.
+    add_library(divaex_gen OBJECT ${DIVAEX_GEN})
+    target_include_directories(divaex_gen PRIVATE "${DIVAEX_GEN_DIR}")
+    target_link_libraries(divaex_gen PRIVATE psprecomp)
     set_source_files_properties(${DIVAEX_GEN} PROPERTIES
         COMPILE_OPTIONS "-O2;-w"
         COMPILE_DEFINITIONS "$<$<NOT:$<BOOL:${DIVAEX_TRACE}>>:PSPRECOMP_FAST_MEMORY>;$<$<BOOL:${DIVAEX_TRACE}>:PSPRECOMP_TRACE>")
-    # Las llamadas del juego se anidan como llamadas del host: la pila del hilo
-    # de arranque necesita el mismo tamaño que la de los hilos del juego.
-    target_link_options(diva_extend PRIVATE -Wl,--stack,67108864)
+
+    # DIVAEX_PROFILE=ON: símbolos (.pdb) para el perfilador por muestreo (DIVAEX_SAMPLE=<ms>).
+    option(DIVAEX_PROFILE "Compilar con símbolos para perfilar" OFF)
+    if(DIVAEX_PROFILE)
+        target_compile_options(divaex_gen PRIVATE -g)
+    endif()
+
+    function(divaex_game name)
+        add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c
+                       $<TARGET_OBJECTS:divaex_gen>)
+        target_include_directories(${name} PRIVATE "${DIVAEX_GEN_DIR}")
+        target_link_libraries(${name} PRIVATE psprecomp winmm gdi32 user32 dbghelp)
+        if(DIVAEX_PROFILE)
+            target_compile_options(${name} PRIVATE -g)
+            target_link_options(${name} PRIVATE -g)
+        endif()
+        # Las llamadas del juego se anidan como llamadas del host: la pila del hilo
+        # de arranque necesita el mismo tamaño que la de los hilos del juego.
+        target_link_options(${name} PRIVATE -Wl,--stack,67108864)
+    endfunction()
+
+    divaex_game(diva_extend)
+    # Para pruebas: la misma build sin pedir la GPU dedicada (usa la integrada en
+    # un portátil con dos). Solo se compila si se pide: --target diva_extend_igpu.
+    divaex_game(diva_extend_igpu)
+    set_target_properties(diva_extend_igpu PROPERTIES EXCLUDE_FROM_ALL ON)
+    target_compile_definitions(diva_extend_igpu PRIVATE DIVAEX_INTEGRATED_GPU)
 endif()

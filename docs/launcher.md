@@ -40,7 +40,11 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
 ## Requisitos mínimos (objetivo)
 
 - Windows 10 de 64 bits, CPU de 2 núcleos, 4 GB de RAM y unos 3 GB libres (ISO extraída + build).
-- GPU con OpenGL 3.3. Sin ella, el renderizador por software a 1x.
+- GPU con OpenGL 3.3 (vale una integrada). Sin ella, el renderizador por software, que hoy pide un núcleo rápido.
+- **Medido (2026-11-19, `scripts/bench.ps1`):**
+  - Una canción va a 30 FPS estables incluso con **un solo núcleo de eficiencia** de un i5-12500H y la **gráfica integrada** (Iris Xe).
+  - Usa ~25 % de ese núcleo y unos 250 MB de RAM.
+  - Detalles en `docs/progreso.md`.
 - La compilación inicial es la parte más pesada. Se hace una sola vez y no hace falta durante el juego.
 
 ## Tecnología propuesta

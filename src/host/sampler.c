@@ -297,7 +297,20 @@ void sampler_dump(const char *path) {
             fprintf(f, "# fuera: %-24s %llu\n", g_mod[k].name, (unsigned long long)g_mod[k].count);
 
     SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-    const int syms = SymInitialize(GetCurrentProcess(), NULL, TRUE);
+    /* El .pdb junto al exe: la ruta que guarda el exe puede no valer si se movió. */
+    char exe_dir[MAX_PATH];
+    GetModuleFileNameA(NULL, exe_dir, MAX_PATH);
+    char *slash = strrchr(exe_dir, '\\');
+    if (slash) *slash = 0;
+    const int syms = SymInitialize(GetCurrentProcess(), exe_dir, TRUE);
+    {
+        union { SYMBOL_INFO s; char buf[sizeof(SYMBOL_INFO) + 96]; } u;
+        memset(&u, 0, sizeof u);
+        u.s.SizeOfStruct = sizeof u.s; u.s.MaxNameLen = 95;
+        DWORD64 disp = 0;
+        const BOOL ok = SymFromAddr(GetCurrentProcess(), (DWORD64)(uintptr_t)&sampler_dump, &disp, &u.s);
+        fprintf(f, "# símbolos: SymInitialize %d, prueba %s (error %lu)\n", syms, ok ? u.s.Name : "falló", ok ? 0ul : GetLastError());
+    }
     uint32_t *rva = (uint32_t *)malloc((size_t)used * 4 + 4), *cnt = (uint32_t *)malloc((size_t)used * 4 + 4);
     for (uint32_t i = 0; i < used; i++) { rva[i] = g_slots[i].rva; cnt[i] = g_slots[i].count; }
     print_table(f, "## Trabajo dentro del exe", syms, rva, cnt, NULL, used, busy);

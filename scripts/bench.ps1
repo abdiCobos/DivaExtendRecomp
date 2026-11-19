@@ -7,7 +7,7 @@
 #
 # Resultado: build\bench\<tag>.txt (y un resumen en pantalla).
 # -Shots guarda una captura cada 5 s en build\bench\data (para comparar la imagen).
-param([switch]$NoBuild, [string]$Exe = "", [string]$Renderer = "", [int]$Scale = 0, [string]$Tag = "bench", [switch]$Shots)
+param([switch]$NoBuild, [string]$Exe = "", [string]$Renderer = "", [int]$Scale = 0, [string]$Tag = "bench", [switch]$Shots, [string]$Affinity = "")
 
 $R  = Split-Path -Parent $PSScriptRoot
 $env:PATH = "$env:LOCALAPPDATA\DivaExtendRecomp\toolchain\Scripts;$env:PATH"
@@ -32,7 +32,16 @@ $log = "$D\$Tag.txt"
 $p = Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe) `
     -ArgumentList "`"$R\game\jp\PSP_GAME\SYSDIR\NPJH50465_EBOOT.reloc.elf`"", "`"$R\game\jp`"", "`"$T`"", "162" `
     -RedirectStandardError $log -RedirectStandardOutput "$D\out.txt" -PassThru -NoNewWindow
-if (-not $p.WaitForExit(260000)) { $p.Kill(); "matado por tiempo" }
+# -Affinity 0x300: solo esos procesadores lógicos (p. ej. 2 núcleos de eficiencia), para simular un equipo modesto.
+if ($Affinity) { $p.ProcessorAffinity = [IntPtr][Convert]::ToInt64($Affinity, 16) }
+$peak = 0
+$clock = [Diagnostics.Stopwatch]::StartNew()
+while (-not $p.HasExited) {
+    try { $p.Refresh(); if ($p.PeakWorkingSet64 -gt $peak) { $peak = $p.PeakWorkingSet64 } } catch {}
+    Start-Sleep -Milliseconds 2000
+    if ($clock.Elapsed.TotalSeconds -gt 260) { $p.Kill(); "matado por tiempo" }
+}
+"RAM máxima: {0:N0} MB" -f ($peak / 1MB)
 "DIVAEX_MUTE", "DIVAEX_NOSHOT", "DIVAEX_CPU_FROM", "DIVAEX_AUTO", "DIVAEX_RENDERER", "DIVAEX_SCALE" |
     ForEach-Object { Remove-Item "env:$_" -ErrorAction SilentlyContinue }
 

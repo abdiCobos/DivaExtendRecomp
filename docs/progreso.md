@@ -180,7 +180,59 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
-**Pendiente de rendimiento:** dos esperas activas (`park_for` antes de un plazo y `psp_ge_wait_briefly`) ocupan CPU sin trabajar. Hay que medir si recortarlas afecta a la latencia, pensando en equipos de 2 núcleos.
+## 2026-11-19: rendimiento para equipos modestos (y pensando en Android)
+
+**Medición repetible:** `scripts/bench.ps1`.
+- Crea una partida nueva en `build\bench` (no toca las tuyas) y juega «ねこみみスイッチ».
+- Mide los FPS de la canción y la CPU de cada hilo por su nombre (`DIVAEX_CPU_FROM`), además de la RAM máxima.
+- Opciones:
+  - `-Affinity 100` limita el juego a ciertos procesadores (aquí, un núcleo de eficiencia).
+  - `-Exe build\game\diva_extend_igpu.exe` usa la variante que no pide la GPU dedicada.
+  - `-Renderer software`, `-Scale N` y `-Shots` (capturas para comparar la imagen).
+
+| Paso | CPU total en la canción (% de un núcleo) |
+|---|---|
+| Inicio del día | 117 % |
+| Sin esperas activas | 39 % |
+| Hash de la paleta por CLOAD | 37 % |
+| Sombra del estado GL | 30 % |
+| Búfer de vértices en flujo | 27 % |
+| Agrupar dibujos | **25 %** |
+
+1. **Esperas activas.** Todo retardo de más de 2 ms giraba sus últimos 2 ms con `SwitchToThread`. Lo hacían los hilos de CRI y la salida de audio bloqueante: con bloques de 5,8 ms, un tercio de núcleo por hilo sin trabajar.
+   - Ahora solo el ritmo del vblank pide precisión (`psp_threadman_sleep_precise_us`), y la consigue con un temporizador de alta resolución de Windows (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) en vez de girar.
+   - El audio no empeoró (mismos bloques sin datos, casi todos del arranque).
+2. **Paleta (CLUT):** se calculaba su hash en cada dibujo (unos 3500 por frame, ~1 ms). Ahora se calcula una vez por `CLOAD` (`psp_draw_state.clut_hash`).
+3. **Sombra del estado GL** (`render_gl.c`):
+   - Cada dibujo volvía a fijar unas 25 cosas (enable, scissor, blend, depth, uniforms).
+   - Unas macros desvían *todas* esas llamadas del archivo a una copia del estado, que solo llama a GL si algo cambia: de ~64 000 llamadas por frame a ~70.
+   - Hay un solo programa de shaders, así que las uniforms se identifican por su ubicación.
+4. **Búfer de vértices en flujo:** antes había un `glBufferData` por dibujo. Ahora un almacén de 4 MB se llena con `glBufferSubData` y solo se renueva al llenarse.
+5. **Agrupar dibujos:**
+   - Los triángulos de dibujos seguidos con el mismo estado se dibujan juntos. Tiras y abanicos se convierten a listas conservando la orientación y el último vértice (el que da el color plano).
+   - El lote se vacía ante cualquier cambio real de estado y antes de toda llamada que dependa del orden: texturas, framebuffers, clear, blit, lecturas y los dibujos propios de los efectos.
+   - Resultado: **3500 dibujos por frame en ~80 llamadas**. Clave para Android, donde cada llamada de dibujo es cara.
+6. **Entrada:** se consulta cada 4 ms en vez de cada 1 ms; el juego la lee una vez por frame.
+7. **Renderizador por software:** decodifica cada textura una sola vez y lee los téxeles directamente (la GE pasa de 62 % a 54 % de un núcleo).
+8. **Nombres de hilo** del host (GE, audio, ventana, entrada, vblank), visibles en el informe de CPU.
+9. **CMake:**
+   - El código generado es ahora una biblioteca de objetos (`divaex_gen`) compartida por `diva_extend` y la variante de pruebas `diva_extend_igpu`, que no pide la GPU dedicada.
+   - La variante solo se compila si se pide.
+
+**Resultados (canción, 30 FPS = el ritmo de la PSP):**
+
+| Configuración | FPS | CPU total | RAM máx. |
+|---|---|---|---|
+| i5-12500H + RTX 3050 | 30,0 | 25 % de un núcleo | 183 MB |
+| Gráfica integrada Iris Xe | 29,8 | 25 % | 252 MB |
+| 2 núcleos de eficiencia (E-core) | 29,9 | 34 % de un E-core | — |
+| 1 núcleo de eficiencia | 29,8 | 25 % | — |
+| Integrada + 1 núcleo de eficiencia | 29,8 | 24 % | 241 MB |
+| Software, sin GPU (núcleo rápido) | 29,0 | 76 % (la GE, 54 %) | — |
+
+**Pendiente:**
+- **Renderizador por software:** para equipos sin OpenGL 3.3 hay que rehacer su bucle por píxel (recorrer por tramos, atributos incrementales, sin comprobaciones repetidas).
+- **Perfilador:** en el último build con símbolos, DbgHelp no carga el `.pdb` (error 487); falta averiguar por qué.
 
 ## 2026-11-18: 🎵 ¡primera canción jugada!
 
