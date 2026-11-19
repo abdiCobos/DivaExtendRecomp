@@ -421,8 +421,8 @@ static int iso_extract_file(const wchar_t *iso, const char *path, const wchar_t 
 
 /* ---- opciones -------------------------------------------------------------- */
 
-typedef struct { int software, scale, window, smooth, fps, volume; } options;
-static options g_opt = { 0, 2, 0, 1, 0, 100 };
+typedef struct { int software, scale, window, smooth, fps, volume, vsync; } options;
+static options g_opt = { 0, 2, 0, 1, 0, 100, 1 };
 
 static void settings_path(wchar_t *out) { path_join(out, MAX_PATH, g_root, L"game\\data\\settings.ini"); }
 
@@ -439,6 +439,7 @@ static void load_options(void) {
         else if (!strcmp(key, "suavizado")) g_opt.smooth = atoi(val) != 0;
         else if (!strcmp(key, "mostrar_fps")) g_opt.fps = atoi(val) != 0;
         else if (!strcmp(key, "volumen")) g_opt.volume = atoi(val);
+        else if (!strcmp(key, "vsync")) g_opt.vsync = atoi(val) != 0;
     }
     fclose(f);
     if (g_opt.scale < 1 || g_opt.scale > 8) g_opt.scale = 2;
@@ -458,8 +459,9 @@ static void save_options(void) {
         "# Ventana: ventana, sin_bordes o completa. F11 o Alt+Enter cambian durante el juego.\nventana = %s\n"
         "# Suavizar la imagen al escalarla: 1 sí, 0 no (píxeles nítidos).\nsuavizado = %d\n"
         "# Mostrar el contador de FPS: 1 sí, 0 no.\nmostrar_fps = %d\n"
-        "# Volumen general, de 0 a 100.\nvolumen = %d\n",
-        g_opt.software ? "software" : "gl", g_opt.scale, WIN[g_opt.window], g_opt.smooth, g_opt.fps, g_opt.volume);
+        "# Volumen general, de 0 a 100.\nvolumen = %d\n"
+        "# Sincronizar con el monitor (VSync): 1 sí (sin cortes en la imagen), 0 no.\nvsync = %d\n",
+        g_opt.software ? "software" : "gl", g_opt.scale, WIN[g_opt.window], g_opt.smooth, g_opt.fps, g_opt.volume, g_opt.vsync);
     fclose(f);
 }
 

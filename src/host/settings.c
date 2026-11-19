@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-divaex_settings g_settings = { 0, 2, 0, 1, 0, 100 };
+divaex_settings g_settings = { 0, 2, 0, 1, 0, 100, 1 };
 
 static const char DEFAULT_INI[] =
     "# DivaExtendRecomp: opciones (las usa el juego al arrancar; el launcher las edita).\n"
@@ -22,7 +22,9 @@ static const char DEFAULT_INI[] =
     "# Mostrar el contador de FPS: 1 sí, 0 no.\n"
     "mostrar_fps = 0\n"
     "# Volumen general, de 0 a 100.\n"
-    "volumen = 100\n";
+    "volumen = 100\n"
+    "# Sincronizar con el monitor (VSync): 1 sí (sin cortes en la imagen), 0 no.\n"
+    "vsync = 1\n";
 
 static char *trim(char *s) {
     while (isspace((unsigned char)*s)) s++;
@@ -41,6 +43,7 @@ static void apply(const char *key, const char *val) {
     else if (!strcmp(key, "suavizado")) g_settings.smooth = atoi(val) != 0;
     else if (!strcmp(key, "mostrar_fps")) g_settings.show_fps = atoi(val) != 0;
     else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
+    else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
     else fprintf(stderr, "[ajustes] clave desconocida: %s\n", key);
 }
 

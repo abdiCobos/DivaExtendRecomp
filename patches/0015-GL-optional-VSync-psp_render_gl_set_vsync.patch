@@ -1,0 +1,50 @@
+From 7b15df322b43e71912ba09c514edc90ada8edf1f Mon Sep 17 00:00:00 2001
+From: abdiCobos <noreply@localhost>
+Date: Thu, 19 Nov 2026 14:24:02 -0700
+Subject: [PATCH] GL: optional VSync (psp_render_gl_set_vsync)
+
+---
+ include/psprecomp/render.h | 1 +
+ src/render_gl.c            | 7 ++++++-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/include/psprecomp/render.h b/include/psprecomp/render.h
+index b2259f7..def4c7f 100644
+--- a/include/psprecomp/render.h
++++ b/include/psprecomp/render.h
+@@ -165,6 +165,7 @@ void psp_render_gl_set_replacement_dir(const char *dir);
+ void psp_render_gl_set_dump_dir(const char *dir);
+ /* Show frames per second and the slowest frame in a corner of the window. */
+ void psp_render_gl_set_overlay(int on);
++void psp_render_gl_set_vsync(int on);   /* present on the monitor refresh; before the GE thread starts */
+ /* In a wider window, blurred copies of pictures past their sides (on by default). Off, a picture
+  * that covers the screen is enlarged behind itself unblurred, and a song's stage pictures are not. */
+ void psp_render_gl_set_blur(int on);
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 0a8ceae..d44ac91 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -651,6 +651,11 @@ void psp_render_gl_set_note_dir(const char *dir) { ask_for_dir(&g_note_asked, di
+ 
+ void psp_render_gl_set_overlay(int on) { g_overlay = on; }
+ 
++/* VSync: present on the monitor's refresh (no tearing) or as soon as a frame is
++ * ready. Set before the GE thread starts. */
++static int g_vsync;
++void psp_render_gl_set_vsync(int on) { g_vsync = on ? 1 : 0; }
++
+ void psp_render_gl_dialog_line(float width) {
+     if (width > g_dialog_line_now) g_dialog_line_now = width;
+ }
+@@ -1501,7 +1506,7 @@ static int gl_thread_init(void) {
+     /* Pacing is the game's. Waiting for the monitor here would stall the GE. */
+     typedef BOOL (WINAPI *swap_interval_fn)(int);
+     swap_interval_fn swap_interval = (swap_interval_fn)(void *)wglGetProcAddress("wglSwapIntervalEXT");
+-    if (swap_interval) swap_interval(0);
++    if (swap_interval) swap_interval(g_vsync);
+ 
+     if (build_program() != 0) return -1;
+ 
+-- 
+2.53.0.windows.1
+

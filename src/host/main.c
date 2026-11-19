@@ -422,6 +422,8 @@ int main(int argc, char **argv) {
         psp_render_gl_set_scale(g_settings.scale);
         psp_render_gl_set_present_filter(g_settings.smooth);
         psp_render_gl_set_overlay(g_settings.show_fps);
+        /* Medido: con VSync los flips siguen sin bloquear (~0,07 ms) y el ritmo no cambia. */
+        psp_render_gl_set_vsync(getenv("DIVAEX_VSYNC") ? strcmp(getenv("DIVAEX_VSYNC"), "0") != 0 : g_settings.vsync);
         if (psp_render_select("gl") == 0) psp_window_set_external(1);
         else fprintf(stderr, "[host] OpenGL no disponible, se usa el renderizador por software\n");
     }

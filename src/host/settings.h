@@ -10,6 +10,7 @@ typedef struct {
     int smooth;        /* suavizado al escalar la imagen */
     int show_fps;      /* contador de FPS */
     int volume;        /* 0..100 */
+    int vsync;         /* presentar al ritmo del monitor (sin cortes en pantalla completa) */
 } divaex_settings;
 
 extern divaex_settings g_settings;
