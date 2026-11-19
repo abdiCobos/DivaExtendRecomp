@@ -180,6 +180,56 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## ▶ Próxima sesión: dos fallos que encontró el usuario
+
+### 1. Lista de canciones: el panel (BPM y estrellas) y la música de muestra no cambian
+
+**Confirmado por el usuario (2026-11-19):** al moverse por la lista, **la música de muestra tampoco cambia**; sigue la de la primera canción. Encaja con la hipótesis: el panel se actualiza cuando la muestra nueva arranca, y esa muestra nunca arranca.
+
+**Lo que se sabe** (detalles en la sección «pruebas del usuario», más abajo):
+- Al entrar en la lista, el juego sí abre y arranca la muestra:
+  - `0x08B7C0A0` (stop), `0x08B7C448`, `0x08B81494` (abrir archivo), `0x08B82464`, `0x08B7C3D0` (stream start), `0x08B7DA4C` y `0x08B7D844` (preparar ADXT).
+- En cada movimiento solo hace:
+  - `0x08B7C0A0(stream 0x08D98180, 0)` y `0x08B7D844(ADXT 0x08D969F4)`, que lo deja en DECINFO.
+  - `0x08B7D884` ×2, `0x08B7D8B8` y `0x08B7EEFC(ADXT, 1)`.
+  - 0,65 s después, `0x08B7C0A0(stream, -1)`.
+  - **No** abre ningún archivo ni arranca el stream.
+- El archivo 5 se sigue leyendo en orden (`sceIoRead` de 0x2B000 cada ~3,5 s), es decir, la muestra anterior.
+
+**Plan:**
+1. **Quién decide abrir el archivo.** Encontrar la función del juego que llama a `0x08B81494` al entrar en la lista (con `DIVAEX_HOOKS=1 DIVAEX_HOOKS_FROM=100000`, mirar el `ra` de ese hook y subir por la pila).
+   - Ver por qué no se llama al moverse: ¿espera un estado de ADXT (`0x08B7DB18(handle)`, como en el bug de NEW GAME), una bandera de CRI FS o el fin de la lectura anterior?
+2. **Leer el estado del reproductor en cada frame tras un movimiento.** Usar `DIVAEX_PEEK=08D969F4,196` y `DIVAEX_PEEK` del stream `0x08D98180`, con `DIVAEX_SHOT_MS=500` para más muestras.
+   - Comparar con lo que pasa al entrar en la lista.
+3. **Comparar con PPSSPP** (el oráculo, `tools/ppsspp/Oraculo.bat`): con el registro de E/S, ¿se abre un archivo nuevo o se hace un `sceIoLseek` a otra posición al moverse? Lo ejecuta el usuario.
+4. **Sospechosos por experiencia:** el cerrojo ligero (`LwMutex`, parche `0007`), los event flags de los hilos de CRI FS, o una llamada asíncrona (`sceIoReadAsync`/`sceIoWaitAsync`) con estado incorrecto.
+
+**Cómo reproducirlo** (unos 2,5 min; con `DIVAEX_SHOT_MS=1000` y `DIVAEX_SCALE=1` para ver capturas):
+```
+DIVAEX_AUTO = "circle,none,none,start,up,circle,none,none" + ",circle,none"×12 + ",circle" + ",none,down"×4
+```
+La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
+
+### 2. Cruceta y stick del mando: el juego no acepta las direcciones
+
+**Reporte del usuario (2026-11-19):** «las teclas (izquierda, derecha, arriba, abajo) del control no aceptan las entradas; usé el joystick y los botones direccionales y no agarró ninguno».
+
+**Por confirmar con el usuario:** si pasa en los menús, en la canción (en DIVA las flechas también valen como notas: ↑ △, → ○, ↓ ×, ← □) o en ambos. Y si las flechas del teclado sí funcionan.
+
+**Lo que se sabe:**
+- En el runtime (`refs/.../src/window.c`), la cruceta de XInput (bits 11-14) va a `B_UP`, `B_RIGHT`, `B_DOWN` y `B_LEFT` (`DEFAULT_PAD_LIST`), y el stick también genera flechas (`g_stick_raw`).
+- El modo automático (`psp_ctrl_force`) mueve la lista con `down` sin problema, así que el juego sí reconoce las flechas.
+- El fallo estaría entre XInput/SDL y `psp_ctrl_set`.
+
+**Plan:**
+1. **Ver si los bits llegan al juego:** `DIVAEX_PADLOG=1`. El hook del lector del mando en `0x08A9C870` anota cada cambio de botones (`[pad] … botones XXXXXXXX`).
+   - Pulsar la cruceta: si no aparece nada, el problema está en el host o en el runtime; si aparece, en el juego.
+2. **Si no llegan:**
+   - Revisar `xinput_pad` y `sdl_pad`. Con `SDL3.dll` junto al exe se usa SDL, que tiene otra correspondencia de botones.
+   - Revisar `pad()`/`from_stick` y el estado de `g_pads`. El launcher no reasigna nada, pero conviene comprobar `psp_window_set_pad`.
+   - Ver si el sondeo cada 4 ms (cambiado hoy) afecta a algo. No debería: los botones se leen igual.
+3. **Si llegan pero el juego no reacciona en la canción:** puede que el juego distinga entre «solo flechas» y «botones». Mirar `0x089637B8` (bits pulsados del gestor `0x08CC5D18+28`) y qué ids de botón consulta la canción.
+
 ## 2026-11-19: pruebas del usuario
 
 **✅ Turbo (Tab): la imagen se congelaba al soltarlo.** Lo introdujo el parche `0010`.
