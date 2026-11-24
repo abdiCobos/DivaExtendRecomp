@@ -231,7 +231,7 @@ La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
   - `DIVAEX_POKE=<dir>,<valor>,<desde ms>`.
   - `DIVAEX_SNAP_PAT` admite `!v` («distinto de v»).
   - `DIVAEX_HOOK_STACK=<hook>` imprime las palabras de la pila del juego que parecen direcciones de retorno.
-- **Por confirmar en PPSSPP:** si en la lista del juego original la música cambia a la muestra de cada canción y tras cuánto tiempo.
+- **Confirmado en PPSSPP (2026-11-24): en el original suena una sola música en todo ese menú.** Que la muestra no cambie es **normal**, y la hipótesis de que el panel espera a la música queda descartada (forzar `S+1172 = 0` tampoco lo corregía). El fallo real es solo el panel (BPM y estrellas).
 
 ### 2. Cruceta y stick del mando: el juego no acepta las direcciones
 
@@ -244,7 +244,16 @@ La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
   - Con `DIVAEX_AUTO`, ↓ mueve la lista.
 - **En la canción no:** con `DIVAEX_AUTO` pulsando solo ↑ → ↓ ← durante toda la canción, los resultados dan COOL, FINE, SAFE y SAD a 0 (13 WORST).
   - Pulsando ○ al mismo ritmo, en otras pruebas siempre salía alguna nota acertada.
-- **Siguiente:** confirmar en PPSSPP si en el original una flecha vale por su botón (↑ = △, etc.) en notas normales.
+- **Confirmado en PPSSPP (2026-11-24): en el original las flechas valen como notas**, y hay notas dobles (○ + →).
+- **La lógica del juego acepta las flechas** (`0x089BC2DC`, el juicio de notas):
+  - En el gestor de entrada, los ids son ↑ 2, → 3, ↓ 4, ← 5, △ 6, ○ 7, × 8 y □ 9. La máscara de pulsados está en `+28` y la devuelve `0x0896383C`.
+  - Para una nota normal se usa una máscara combinada (`0x44` △/↑, `0x88` ○/→, `0x110` ×/↓, `0x220` □/←) y se comprueba `pulsado & máscara`.
+  - Para las dobles (tipos 8 a 11), `0x089BE2E0` recibe la flecha y el botón por separado.
+  - Con `DIVAEX_PADLOG`, ↑ automático pone `+28 = 0x0004` y → pone `0x0008`: la entrada llega bien.
+- **La prueba automática no era concluyente:** pulsa a ciegas cada 3 s, y con ○ también solo acertaba 1 o 2 notas por casualidad.
+- **Hipótesis actual:** el fallo está en el camino del mando físico (SDL3), que el modo automático se salta (`psp_ctrl_force`).
+  - Para comprobarlo está `PruebaMando.bat` (activa `DIVAEX_PADLOG` y escribe `build\game\mando.txt`): si al pulsar la cruceta no aparecen líneas `[pad] … botones 00000010/20/40/80`, el problema está en `sdl_pad`/`pad()`/`psp_ctrl_set`.
+- Antes se pensaba: confirmar en PPSSPP si en el original una flecha vale por su botón (↑ = △, etc.) en notas normales.
   - Si vale, buscar dónde juzga la canción las pulsaciones: el gestor `0x08CC5D18` y los ids de botón que consulta, comparados con los del menú (ids 2-5 para direcciones en `0x08971D6C`).
 
 **Reporte del usuario (2026-11-19):** «las teclas (izquierda, derecha, arriba, abajo) del control no aceptan las entradas; usé el joystick y los botones direccionales y no agarró ninguno».

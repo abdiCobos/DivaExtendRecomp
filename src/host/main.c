@@ -240,6 +240,19 @@ static const uint32_t TRACE_HOOKS[] = {
 };
 static volatile LONG g_trace_hits[sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]];
 
+#define INPUT_QUERIES 9
+static const uint32_t INPUT_QUERY[INPUT_QUERIES] = {
+    0x08963608, 0x0896366C, 0x089636D0, 0x08963754, 0x089637B8, 0x0896383C, 0x089638A0, 0x08963924, 0x08963988,
+};
+static volatile LONG g_input_query_hits[INPUT_QUERIES][32];
+
+static void input_queries_dump(void) {
+    for (int q = 0; q < INPUT_QUERIES; q++)
+        for (int id = 0; id < 32; id++)
+            if (g_input_query_hits[q][id])
+                fprintf(stderr, "[entrada] %08X(id %d): %ld\n", INPUT_QUERY[q], id, g_input_query_hits[q][id]);
+}
+
 void psp_game_hook(uint32_t addr) {
     /* Lector del mando de Alchemy (a0 = mando, a1 = oyente que recibe los eventos):
      * uno cada 2 s, para ver si el oyente cambia (bug de la segunda pantalla de resultados). */
@@ -273,6 +286,13 @@ void psp_game_hook(uint32_t addr) {
     /* DIVAEX_HOOKS_FROM=<ms>: los hooks de rastreo empiezan a contar desde ese momento. */
     static ULONGLONG hooks_from = (ULONGLONG)-1;
     if (hooks_from == (ULONGLONG)-1) hooks_from = getenv("DIVAEX_HOOKS_FROM") ? strtoull(getenv("DIVAEX_HOOKS_FROM"), NULL, 10) : 0;
+    /* Consultas al gestor de entrada del juego (0x08CC5D18): qué función y qué id de botón. */
+    for (int q = 0; q < INPUT_QUERIES; q++) {
+        if (addr != INPUT_QUERY[q]) continue;
+        if (GetTickCount64() - g_started_ms >= hooks_from)
+            InterlockedIncrement(&g_input_query_hits[q][psp_cpu.r[PSP_REG_A1] & 31]);
+        return;
+    }
     for (size_t k = 0; k < sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]; k++) {
         if (addr != TRACE_HOOKS[k]) continue;
         if (GetTickCount64() - g_started_ms < hooks_from) return;
@@ -457,6 +477,7 @@ static unsigned __stdcall watchdog(void *arg) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
             sampler_dump("sample.txt");
             if (getenv("DIVAEX_WATCH")) psp_mem_watch_dump();   /* últimos escritores (build de traza) */
+            input_queries_dump();
             if (cpu_marked) cpu_report(stderr);
             if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 0); }
             fflush(NULL);
