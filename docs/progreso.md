@@ -233,7 +233,16 @@ La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
   - `DIVAEX_HOOK_STACK=<hook>` imprime las palabras de la pila del juego que parecen direcciones de retorno.
 - **Confirmado en PPSSPP (2026-11-24): en el original suena una sola música en todo ese menú.** Que la muestra no cambie es **normal**, y la hipótesis de que el panel espera a la música queda descartada (forzar `S+1172 = 0` tampoco lo corregía). El fallo real es solo el panel (BPM y estrellas).
 
-### 2. Cruceta y stick del mando: el juego no acepta las direcciones
+### 2. ✅ Cruceta y stick del mando: funcionan (2026-11-24)
+
+**Resuelto, sin cambios en el código:**
+- Con `PruebaMando.bat`, el registro del usuario muestra que todas las direcciones llegan al juego, solas y combinadas (↓ + × `0x4040`, → + ○ `0x2020`).
+- El gestor de entrada las traduce bien (↑ id 2, → id 3, ↓ id 4).
+- **El usuario confirma** que en esa partida las flechas contaron en notas normales, en notas dobles y en los menús.
+- Lo más probable es que el primer reporte se mezclara con el fallo del turbo (imagen congelada al soltar Tab), arreglado en el parche `0016`.
+- Lo que sigue es el historial de la investigación.
+
+#### Historial
 
 **Avance (2026-11-24):**
 - **Lectura del mando:** el juego solo importa `sceCtrlPeekBufferPositive` y `sceCtrlSetSamplingMode`. El mando se lee por SDL3 («Xbox One Controller» en `run.txt`).
