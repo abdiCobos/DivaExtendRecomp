@@ -180,9 +180,32 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
-## ▶ Próxima sesión: dos fallos que encontró el usuario
+## ▶ Próxima sesión: dos fallos que encontró el usuario (los dos resueltos)
 
-### 1. Lista de canciones: el panel (BPM y estrellas) y la música de muestra no cambian
+### 1. ✅ Lista de canciones: el panel (BPM y estrellas) no cambiaba (2026-11-24, parche `0017`)
+
+**Causa: la caché de texturas del renderizador, no la lógica del juego.**
+- El juego dibuja el BPM y las estrellas **dentro de una textura** con la CPU al cambiar de canción. Por eso esos números nunca aparecían en RAM como enteros, texto ni dígitos.
+- Para saber si una textura cambió, los dos renderizadores (GL y software) hacían un hash de **4096 palabras de muestra**. Es código original del runtime, no de las optimizaciones de rendimiento.
+  - En una textura grande, los pocos píxeles de los dígitos caían entre las muestras y se seguía mostrando la versión decodificada vieja.
+  - Al entrar en la canción y volver se liberaban las texturas, y por eso entonces sí se corregía.
+- **Pista que lo descartó como fallo del juego:** con Ghidra, el manejador del modo 6 (`0x0898AC88`) sí marca la entrada al moverse (`0x0897B314`: `+0x3F = 1`, temporizador `+0x40`). Quien lee esa marca (`0x0898C00C`, `0x0897FD6C`) solo anima el desplazamiento durante 0,4 s. Con un hash completo, el panel se actualiza al instante.
+
+**Arreglo (parche `0017`):** `psp_render_hash_bytes` (en `render.c`, declarado en `render.h`) hace el hash de **todos los bytes** con 4 carriles de 64 bits independientes, así que va al ritmo de la memoria. Cualquier palabra cambiada cambia el resultado. Lo usan el GL y el software (`SW_HASH_SAMPLES 0`).
+
+**Verificado** (capturas en `build/bench/panel_hash2`): con la secuencia entrar, ↓, ○, ×, ↓:
+- Justo después del primer ↓, 孤独の果て ya muestra BPM 180, EASY ★★ y NORMAL ★★★★.
+- En Palette, EASY cambia a ★.
+
+**Costo** (`PSPRECOMP_TEX_STATS=1`):
+- Lista: 0,15–0,17 ms por frame para unas 33 texturas. Con un FNV completo en serie eran 0,34–0,38 ms.
+- Canción (`scripts/bench.ps1 -Tag hashfull`): 0,17 ms por frame, 29,8 FPS y CPU total del 22,2 %, igual que antes.
+
+Las 21 pruebas del runtime pasan. Lo que sigue es el historial de la investigación.
+
+#### Historial
+
+**Título original:** el panel (BPM y estrellas) y la música de muestra no cambian.
 
 **Confirmado por el usuario (2026-11-19):** al moverse por la lista, **la música de muestra tampoco cambia**; sigue la de la primera canción. Encaja con la hipótesis: el panel se actualiza cuando la muestra nueva arranca, y esa muestra nunca arranca.
 
@@ -259,6 +282,11 @@ La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
     - Importar como funciones todas las entradas que conoce psprecomp (las 162 485 de `build/generated`, por ejemplo con un script que cree cada función).
     - Ejecutar el análisis automático una vez.
     - Después, buscar quién llama a `0x0897BED0` o lee `obj+0x11C` y quién maneja ↑/↓ en la lista, para llegar a la rutina que debería refrescar el panel.
+  - **Hecho (2026-11-24): proyecto completo con referencias cruzadas.**
+    - `scripts/ghidra/CrearFunciones.java` crea las 23 729 funciones de la lista de psprecomp (`build/ghidra/funciones.txt`). Después se ejecuta el análisis automático una vez (unos 274 s, con `GHIDRA_MAXMEM=6G`).
+    - `scripts/ghidra/QuitarNoReturn.java` quita la marca «no retorna» que el análisis puso por error a 14 funciones, como `0x0880ED9C` (efecto de sonido), que cortaba la decompilación.
+    - `scripts/ghidra/Referencias.java` lista quién referencia cada dirección.
+    - Para solo leer, se añade `-readOnly` a `analyzeHeadless`.
 - **Confirmado en PPSSPP (2026-11-24): en el original suena una sola música en todo ese menú.** Que la muestra no cambie es **normal**, y la hipótesis de que el panel espera a la música queda descartada (forzar `S+1172 = 0` tampoco lo corregía). El fallo real es solo el panel (BPM y estrellas).
 
 ### 2. ✅ Cruceta y stick del mando: funcionan (2026-11-24)
@@ -320,7 +348,7 @@ La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
 - Verificado con `DIVAEX_TURBO_AT=20000,30000` (turbo solo en ese intervalo): después vuelve a 60 vblanks y 30 imágenes por segundo.
 - Además, Tab solo cuenta con la ventana del juego en primer plano. `GetAsyncKeyState` es de todo el sistema, y un Tab en otra aplicación aceleraba el juego.
 
-**🐞 Lista de canciones: el panel (BPM y estrellas) no cambia al moverse.** Lo notó el usuario y está reproducido: siempre muestra BPM 160, EASY ★ y NORMAL ★★★.
+**🐞 → ✅ Lista de canciones: el panel (BPM y estrellas) no cambia al moverse** (resuelto el 2026-11-24 con el parche `0017`: hash de textura completo). Lo notó el usuario y está reproducido: siempre muestra BPM 160, EASY ★ y NORMAL ★★★.
 - Ya pasaba antes del trabajo de rendimiento, y también con el renderizador por software, así que es lógica del juego.
 - El índice de la canción enfocada sí se actualiza. Está en `0x08D22D1C+20`; lo escribe `0x0897DF10` en cada frame (tras `0x0897BED0`). Se encontró con la herramienta nueva `DIVAEX_SNAP` + `DIVAEX_SNAP_PAT`, que fotografía la RAM y busca valores que sigan una secuencia.
 - En cada movimiento el juego prepara de nuevo el reproductor ADX `0x08D969F4` (`0x08B7D844` lo deja en DECINFO) y detiene el stream `0x08D98180`. Pero no abre el archivo de la nueva muestra (`0x08B81494`, `0x08B82464`) ni arranca el stream (`0x08B7C3D0`), como sí hace al entrar en la lista.

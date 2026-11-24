@@ -12,6 +12,7 @@ $Hooks = @(
     "08B7C624",  # servidor de streams ADX, tras el try-lock (diagnóstico)
     "08B7B88C",  # adxstmf_stat_exec (diagnóstico)
     # rastreo de la capa de streams ADX (ver TRACE_HOOKS en src/host/main.c)
+    "088E1D6C", "088E1604",  # menú de categorías (Free Play = 1); se descartaron como refresco del panel
     "0897E000",  # página de la lista de canciones (temporizador +260, ver docs/progreso.md)
     "08A9C870",  # lector del mando de Alchemy (oyente de eventos; ver psp_game_hook)
     "08963608", "0896366C", "089636D0", "08963754", "089637B8", "0896383C", "089638A0", "08963924", "08963988",  # consultas al gestor de entrada (ver INPUT_QUERY en main.c)
