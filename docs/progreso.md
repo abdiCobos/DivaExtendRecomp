@@ -231,6 +231,16 @@ La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
   - `DIVAEX_POKE=<dir>,<valor>,<desde ms>`.
   - `DIVAEX_SNAP_PAT` admite `!v` («distinto de v»).
   - `DIVAEX_HOOK_STACK=<hook>` imprime las palabras de la pila del juego que parecen direcciones de retorno.
+- **Sesión 2026-11-24 (tarde): lo que se descartó y lo que se sabe.**
+  - Con `DIVAEX_SNAP`, en una secuencia que funciona (entrar en la lista, ↓, ○, ×, ↓; capturas en `build/bench/panel5`), el panel muestra la canción anterior a los 142–145 s.
+    - El BPM no está en RAM como entero, float, texto ASCII/UTF-16 ni como dígitos sueltos (6→8), y las estrellas (3→4) tampoco. El panel debe de dibujarse a partir de un puntero, o rellenar un búfer de dibujo cuando se refresca.
+    - `0x08CBAE94` sigue el patrón 0,0,1,1, pero es un color animado de un elemento 2D (lo escribe `0x089976E8`, el animador de interfaz sobre `G = 0x08CAD678`). Descartado.
+  - **Perfil de funciones en tres ventanas** (build de traza; `build/bench/perfiles_panel.ps1`): entrada (refresca), vuelta (refresca) y movimiento (no refresca). Hay 35 funciones en las dos primeras y no en la tercera.
+    - Entre ellas, `0x0897E000`, `0x0898004C` (botones), `0x08981F40`, `0x089824B8` y `0x08982618`.
+    - `0x0897E000` es la página 0 del objeto `0x08D21560` (2 páginas de 368 bytes, estado en `+308`), en estado 2. Corre unos 11 frames en cada transición (109,2, 110,5 y 116,9 s) y no reacciona a los movimientos: parece la ventana de dificultad, no el panel. Se vuelcan sus campos con `scripts/peekpages.py`.
+  - **Siguiente propuesta:** decompilar con Ghidra (en `tools/`, ya aprobado) las funciones `0x08981F40`, `0x089824B8` y `0x08982618`, y quien llama a `0x0897BED0` (cuyo resultado, `v0->16`, es el índice enfocado).
+    - Así se vería qué decide refrescar el panel al cambiar de canción. Lo más probable es una comparación «canción enfocada ≠ canción mostrada» con un campo que no cambia, o una animación de desplazamiento que no termina.
+    - Comparar después con PPSSPP: `DIVAEX_SNAP` no existe allí, pero su depurador de memoria sí.
 - **Confirmado en PPSSPP (2026-11-24): en el original suena una sola música en todo ese menú.** Que la muestra no cambie es **normal**, y la hipótesis de que el panel espera a la música queda descartada (forzar `S+1172 = 0` tampoco lo corregía). El fallo real es solo el panel (BPM y estrellas).
 
 ### 2. ✅ Cruceta y stick del mando: funcionan (2026-11-24)
