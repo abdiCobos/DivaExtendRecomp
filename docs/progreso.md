@@ -210,7 +210,42 @@ DIVAEX_AUTO = "circle,none,none,start,up,circle,none,none" + ",circle,none"×12 
 ```
 La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
 
+**Avance (2026-11-24):**
+- **Dos tipos de reproductor ADX:**
+  - `0x08D969F4` y `0x08D96AB8` son los efectos de sonido del menú (el clic al moverse), y funcionan.
+  - `0x08D96DC8` es la música, que solo se arranca al entrar en la lista. La pila del juego en ese momento es `0x088F21C0` → `0x088F3818` → `0x0880B41C` → `0x0880B534` → `0x0880DD2C` → CRI.
+- **`0x088F3818(obj)` pone la música de la pantalla según `obj+8`:**
+  - Tipo 1: la muestra de la canción `obj+12`, de la tabla `0x08C38A08`.
+  - Tipo 2: las músicas genéricas `0x2C`/`0x2A`.
+- **`0x088F21C0` solo la pone si no suena nada:** pide `0x0880BAAC(S) == 0` (lee `S+1172`/`S+1176`) y `0x0880C28C(S, 0) == 0` (`S+1052`), con el objeto de sonido `S = 0x08D20C60` (`0x0899BA2C()`).
+- **En la lista suena la música genérica `0x2A`** (`S+1184 = S+1216 = 0x2A`). `S+1172 = 1` desde que se entra y nunca vuelve a 0.
+  - Lo pone a 1 `0x0880DD40`. Lo bajan `0x0880E030` (detener música, llamado desde `0x0880B76C`/`0x0880B7D8(S, máscara 1)`) y `0x0880CAF0`.
+  - **Prueba:** forzar `S+1172 = 0` con `DIVAEX_POKE=08D210F4,0,121000` **no** arranca la muestra ni corrige el panel. Hay otra condición, o la decisión se toma antes.
+- **El panel se corrige al entrar en la canción y volver** (verificado con capturas): 孤独の果て pasa a BPM 180, EASY ★★, NORMAL ★★★★.
+  - Ni el BPM 160→180 como entero de 32 bits ni como float aparecen en RAM, así que el panel guarda otra cosa (un índice o un puntero al registro de la canción).
+  - Con el patrón 0,0,1 de «canción mostrada» salieron 11 candidatas. `0x0902C664` es memoria genérica (la escriben `memcpy`/`memset`), así que se descarta.
+- **Problema práctico:** la navegación automática por tiempos se desvía a partir de cierto punto (una vez entró en «エクストラ» por un desfase de un paso). Para seguir conviene:
+  - Hacer la secuencia más robusta, con pausas más largas y comprobando con capturas.
+  - O que el usuario juegue mientras corre el registro: `DIVAEX_SNAP` con instantes elegidos a mano, o un futuro `DIVAEX_SNAP_KEY` que haga las fotos al pulsar una tecla.
+- **Herramientas nuevas:**
+  - `DIVAEX_POKE=<dir>,<valor>,<desde ms>`.
+  - `DIVAEX_SNAP_PAT` admite `!v` («distinto de v»).
+  - `DIVAEX_HOOK_STACK=<hook>` imprime las palabras de la pila del juego que parecen direcciones de retorno.
+- **Por confirmar en PPSSPP:** si en la lista del juego original la música cambia a la muestra de cada canción y tras cuánto tiempo.
+
 ### 2. Cruceta y stick del mando: el juego no acepta las direcciones
+
+**Avance (2026-11-24):**
+- **Lectura del mando:** el juego solo importa `sceCtrlPeekBufferPositive` y `sceCtrlSetSamplingMode`. El mando se lee por SDL3 («Xbox One Controller» en `run.txt`).
+  - La cruceta de SDL (botones 11-14) va a `B_UP` 0x10, `B_DOWN` 0x40, `B_LEFT` 0x80 y `B_RIGHT` 0x20, todo correcto. El runtime no filtra nada.
+- **En los menús las flechas sí funcionan:**
+  - En la pantalla previa a la canción, ◄ ► cambian «ボタン音».
+  - En resultados, ← mueve el cursor a HELP ITEM.
+  - Con `DIVAEX_AUTO`, ↓ mueve la lista.
+- **En la canción no:** con `DIVAEX_AUTO` pulsando solo ↑ → ↓ ← durante toda la canción, los resultados dan COOL, FINE, SAFE y SAD a 0 (13 WORST).
+  - Pulsando ○ al mismo ritmo, en otras pruebas siempre salía alguna nota acertada.
+- **Siguiente:** confirmar en PPSSPP si en el original una flecha vale por su botón (↑ = △, etc.) en notas normales.
+  - Si vale, buscar dónde juzga la canción las pulsaciones: el gestor `0x08CC5D18` y los ids de botón que consulta, comparados con los del menú (ids 2-5 para direcciones en `0x08971D6C`).
 
 **Reporte del usuario (2026-11-19):** «las teclas (izquierda, derecha, arriba, abajo) del control no aceptan las entradas; usé el joystick y los botones direccionales y no agarró ninguno».
 

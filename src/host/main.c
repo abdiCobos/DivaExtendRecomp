@@ -276,6 +276,20 @@ void psp_game_hook(uint32_t addr) {
     for (size_t k = 0; k < sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]; k++) {
         if (addr != TRACE_HOOKS[k]) continue;
         if (GetTickCount64() - g_started_ms < hooks_from) return;
+        /* DIVAEX_HOOK_STACK=<hex>: para ese hook, también las palabras de la pila del juego que
+         * parecen direcciones de retorno (código del EBOOT): una pila de llamadas aproximada. */
+        static uint32_t stack_hook = (uint32_t)-1;
+        if (stack_hook == (uint32_t)-1) stack_hook = getenv("DIVAEX_HOOK_STACK") ? (uint32_t)strtoul(getenv("DIVAEX_HOOK_STACK"), NULL, 16) : 0;
+        if (addr == stack_hook && g_trace_hits[k] < 40) {
+            fprintf(stderr, "[pila] %08X:", addr);
+            const uint32_t sp = psp_cpu.r[PSP_REG_SP];
+            int shown = 0;
+            for (uint32_t o = 0; o < 0x600 && shown < 14; o += 4) {
+                const uint32_t w = psp_read32(sp + o);
+                if (w >= 0x08804000u && w < 0x08BE8000u && (w & 3) == 0) { fprintf(stderr, " %08X", w); shown++; }
+            }
+            fprintf(stderr, "\n");
+        }
         if (InterlockedIncrement(&g_trace_hits[k]) <= 40)
             fprintf(stderr, "[hook] %08X a0=%08X a1=%08X a2=%08X a3=%08X ra=%08X t=%llums\n", addr,
                     psp_cpu.r[PSP_REG_A0], psp_cpu.r[PSP_REG_A1], psp_cpu.r[PSP_REG_A2], psp_cpu.r[PSP_REG_A3],
@@ -312,6 +326,7 @@ static void snap_poll(ULONGLONG elapsed) {
     static int n_times = -1, taken;
     static ULONGLONG times[16];
     static long pat[16];
+    static int neg[16];   /* «!v»: distinto de v */
     static uint8_t *shots[16];
     if (n_times < 0) {
         n_times = 0;
@@ -320,8 +335,10 @@ static void snap_poll(ULONGLONG elapsed) {
         for (const char *s = t; s && *s && n_times < 16; s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL)
             times[n_times++] = strtoull(s, NULL, 10);
         int n_pat = 0;
-        for (const char *s = p; s && *s && n_pat < 16; s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL)
-            pat[n_pat++] = strtol(s, NULL, 0);
+        for (const char *s = p; s && *s && n_pat < 16; s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL) {
+            neg[n_pat] = *s == '!';
+            pat[n_pat++] = strtol(*s == '!' ? s + 1 : s, NULL, 0);
+        }
         if (n_pat != n_times) { fprintf(stderr, "[snap] hacen falta tantos valores como instantes\n"); n_times = 0; }
     }
     if (taken >= n_times || elapsed < times[taken]) return;
@@ -339,7 +356,7 @@ static void snap_poll(ULONGLONG elapsed) {
             int ok = 1;
             for (int k = 0; k < n_times && ok; k++) {
                 long v = w == 1 ? shots[k][o] : w == 2 ? (long)*(uint16_t *)(shots[k] + o) : (long)*(int32_t *)(shots[k] + o);
-                ok = v == pat[k];
+                ok = neg[k] ? v != pat[k] : v == pat[k];
             }
             if (ok) { fprintf(stderr, "[snap] %d bytes en 0x%08X\n", w, SNAP_BASE + o); hits++; }
         }
@@ -369,6 +386,24 @@ static unsigned __stdcall watchdog(void *arg) {
         auto_press(now - g_started_ms);
         if (cpu_env && !cpu_marked && now - g_started_ms >= (ULONGLONG)atoi(cpu_env)) { cpu_mark(); cpu_marked = 1; }
         snap_poll(now - g_started_ms);
+        /* DIVAEX_POKE=<dirección hex>,<valor>,<desde ms>: escribe ese valor de 32 bits cada
+         * 50 ms a partir de ese momento (para probar hipótesis: «¿y si este campo fuera 0?»). */
+        {
+            static int poke = -1;
+            static uint32_t poke_at, poke_val;
+            static ULONGLONG poke_from;
+            if (poke < 0) {
+                const char *s = getenv("DIVAEX_POKE");
+                poke = 0;
+                if (s && strchr(s, ',') && strchr(strchr(s, ',') + 1, ',')) {
+                    poke_at = (uint32_t)strtoul(s, NULL, 16);
+                    poke_val = (uint32_t)strtoul(strchr(s, ',') + 1, NULL, 0);
+                    poke_from = strtoull(strchr(strchr(s, ',') + 1, ',') + 1, NULL, 10);
+                    poke = 1;
+                }
+            }
+            if (poke && now - g_started_ms >= poke_from) psp_write32(poke_at, poke_val);
+        }
         turbo_poll();
         if (prof_env && !prof_started && now - g_started_ms >= prof_at) { psp_prof_reset(); prof_started = 1; }
         if (now >= next && !g_test_mode) next = now + 3600000ull;   /* jugando: sin capturas ni estadísticas */
