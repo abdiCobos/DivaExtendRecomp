@@ -241,6 +241,24 @@ La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
   - **Siguiente propuesta:** decompilar con Ghidra (en `tools/`, ya aprobado) las funciones `0x08981F40`, `0x089824B8` y `0x08982618`, y quien llama a `0x0897BED0` (cuyo resultado, `v0->16`, es el índice enfocado).
     - Así se vería qué decide refrescar el panel al cambiar de canción. Lo más probable es una comparación «canción enfocada ≠ canción mostrada» con un campo que no cambia, o una animación de desplazamiento que no termina.
     - Comparar después con PPSSPP: `DIVAEX_SNAP` no existe allí, pero su depurador de memoria sí.
+- **Ghidra en modo headless funciona (2026-11-24):**
+  - **Instalación:** la extensión Allegrex está descomprimida en `tools/ghidra_12.2_PUBLIC/Ghidra/Extensions/`. Java 25 (Temurin) ya estaba.
+  - **Imagen:** `build/ghidra/eboot_08804000.bin` es el PT_LOAD del ELF reubicado. Se importa en bruto con `-loader BinaryLoader -loader-baseAddr 0x08804000 -processor Allegrex:LE:32:default`, para que no se reapliquen las reubicaciones; el proyecto queda en `build/ghidra/DivaExtend`.
+  - **Decompilar:** `scripts/ghidra/Decompilar.java` decompila las direcciones que se le pasen a un `.c`.
+    ```
+    tools\ghidra_12.2_PUBLIC\support\analyzeHeadless.bat build\ghidra DivaExtend -process eboot_08804000.bin -noanalysis ^
+        -scriptPath scripts\ghidra -postScript Decompilar.java build\ghidra\salida.c 089847F0 0898C4F0
+    ```
+    La salida es código derivado del juego: se queda en `build/`, nunca va a git.
+  - **Lo que salió:**
+    - `0x0897BED0(obj, página, i)` devuelve la entrada `i` de la lista de la página: `*(obj + pág*0x170 + 0x11C) + i*4`. Su `+0x10` es el índice de la canción.
+    - `0x089847F0` es el manejador de botones de acción de la lista: ○ (7), × (8), □ (9), △ (6), 0/1, 10/11. Pone un código de acción en `obj + pág*0x170 + 0xF4` y no maneja ↑/↓.
+    - `0x08981500`/`0x0898C4F0`/`0x0898C134` son un widget de texto genérico con transición (estado `+0x70`: 2 fundido de 0,3 s, 3 desplazamiento, 4/5…), usado en muchas pantallas.
+    - `0x08981F40`/`0x089824B8`/`0x08982618` colocan y colorean los sprites de ese widget (capa 10, tabla de posiciones `0x08C67F1C`, 0x1C bytes por entrada).
+  - **Siguiente:** preparar el proyecto completo, para tener referencias cruzadas:
+    - Importar como funciones todas las entradas que conoce psprecomp (las 162 485 de `build/generated`, por ejemplo con un script que cree cada función).
+    - Ejecutar el análisis automático una vez.
+    - Después, buscar quién llama a `0x0897BED0` o lee `obj+0x11C` y quién maneja ↑/↓ en la lista, para llegar a la rutina que debería refrescar el panel.
 - **Confirmado en PPSSPP (2026-11-24): en el original suena una sola música en todo ese menú.** Que la muestra no cambie es **normal**, y la hipótesis de que el panel espera a la música queda descartada (forzar `S+1172 = 0` tampoco lo corregía). El fallo real es solo el panel (BPM y estrellas).
 
 ### 2. ✅ Cruceta y stick del mando: funcionan (2026-11-24)
