@@ -7,6 +7,7 @@ $R  = Split-Path -Parent $PSScriptRoot
 $E  = "$R\game\jp\PSP_GAME\SYSDIR\NPJH50465_EBOOT.reloc.elf"
 $X  = "$R\build\allegrexrecomp\tools\allegrexrecomp\allegrexrecomp.exe"
 $Hooks = @(
+    "089BC2DC",  # juicio de notas: avisa al mezclador de que suena una canción (SONG_FRAME_HOOK)
     "08B93CFC",  # informe de errores de CRI (mensaje, argumento)
     "08B93C7C",  # segundo informe de errores de CRI (mensaje)
     "08B7C624",  # servidor de streams ADX, tras el try-lock (diagnóstico)

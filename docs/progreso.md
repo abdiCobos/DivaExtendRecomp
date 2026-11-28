@@ -180,6 +180,23 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: el audio vuelve a sincronizarse tras un tirón
+
+**Fallo (lo encontró la auditoría):** el mezclador (`src/host/audio_out.c`, copiado de ProjectDivaRecomp) recorta de golpe el retraso que acumula la cola tras un tirón, pero solo mientras sabe que suena una canción (`audio_out_song_frame`). En este port nadie lo llamaba: el aviso venía de un hook de ProjectDivaRecomp que no se copió.
+- Tras un tirón solo quedaba la corrección lenta, de 1 frame cada 512 (0,2 %): unos 140 s para quitar 300 ms de retraso.
+- En un juego de ritmo, eso es oír las notas tarde casi toda la canción.
+
+**Arreglo:** hook en `0x089BC2DC`, el juicio de notas (`SONG_FRAME_HOOK` en `main.c`, y en `scripts/regen.ps1`), que llama a `audio_out_song_frame()`.
+- En el perfil de funciones se llama 213 veces en 10 s de canción, y en la lista ninguna.
+- `SONG_GONE_MS` da 500 ms de margen entre llamadas.
+
+**Verificado** con `scripts/tiron.ps1` (nuevo: congela el proceso del juego N ms con `NtSuspendProcess`, como un parón de Windows), en la prueba estándar:
+- Al empezar la canción, el primer recorte baja la cola de 47–59 ms a unos 25 ms.
+- Un tirón de 400 ms a los 165 s sube la cola a 80 ms, y un segundo después vuelve a 28 ms.
+- Antes, el contador de recortes siempre estaba en 0.
+
+La línea `[audio]` del modo de prueba ahora muestra la cola y los recortes.
+
 ## 2026-11-27: recorrido por todos los modos del menú
 
 **Resultado: ningún fallo del port.** Con una copia de la partida del usuario (en `build/bench/tour_*`; el original de `game/data/ms` no se toca), cada modo se recorrió con capturas cada 2 s. En ninguno hubo cuelgues ni llamadas al sistema sin implementar.

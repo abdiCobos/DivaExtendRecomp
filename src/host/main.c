@@ -276,6 +276,8 @@ static void guest_str(uint32_t addr, char *out, size_t n) {
     out[i] = 0;
 }
 
+#define SONG_FRAME_HOOK 0x089BC2DCu   /* ver psp_game_hook y scripts/regen.ps1 */
+
 /* Hooks de rastreo: imprime las primeras llamadas a cada dirección con sus argumentos. */
 static const uint32_t TRACE_HOOKS[] = {
     0x08B7C3D0, 0x08B7C7BC, 0x08B7C9F0, 0x08B7BD5C, 0x08B7C0A0, 0x08B7C16C, 0x08B7C448, 0x08B7CC24,
@@ -297,6 +299,9 @@ static void input_queries_dump(void) {
 }
 
 void psp_game_hook(uint32_t addr) {
+    /* Juicio de notas: corre en cada frame de una canción y en ningún menú. El mezclador
+     * solo recorta el retraso acumulado por un tirón mientras sabe que hay canción. */
+    if (addr == SONG_FRAME_HOOK) { audio_out_song_frame(); return; }
     /* Lector del mando de Alchemy (a0 = mando, a1 = oyente que recibe los eventos):
      * uno cada 2 s, para ver si el oyente cambia (bug de la segunda pantalla de resultados). */
     if (addr == 0x08A9C870u) {
@@ -475,8 +480,9 @@ static unsigned __stdcall watchdog(void *arg) {
                     (unsigned long long)((now - g_started_ms) / 1000),
                     (unsigned long long)psp_display_vblanks(), (unsigned long long)psp_display_flips(),
                     (unsigned long long)psp_ge_command_count());
-            fprintf(stderr, "[audio] bloques %ld  pico %ld  volumen max 0x%lX  subidas sin datos %llu%s%c",
+            fprintf(stderr, "[audio] bloques %ld  pico %ld  volumen max 0x%lX  subidas sin datos %llu  cola %.0f ms  recortes %llu%s%c",
                     g_aud_blocks, g_aud_peak, g_aud_vmax, (unsigned long long)audio_out_underruns(),
+                    audio_out_queued_now(), (unsigned long long)audio_out_trims(),
                     g_mute ? "  (silenciado)" : "", 10);
             g_aud_peak = 0; g_aud_vmax = 0;
             /* Una captura del framebuffer cada 5 s (PPM), para ver el arranque. */
