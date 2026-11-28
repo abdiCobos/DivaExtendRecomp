@@ -99,12 +99,20 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
     _Exit(4);
 }
 
-/* Modo de prueba sin manos. DIVAEX_AUTO es una lista de botones separados por
- * comas ("up,circle,circle"); desde el segundo 20 pulsa uno cada 3 s durante
- * 200 ms, y repite el último cuando se acaba la lista. "1" equivale a "circle".
- * Mientras está activo, el teclado y el mando no cuentan. */
+/* Modo de prueba sin manos. DIVAEX_AUTO es una lista de pasos separados por
+ * comas ("up,circle,circle"); desde el segundo 20 pulsa un botón cada 3 s durante
+ * AUTO_HOLD_MS, y repite el último cuando se acaba la lista. "1" equivale a "circle".
+ * Un paso "until:DIR=VAL" o "until:DIR!=VAL" (hexadecimal, palabra de 32 bits;
+ * con "/botón" al final, pulsa ese botón cada 3 s mientras espera)
+ * detiene la secuencia hasta que la memoria del juego cumpla la condición: así la
+ * prueba espera a que aparezca una pantalla en vez de fiarse del reloj, que se
+ * desvía entre corridas. Mientras está activo, el teclado y el mando no cuentan. */
 #define AUTO_MAX 4096   /* pasos de 3 s: hasta ~3,4 h de prueba */
-static uint32_t g_auto_seq[AUTO_MAX];
+/* Cuánto se mantiene cada botón. Con 200 ms (6 frames) los menús a veces ya
+ * repetían la pulsación y un ↓ avanzaba dos posiciones. */
+#define AUTO_HOLD_MS 100
+typedef struct { uint32_t button, addr, val; int until; /* 0 botón, 1 igual, 2 distinto */ } auto_step;
+static auto_step g_auto_seq[AUTO_MAX];
 static int g_auto_n;
 
 static uint32_t button_bit(const char *name) {
@@ -124,17 +132,52 @@ static void auto_parse(const char *spec) {
      * secuencia más larga se cortaba sin avisar y la prueba dejaba de pulsar a los 212 s. */
     char *buf = _strdup(spec);
     if (!buf) return;
-    for (char *t = strtok(buf, ","); t && g_auto_n < AUTO_MAX; t = strtok(NULL, ","))
-        g_auto_seq[g_auto_n++] = button_bit(t);
+    for (char *t = strtok(buf, ","); t && g_auto_n < AUTO_MAX; t = strtok(NULL, ",")) {
+        auto_step st = {0};
+        if (!strncmp(t, "until:", 6)) {
+            char *eq = strchr(t + 6, '=');
+            if (!eq) { fprintf(stderr, "[host] paso mal escrito en DIVAEX_AUTO: %s\n", t); continue; }
+            st.until = eq > t + 6 && eq[-1] == '!' ? 2 : 1;
+            st.addr = (uint32_t)strtoul(t + 6, NULL, 16);
+            char *slash;
+            st.val = (uint32_t)strtoul(eq + 1, &slash, 16);
+            if (*slash == '/') st.button = button_bit(slash + 1);   /* se pulsa cada 3 s mientras espera */
+        } else {
+            st.button = button_bit(t);
+        }
+        g_auto_seq[g_auto_n++] = st;
+    }
     free(buf);
     fprintf(stderr, "[host] DIVAEX_AUTO: %d pasos\n", g_auto_n);
 }
 
 static void auto_press(ULONGLONG elapsed_ms) {
+    static int idx;
+    static ULONGLONG step_ms = 20000;   /* cuándo empezó el paso actual */
     if (!g_auto_n || elapsed_ms < 20000) return;
-    const ULONGLONG step = (elapsed_ms - 20000) / 3000, phase = (elapsed_ms - 20000) % 3000;
-    const uint32_t b = g_auto_seq[step < (ULONGLONG)g_auto_n ? step : (ULONGLONG)g_auto_n - 1];
-    psp_ctrl_force(phase < 200 ? b : 0);
+    while (idx < g_auto_n - 1) {
+        const auto_step *st = &g_auto_seq[idx];
+        if (st->until) {
+            const uint32_t v = psp_read32(st->addr);
+            if ((st->until == 1) != (v == st->val)) {
+                psp_ctrl_force((elapsed_ms - step_ms) % 3000 < AUTO_HOLD_MS ? st->button : 0);
+                return;
+            }
+            fprintf(stderr, "[host] DIVAEX_AUTO: paso %d cumplido a los %.1f s (%08X = %08X)\n", idx,
+                    elapsed_ms / 1000.0, st->addr, v);
+            idx++;
+            step_ms = elapsed_ms;
+        } else if (elapsed_ms - step_ms >= 3000) {
+            idx++;
+            step_ms += 3000;
+        } else {
+            break;
+        }
+    }
+    const auto_step *st = &g_auto_seq[idx];
+    if (idx == g_auto_n - 1 && !st->until)   /* el último paso se repite cada 3 s */
+        while (elapsed_ms - step_ms >= 3000) step_ms += 3000;
+    psp_ctrl_force(!st->until && elapsed_ms - step_ms < AUTO_HOLD_MS ? st->button : 0);
 }
 
 /* Avance rápido: mientras se mantiene Tab (con la ventana enfocada), la pantalla

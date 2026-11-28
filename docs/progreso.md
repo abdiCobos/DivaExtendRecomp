@@ -110,7 +110,7 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - El runtime ya lee teclado y mando cuando la ventana tiene el foco:
   - Teclado: **Z = ✕, X = ○, A = □, S = △, Q/W = L/R, Enter = Start, Retroceso = Select**, y las flechas como cruceta.
   - Mando: XInput (Xbox) o SDL3.
-- **Modo sin manos** (`DIVAEX_AUTO`): una lista de botones separados por comas (`circle,none,start,up,circle`). Desde el segundo 20 pulsa uno cada 3 s durante 200 ms y repite el último. Mientras está activo, la entrada real no cuenta.
+- **Modo sin manos** (`DIVAEX_AUTO`): una lista de botones separados por comas (`circle,none,start,up,circle`). Desde el segundo 20 pulsa uno cada 3 s durante 100 ms y repite el último. Admite pasos de espera `until:DIR=VAL[/botón]` (ver «recorrido por todos los modos»). Mientras está activo, la entrada real no cuenta.
 - `DIVAEX_SHOT_MS`: intervalo entre capturas (por defecto, 5000).
 - `scripts/run.ps1 [-Seconds N] [-Auto] [-Keys "..."] [-NoBuild]`: compila, ejecuta y convierte las capturas a PNG.
 
@@ -179,6 +179,36 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
    - **Resultado:** 30,0 FPS estables en el título y en la canción, con frames regulares de 33 ms. Es el ritmo que imponen el orden de la PSP y la lógica del juego; la lógica sigue corriendo a 60 Hz.
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
+
+## 2026-11-27: recorrido por todos los modos del menú
+
+**Resultado: ningún fallo del port.** Con una copia de la partida del usuario (en `build/bench/tour_*`; el original de `game/data/ms` no se toca), cada modo se recorrió con capturas cada 2 s. En ninguno hubo cuelgues ni llamadas al sistema sin implementar.
+
+| Modo | Qué se vio |
+|---|---|
+| リズムゲーム → フリープレイ | Lista, panel (ya corregido), dificultad, canción y resultados |
+| キャラクターセレクト | Lista de personajes y sus modelos 3D |
+| DIVAルーム | Cuarto de Miku en 3D, animaciones, cámara y reloj con la fecha real |
+| ショップ | Categorías, ítems de ayuda con precio y diálogo de salida |
+| プレイレコード | Estadísticas totales, información por canción y lista de amigos |
+| エディット | Editor: modos de inicio y lista de música. エディットプレイ vuelve al menú sin datos de edición |
+| オプション | Volúmenes, autoguardado, datos de instalación e importación |
+| セーブ | Guarda al instante (modo 5 de `sceUtilitySavedata`, sin diálogo del sistema): 4 pulsaciones, 4 guardados |
+
+- **△ PV鑑賞 en la lista no hace nada, y es lo correcto.**
+  - El juego recibe el botón (gestor `+28 = 0x40`, id 6). El manejador `0x089847F0` mira el byte `+0x17` del registro de la canción (1 en las 36) y después el `+0x18` (0 en las 36: el PV no está desbloqueado).
+  - Toca el sonido de error y no abre nada. Habrá que probarlo con una canción superada.
+  - Registros de canción: arreglo de 36 × 0x24 bytes. En la lista, la entrada `+0x14` apunta a él; `+0x0C` es el id de la canción y `+0x12` dice si se puede jugar.
+- **Sin probar:** アドホック (necesita red), エクストラ, el tutorial y crear una edición completa.
+
+**Herramientas nuevas:**
+- **`DIVAEX_AUTO` con pasos de espera:**
+  - `until:DIR=VAL` o `until:DIR!=VAL` detiene la secuencia hasta que esa palabra de memoria cumpla la condición.
+  - Con `/botón` al final (`until:08D21698=6/circle`), pulsa ese botón cada 3 s mientras espera.
+  - Así la prueba ya no depende del reloj, que se desviaba entre corridas.
+  - `0x08D21698` (página 0 del objeto de menús, `+0x138`) vale 6 en el inicio *y* en la lista: sirve para esperar al inicio con la partida del usuario (unos 36 s pulsando ○).
+- **Pulsación de 100 ms** (antes 200 ms): con 6 frames los menús a veces repetían la pulsación y un ↓ avanzaba dos posiciones.
+- **`scripts/peekfields.py`** sigue campos de un volcado de `DIVAEX_PEEK`. **`scripts/hoja.py`** une las capturas de una prueba en una hoja con el segundo de cada una.
 
 ## ▶ Próxima sesión: dos fallos que encontró el usuario (los dos resueltos)
 
