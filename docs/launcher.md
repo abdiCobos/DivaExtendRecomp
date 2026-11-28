@@ -64,9 +64,8 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
      2. Extracción ISO9660 propia a `game\jp`.
      3. `build\prxdec\prxdec.exe` (descifrado).
      4. Reubicación en C, **idéntica byte a byte** a `prxreloc.py`.
-     5. `scripts
-egen.ps1` (genera el C).
-     6. `scriptsuild.ps1` (compila).
+     5. `scripts\regen.ps1` (genera el C).
+     6. `scripts\build.ps1` (compila).
    - Verificado por línea de comandos: `--reloc` coincide con Python, y `--extract` saca los 26 archivos con el mismo tamaño y hash que 7-Zip en 22 s.
    - **Cambio de tecnología:** Win32 nativo en vez de SDL3, porque SDL3 no trae controles (botones, listas) y es lo más ligero en Windows. Para Android habrá una pantalla propia.
    - **Pendiente para distribuirlo a otros PCs:** incluir `allegrexrecomp.exe`, `prxdec.exe`, el runtime y el host ya compilados y Zig portátil, para no depender de Python, CMake ni Ninja (hoy `build.ps1` usa el toolchain de desarrollo).

@@ -1,4 +1,4 @@
-/* Copiado de ProjectDivaRecomp (src/host/audio_out.c), MIT, (c) Rhalekey. Sin cambios. */
+/* Copiado de ProjectDivaRecomp (src/host/audio_out.c), MIT, (c) Rhalekey. Sin audio_out_waits, que aquí no se usa. */
 /* Plays what the game sends to its audio channels.
  *
  * The game does its own decoding and mixing, then hands finished PCM to a few
@@ -51,7 +51,6 @@ static queue_t *g_queue;
 static CRITICAL_SECTION g_lock;
 static volatile LONGLONG g_underruns;
 static volatile LONGLONG g_trims;
-static volatile LONGLONG g_queued_sum, g_queued_count, g_card_sum, g_card_count;
 static volatile LONG g_queued_now;
 static volatile ULONGLONG g_song_seen_ms;   /* when the game last said a song was on */
 #define SONG_GONE_MS 500
@@ -118,10 +117,6 @@ static void mix(int16_t *out, uint32_t frames) {
     LeaveCriticalSection(&g_lock);
 
     if (short_of_data) InterlockedIncrement64(&g_underruns);
-    if (longest) {
-        g_queued_sum += longest;
-        g_queued_count++;
-    }
     InterlockedExchange(&g_queued_now, (LONG)longest);
     for (uint32_t i = 0; i < frames * 2; i++) {
         const int32_t v = sum[i];
@@ -156,20 +151,12 @@ static unsigned __stdcall audio_thread(void *arg) {
     }
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 
-    uint64_t written = 0;
     for (;;) {
         for (int i = 0; i < BUFFERS; i++) {
             if (!(hdr[i].dwFlags & WHDR_DONE)) continue;
             mix(pcm[i], BUFFER_FRAMES);
             hdr[i].dwFlags &= ~(DWORD)WHDR_DONE;
             waveOutWrite(dev, &hdr[i], sizeof hdr[i]);
-            written += BUFFER_FRAMES;
-        }
-        MMTIME played;
-        played.wType = TIME_SAMPLES;
-        if (waveOutGetPosition(dev, &played, sizeof played) == MMSYSERR_NOERROR && played.wType == TIME_SAMPLES) {
-            g_card_sum += (LONGLONG)(written - played.u.sample);
-            g_card_count++;
         }
         WaitForSingleObject(ready, 20);
     }
@@ -187,8 +174,3 @@ uint64_t audio_out_underruns(void) { return (uint64_t)g_underruns; }
 double audio_out_queued_now(void) { return (double)g_queued_now * 1000.0 / RATE; }
 void audio_out_song_frame(void) { g_song_seen_ms = GetTickCount64(); }
 uint64_t audio_out_trims(void) { return (uint64_t)g_trims; }
-
-void audio_out_waits(double *queued, double *at_card) {
-    *queued = g_queued_count ? (double)g_queued_sum / (double)g_queued_count * 1000.0 / RATE : 0;
-    *at_card = g_card_count ? (double)g_card_sum / (double)g_card_count * 1000.0 / RATE : 0;
-}

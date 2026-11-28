@@ -1,4 +1,4 @@
-/* Copiado de ProjectDivaRecomp (src/host/audio_out.h), MIT, (c) Rhalekey. Sin cambios. */
+/* Copiado de ProjectDivaRecomp (src/host/audio_out.h), MIT, (c) Rhalekey. Sin audio_out_waits. */
 #ifndef DIVA_AUDIO_OUT_H
 #define DIVA_AUDIO_OUT_H
 
@@ -13,8 +13,6 @@ void audio_out_submit(int slot, const int16_t *samples, uint32_t frames, int ste
 uint64_t audio_out_underruns(void);
 /* How many times queued sound was thrown away because the game had got ahead of the card. */
 uint64_t audio_out_trims(void);
-/* In ms on average, how long sound waits in the queues here and at the sound card. */
-void audio_out_waits(double *queued, double *at_card);
 /* In ms, how long the longest queue held at the last buffer made: the sound now waiting here. */
 double audio_out_queued_now(void);
 /* Each frame of a song, as only then is a long queue cut back. */

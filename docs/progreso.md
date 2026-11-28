@@ -180,6 +180,20 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: resto de la auditoría
+
+- **Herramientas de investigaciones cerradas, fuera.**
+  - Se quitaron `DIVAEX_ADX` (volcado ADX), la lista `TRACE_HOOKS`, los contadores de consultas de entrada y los del servidor de streams. Las secciones antiguas de este documento que los citan son historial.
+  - `scripts/regen.ps1` deja solo 4 hooks: juicio de notas (audio), mando (`DIVAEX_PADLOG`) y los dos informes de error de CRI.
+  - **Para investigar una función:** añadirla a `regen.ps1` y ejecutar con `DIVAEX_HOOKS=1`. `trace_hook` imprime sus primeras 40 llamadas con los argumentos, sin lista que mantener; siguen `DIVAEX_HOOKS_FROM` y `DIVAEX_HOOK_STACK`.
+  - También se quitaron `audio_out_waits` (sin uso) y `scripts/peekpages.py` (lo cubre `scripts/peekfields.py`).
+- **Opciones en un solo sitio.** El launcher usa `src/host/settings.c`, el mismo lector que el juego, y su nuevo `settings_save`. Antes cada uno tenía su copia, y una opción olvidada en el launcher se borraba al pulsar Jugar (pasó con `vsync`). El archivo que crea el juego tiene el mismo formato que antes.
+- **Pruebas nuevas:**
+  - Parche `0018`: `test_raster` comprueba que cambiar una sola palabra de una textura de 512×512, en cualquier posición, cambia el hash. Es el fallo del panel.
+  - `scripts/check_reloc.ps1`: la reubicación en C del launcher (`--reloc`) debe dar los mismos bytes que `scripts/prxreloc.py`. Coinciden, y también con el ELF que usa el juego.
+- **Documentación:** README al día (el juego ya se juega en Windows) y `docs/launcher.md` sin caracteres de control.
+- **Verificado:** las 21 pruebas del runtime pasan. En la prueba estándar con un tirón de 400 ms, el juego va a 29,8 FPS, el audio recorta y no hay errores. El launcher lee las opciones del usuario sin tocarlas.
+
 ## 2026-11-28: el audio vuelve a sincronizarse tras un tirón
 
 **Fallo (lo encontró la auditoría):** el mezclador (`src/host/audio_out.c`, copiado de ProjectDivaRecomp) recorta de golpe el retraso que acumula la cola tras un tirón, pero solo mientras sabe que suena una canción (`audio_out_song_frame`). En este port nadie lo llamaba: el aviso venía de un hook de ProjectDivaRecomp que no se copió.
@@ -307,7 +321,7 @@ La lista aparece hacia los 119 s y los ↓ caen a los 122, 128, 134 y 140 s.
     - `0x08CBAE94` sigue el patrón 0,0,1,1, pero es un color animado de un elemento 2D (lo escribe `0x089976E8`, el animador de interfaz sobre `G = 0x08CAD678`). Descartado.
   - **Perfil de funciones en tres ventanas** (build de traza; `build/bench/perfiles_panel.ps1`): entrada (refresca), vuelta (refresca) y movimiento (no refresca). Hay 35 funciones en las dos primeras y no en la tercera.
     - Entre ellas, `0x0897E000`, `0x0898004C` (botones), `0x08981F40`, `0x089824B8` y `0x08982618`.
-    - `0x0897E000` es la página 0 del objeto `0x08D21560` (2 páginas de 368 bytes, estado en `+308`), en estado 2. Corre unos 11 frames en cada transición (109,2, 110,5 y 116,9 s) y no reacciona a los movimientos: parece la ventana de dificultad, no el panel. Se vuelcan sus campos con `scripts/peekpages.py`.
+    - `0x0897E000` es la página 0 del objeto `0x08D21560` (2 páginas de 368 bytes, estado en `+308`), en estado 2. Corre unos 11 frames en cada transición (109,2, 110,5 y 116,9 s) y no reacciona a los movimientos: parece la ventana de dificultad, no el panel. Se vuelcan sus campos con `scripts/peekfields.py`.
   - **Siguiente propuesta:** decompilar con Ghidra (en `tools/`, ya aprobado) las funciones `0x08981F40`, `0x089824B8` y `0x08982618`, y quien llama a `0x0897BED0` (cuyo resultado, `v0->16`, es el índice enfocado).
     - Así se vería qué decide refrescar el panel al cambiar de canción. Lo más probable es una comparación «canción enfocada ≠ canción mostrada» con un campo que no cambia, o una animación de desplazamiento que no termina.
     - Comparar después con PPSSPP: `DIVAEX_SNAP` no existe allí, pero su depurador de memoria sí.

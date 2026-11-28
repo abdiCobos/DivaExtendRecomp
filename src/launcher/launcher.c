@@ -30,6 +30,8 @@
 #include <math.h>
 #include <wchar.h>
 
+#include "../host/settings.h"   /* las mismas opciones que lee el juego */
+
 #define APP_TITLE L"DivaExtendRecomp Launcher"
 #define EXPECTED_SHA1 "1549099B9C2254088B87853B8554AFA840949D9F"
 #define BASE_ADDR 0x08804000u
@@ -421,49 +423,18 @@ static int iso_extract_file(const wchar_t *iso, const char *path, const wchar_t 
 
 /* ---- opciones -------------------------------------------------------------- */
 
-typedef struct { int software, scale, window, smooth, fps, volume, vsync; } options;
-static options g_opt = { 0, 2, 0, 1, 0, 100, 1 };
-
-static void settings_path(wchar_t *out) { path_join(out, MAX_PATH, g_root, L"game\\data\\settings.ini"); }
+/* El lector y el escritor de settings.ini son los del juego (src/host/settings.c):
+ * así una opción nueva no puede perderse al guardar desde el launcher. */
+static char g_data_dir_a[MAX_PATH * 2];
 
 static void load_options(void) {
-    wchar_t p[MAX_PATH]; settings_path(p);
-    FILE *f = _wfopen(p, L"r");
-    if (!f) return;
-    char line[256], key[64], val[64];
-    while (fgets(line, sizeof line, f)) {
-        if (line[0] == '#' || sscanf(line, " %63[^= ] = %63s", key, val) != 2) continue;
-        if (!strcmp(key, "renderizador")) g_opt.software = !strcmp(val, "software");
-        else if (!strcmp(key, "escala")) g_opt.scale = atoi(val);
-        else if (!strcmp(key, "ventana")) g_opt.window = !strcmp(val, "completa") ? 2 : !strcmp(val, "sin_bordes") ? 1 : 0;
-        else if (!strcmp(key, "suavizado")) g_opt.smooth = atoi(val) != 0;
-        else if (!strcmp(key, "mostrar_fps")) g_opt.fps = atoi(val) != 0;
-        else if (!strcmp(key, "volumen")) g_opt.volume = atoi(val);
-        else if (!strcmp(key, "vsync")) g_opt.vsync = atoi(val) != 0;
-    }
-    fclose(f);
-    if (g_opt.scale < 1 || g_opt.scale > 8) g_opt.scale = 2;
-    if (g_opt.volume < 0 || g_opt.volume > 100) g_opt.volume = 100;
+    wchar_t d[MAX_PATH]; path_join(d, MAX_PATH, g_root, L"game\\data");
+    mkdirs(d);
+    WideCharToMultiByte(CP_ACP, 0, d, -1, g_data_dir_a, sizeof g_data_dir_a, NULL, NULL);
+    settings_load(g_data_dir_a);
 }
 
-static void save_options(void) {
-    static const char *const WIN[] = { "ventana", "sin_bordes", "completa" };
-    wchar_t p[MAX_PATH]; settings_path(p);
-    wchar_t dir[MAX_PATH]; path_join(dir, MAX_PATH, g_root, L"game\\data"); mkdirs(dir);
-    FILE *f = _wfopen(p, L"w");
-    if (!f) return;
-    fprintf(f,
-        "# DivaExtendRecomp: opciones (las usa el juego al arrancar; el launcher las edita).\n\n"
-        "# Renderizador: gl (OpenGL 3.3, recomendado) o software (sin GPU, más lento).\nrenderizador = %s\n"
-        "# Resolución interna, de 1 a 8 veces la de la PSP (480x272). 1 para equipos modestos.\nescala = %d\n"
-        "# Ventana: ventana, sin_bordes o completa. F11 o Alt+Enter cambian durante el juego.\nventana = %s\n"
-        "# Suavizar la imagen al escalarla: 1 sí, 0 no (píxeles nítidos).\nsuavizado = %d\n"
-        "# Mostrar el contador de FPS: 1 sí, 0 no.\nmostrar_fps = %d\n"
-        "# Volumen general, de 0 a 100.\nvolumen = %d\n"
-        "# Sincronizar con el monitor (VSync): 1 sí (sin cortes en la imagen), 0 no.\nvsync = %d\n",
-        g_opt.software ? "software" : "gl", g_opt.scale, WIN[g_opt.window], g_opt.smooth, g_opt.fps, g_opt.volume, g_opt.vsync);
-    fclose(f);
-}
+static void save_options(void) { settings_save(g_data_dir_a); }
 
 /* ---- jugar ----------------------------------------------------------------- */
 
@@ -802,9 +773,9 @@ static int enabled(int id) {
 static void select_text(int id, wchar_t *out) {
     static const wchar_t *const WIN[] = { L"Ventana", L"Sin bordes", L"Pantalla completa" };
     switch (id) {
-    case A_RENDER: wcscpy(out, g_opt.software ? L"Software (sin GPU)" : L"OpenGL 3.3"); break;
-    case A_SCALE: _snwprintf(out, 64, L"%dx  ·  %d×%d", g_opt.scale, 480 * g_opt.scale, 272 * g_opt.scale); break;
-    case A_WINDOW: wcscpy(out, WIN[g_opt.window]); break;
+    case A_RENDER: wcscpy(out, g_settings.software ? L"Software (sin GPU)" : L"OpenGL 3.3"); break;
+    case A_SCALE: _snwprintf(out, 64, L"%dx  ·  %d×%d", g_settings.scale, 480 * g_settings.scale, 272 * g_settings.scale); break;
+    case A_WINDOW: wcscpy(out, WIN[g_settings.window_mode]); break;
     default: out[0] = 0;
     }
 }
@@ -848,7 +819,7 @@ static void draw_select(surf *s, const widget *w, int i) {
 
 static void draw_toggle(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bh = w->r.bottom - y;
-    const int on = w->id == A_SMOOTH ? g_opt.smooth : g_opt.fps;
+    const int on = w->id == A_SMOOTH ? g_settings.smooth : g_settings.show_fps;
     const int px = x, pw = 46, ph = 24, py = y + (bh - ph) / 2;
     fill_rrect(s, px, py, pw, ph, ph / 2, on ? C_TEAL : 0x3A4558u, g_hover == i ? 255 : 220);
     fill_rrect(s, px + (on ? pw - ph + 2 : 2), py + 2, ph - 4, ph - 4, (ph - 4) / 2, C_WHITE, 255);
@@ -861,10 +832,10 @@ static void draw_slider(surf *s, const widget *w, int i) {
     text(s, g_f_txt, C_GREY, x, y, 96, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, L"Volumen");
     const int tx = x + 100, tw = bw - 100 - 50, ty = y + bh / 2 - 3;
     fill_rrect(s, tx, ty, tw, 6, 3, 0x3A4558u, 255);
-    const int fill = tw * g_opt.volume / 100;
+    const int fill = tw * g_settings.volume / 100;
     fill_rrect(s, tx, ty, fill, 6, 3, C_PINK, 255);
     fill_rrect(s, tx + fill - 9, y + bh / 2 - 9, 18, 18, 9, C_WHITE, g_hover == i || g_drag == i ? 255 : 230);
-    wchar_t t[16]; _snwprintf(t, 16, L"%d%%", g_opt.volume);
+    wchar_t t[16]; _snwprintf(t, 16, L"%d%%", g_settings.volume);
     text(s, g_f_txt, C_WHITE, tx + tw + 10, y, 44, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, t);
 }
 
@@ -987,11 +958,11 @@ static void click(int i, int mx) {
             CloseHandle(CreateThread(NULL, 0, prepare_thread, NULL, 0, NULL));
         }
         break;
-    case A_RENDER: g_opt.software = !g_opt.software; save_options(); break;
-    case A_SCALE: g_opt.scale += left_half ? -1 : 1; if (g_opt.scale < 1) g_opt.scale = 1; if (g_opt.scale > 8) g_opt.scale = 8; save_options(); break;
-    case A_WINDOW: g_opt.window = (g_opt.window + (left_half ? 2 : 1)) % 3; save_options(); break;
-    case A_SMOOTH: g_opt.smooth = !g_opt.smooth; save_options(); break;
-    case A_FPS: g_opt.fps = !g_opt.fps; save_options(); break;
+    case A_RENDER: g_settings.software = !g_settings.software; save_options(); break;
+    case A_SCALE: g_settings.scale += left_half ? -1 : 1; if (g_settings.scale < 1) g_settings.scale = 1; if (g_settings.scale > 8) g_settings.scale = 8; save_options(); break;
+    case A_WINDOW: g_settings.window_mode = (g_settings.window_mode + (left_half ? 2 : 1)) % 3; save_options(); break;
+    case A_SMOOTH: g_settings.smooth = !g_settings.smooth; save_options(); break;
+    case A_FPS: g_settings.show_fps = !g_settings.show_fps; save_options(); break;
     }
 }
 
@@ -999,7 +970,7 @@ static void slide(int i, int mx) {
     const widget *w = &g_w[i];
     const int tx = w->r.left + 100, tw = w->r.right - w->r.left - 150;
     int v = (mx - tx) * 100 / tw;
-    g_opt.volume = v < 0 ? 0 : v > 100 ? 100 : v;
+    g_settings.volume = v < 0 ? 0 : v > 100 ? 100 : v;
 }
 
 static int hit(int x, int y) {

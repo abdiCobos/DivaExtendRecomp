@@ -206,68 +206,6 @@ static void turbo_poll(void) {
     psp_display_set_refresh_rate(want ? ORIGINAL_REFRESH_HZ * TURBO_FACTOR : ORIGINAL_REFRESH_HZ);
 }
 
-/* DIVAEX_ADX=1: estado de la lista de recursos que espera la escena tras NEW GAME
- * (objeto 0x08D20C60, ver docs/progreso.md): por cada elemento, el estado de su
- * reproductor ADXT (byte handle+1: 0 parado, 1 cabecera, 2 preparando,
- * 3 reproduciendo, 4 fin de decodificación, 5 fin de reproducción, 6 error). */
-static volatile LONG g_hk_lock_ok, g_hk_lock_fail, g_hk_stream_exec;
-static void guest_str(uint32_t addr, char *out, size_t n);
-static void adx_report(void) {
-    const uint32_t obj = 0x08D20C60u;
-    const uint32_t n = psp_read32(obj + 4), flags = psp_read8(obj + 200), list = psp_read32(obj + 2024);
-    fprintf(stderr, "[adx] lista 0x%08X: %u elementos, flags 0x%02X, handles en 0x%08X:", obj, n, flags, list);
-    for (uint32_t i = 0; i < n && i < 16 && list; i++) {
-        const uint32_t h = psp_read32(list + 4 * i);
-        fprintf(stderr, " [%u] h=0x%08X stat=%d", i, h, h ? (int)(int8_t)psp_read8(h + 1) : -1);
-    }
-    fprintf(stderr, "\n");
-    /* Servidor de streams ADX (0x08B7C5FC): bandera de "en uso" y los 40 streams
-     * de 104 bytes; el primer byte a 1 significa que el stream está activo. */
-    fprintf(stderr, "[adx] servidor: try-lock ok=%ld fallo=%ld, stream_exec=%ld, callback lock 0x%08X / 0x%08X, bandera 0x08D731DC=%u, streams activos:",
-            g_hk_lock_ok, g_hk_lock_fail, g_hk_stream_exec, psp_read32(0x08D7DF9Cu), psp_read32(0x08D7DD04u), psp_read32(0x08D731DCu));
-    for (uint32_t k = 0; k < 40; k++) {
-        const uint32_t st = 0x08D98180u + k * 104u;
-        if (psp_read8(st)) fprintf(stderr, " %u(%d)", k, (int)(int8_t)psp_read8(st));
-    }
-    fprintf(stderr, "\n");
-    /* Servidores registrados en el despachador de CRI (0x08B8F72C): 6 x (función, argumento, ?). */
-    fprintf(stderr, "[adx] servidores audio (0x08D7DDA4):");
-    for (uint32_t k = 0; k < 6; k++)
-        fprintf(stderr, " [%u] fn=%08X arg=%08X", k, psp_read32(0x08D7DDA4u + k * 12), psp_read32(0x08D7DDA8u + k * 12));
-    fprintf(stderr, "%c", 10);
-    fprintf(stderr, "[adx] servidores CRI:");
-    for (uint32_t k = 0; k < 6; k++)
-        fprintf(stderr, " [%u] fn=%08X arg=%08X x=%08X", k, psp_read32(0x08D7DE24u + k * 12),
-                psp_read32(0x08D7DE28u + k * 12), psp_read32(0x08D7DE2Cu + k * 12));
-    fprintf(stderr, "\n");
-    /* Volcado del reproductor ADXT 0 de la lista (0xC4 bytes). */
-    const uint32_t h0 = list ? psp_read32(list) : 0;
-    fprintf(stderr, "[adx] adxt 0x%08X:", h0);
-    if (h0) for (uint32_t o = 0; o < 0xC4; o += 4) fprintf(stderr, "%s%08X", o % 32 ? " " : "\n[adx]   ", psp_read32(h0 + o));
-    fprintf(stderr, "\n");
-    /* Lo que apuntan algunos campos del reproductor: volcado corto y texto, si lo hay. */
-    if (h0) {
-        static const uint32_t offs[] = { 0x20, 0x2C, 0x94, 0xAC };
-        for (size_t k = 0; k < sizeof offs / sizeof offs[0]; k++) {
-            const uint32_t pp = psp_read32(h0 + offs[k]);
-            if (pp < 0x08800000u || pp >= 0x0A000000u) continue;
-            char txt[64];
-            guest_str(pp, txt, sizeof txt);
-            fprintf(stderr, "[adx]   adxt+0x%02X -> 0x%08X:", offs[k], pp);
-            for (uint32_t o = 0; o < 48; o += 4) fprintf(stderr, " %08X", psp_read32(pp + o));
-            fprintf(stderr, "  \"%.40s\"\n", txt);
-        }
-    }
-    /* Volcado del stream 0 y de su objeto de lectura (stream+8). */
-    const uint32_t st0 = 0x08D98180u, ld = psp_read32(st0 + 8);
-    fprintf(stderr, "[adx] stream0:");
-    for (uint32_t o = 0; o < 104; o += 4) fprintf(stderr, "%s%08X", o % 32 ? " " : "\n[adx]   ", psp_read32(st0 + o));
-    fprintf(stderr, "\n[adx] lector 0x%08X:", ld);
-    if (ld >= 0x08800000u && ld < 0x0A000000u)
-        for (uint32_t o = 0; o < 96; o += 4) fprintf(stderr, "%s%08X", o % 32 ? " " : "\n[adx]   ", psp_read32(ld + o));
-    fprintf(stderr, "\n");
-}
-
 /* Hooks en el código del juego (allegrexrecomp emit --hook <addr>), ver scripts/regen.ps1. */
 static void guest_str(uint32_t addr, char *out, size_t n) {
     size_t i = 0;
@@ -276,36 +214,52 @@ static void guest_str(uint32_t addr, char *out, size_t n) {
     out[i] = 0;
 }
 
-#define SONG_FRAME_HOOK 0x089BC2DCu   /* ver psp_game_hook y scripts/regen.ps1 */
+#define SONG_FRAME_HOOK 0x089BC2DCu   /* juicio de notas */
+#define PAD_HOOK        0x08A9C870u   /* lector del mando de Alchemy */
+#define CRI_ERROR_HOOK  0x08B93CFCu   /* informe de errores de CRI: (mensaje, argumento) */
+#define CRI_ERROR2_HOOK 0x08B93C7Cu   /* segundo informe de errores de CRI: (mensaje) */
 
-/* Hooks de rastreo: imprime las primeras llamadas a cada dirección con sus argumentos. */
-static const uint32_t TRACE_HOOKS[] = {
-    0x08B7C3D0, 0x08B7C7BC, 0x08B7C9F0, 0x08B7BD5C, 0x08B7C0A0, 0x08B7C16C, 0x08B7C448, 0x08B7CC24,
-    0x0897E000, 0x088E1D6C, 0x088E1604, 0x08B7DA4C, 0x08B7D884, 0x08B81494, 0x08B82464, 0x08B7EEFC, 0x08B7D844, 0x08B7D8B8, 0x088087E4, 0x089C60A0, 0x08A18F78, 0x08A19138, 0x08A75988, 0x08B8759C, 0x08B86E44,
-};
-static volatile LONG g_trace_hits[sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]];
-
-#define INPUT_QUERIES 9
-static const uint32_t INPUT_QUERY[INPUT_QUERIES] = {
-    0x08963608, 0x0896366C, 0x089636D0, 0x08963754, 0x089637B8, 0x0896383C, 0x089638A0, 0x08963924, 0x08963988,
-};
-static volatile LONG g_input_query_hits[INPUT_QUERIES][32];
-
-static void input_queries_dump(void) {
-    for (int q = 0; q < INPUT_QUERIES; q++)
-        for (int id = 0; id < 32; id++)
-            if (g_input_query_hits[q][id])
-                fprintf(stderr, "[entrada] %08X(id %d): %ld\n", INPUT_QUERY[q], id, g_input_query_hits[q][id]);
+/* DIVAEX_HOOKS=1: cualquier otro hook de regen.ps1 imprime sus primeras 40 llamadas con
+ * los argumentos. Para investigar una función basta con añadirla allí. */
+static void trace_hook(uint32_t addr) {
+    static volatile LONG hits[64];
+    static uint32_t seen[64];
+    static ULONGLONG hooks_from = (ULONGLONG)-1;   /* DIVAEX_HOOKS_FROM=<ms> */
+    static uint32_t stack_hook = (uint32_t)-1;     /* DIVAEX_HOOK_STACK=<hex> */
+    if (hooks_from == (ULONGLONG)-1) hooks_from = getenv("DIVAEX_HOOKS_FROM") ? strtoull(getenv("DIVAEX_HOOKS_FROM"), NULL, 10) : 0;
+    if (stack_hook == (uint32_t)-1) stack_hook = getenv("DIVAEX_HOOK_STACK") ? (uint32_t)strtoul(getenv("DIVAEX_HOOK_STACK"), NULL, 16) : 0;
+    const ULONGLONG t = GetTickCount64() - g_started_ms;
+    if (t < hooks_from) return;
+    int k = 0;
+    while (k < 64 && seen[k] && seen[k] != addr) k++;
+    if (k == 64) return;   /* shortcut: 64 direcciones distintas como mucho; de sobra para una investigación */
+    seen[k] = addr;
+    const LONG n = InterlockedIncrement(&hits[k]);
+    if (n > 40) return;
+    /* La pila del juego: las palabras que parecen direcciones de retorno del EBOOT. */
+    if (addr == stack_hook) {
+        fprintf(stderr, "[pila] %08X:", addr);
+        const uint32_t sp = psp_cpu.r[PSP_REG_SP];
+        int shown = 0;
+        for (uint32_t o = 0; o < 0x600 && shown < 14; o += 4) {
+            const uint32_t w = psp_read32(sp + o);
+            if (w >= 0x08804000u && w < 0x08BE8000u && (w & 3) == 0) { fprintf(stderr, " %08X", w); shown++; }
+        }
+        fprintf(stderr, "\n");
+    }
+    fprintf(stderr, "[hook] %08X a0=%08X a1=%08X a2=%08X a3=%08X ra=%08X t=%llums\n", addr,
+            psp_cpu.r[PSP_REG_A0], psp_cpu.r[PSP_REG_A1], psp_cpu.r[PSP_REG_A2], psp_cpu.r[PSP_REG_A3],
+            psp_cpu.r[PSP_REG_RA], (unsigned long long)t);
 }
 
 void psp_game_hook(uint32_t addr) {
     /* Juicio de notas: corre en cada frame de una canción y en ningún menú. El mezclador
      * solo recorta el retraso acumulado por un tirón mientras sabe que hay canción. */
     if (addr == SONG_FRAME_HOOK) { audio_out_song_frame(); return; }
-    /* Lector del mando de Alchemy (a0 = mando, a1 = oyente que recibe los eventos):
-     * uno cada 2 s, para ver si el oyente cambia (bug de la segunda pantalla de resultados). */
-    if (addr == 0x08A9C870u) {
-        static int on = -1;   /* solo con DIVAEX_PADLOG=1 */
+    /* Lector del mando (a0 = mando, a1 = oyente que recibe los eventos), con DIVAEX_PADLOG=1:
+     * cada cambio de botones, y el oyente cada 2 s. */
+    if (addr == PAD_HOOK) {
+        static int on = -1;
         if (on < 0) on = getenv("DIVAEX_PADLOG") != NULL;
         if (!on) return;
         static ULONGLONG next;
@@ -327,61 +281,24 @@ void psp_game_hook(uint32_t addr) {
         }
         return;
     }
-    /* El rastreo de CRI/ADX es para depurar: al jugar, solo los informes de error de CRI. */
-    static int debug_hooks = -1;
-    if (debug_hooks < 0) debug_hooks = getenv("DIVAEX_HOOKS") != NULL || getenv("DIVAEX_ADX") != NULL;
-    if (!debug_hooks && addr != 0x08B93C7Cu && addr != 0x08B93CFCu) return;
-    /* DIVAEX_HOOKS_FROM=<ms>: los hooks de rastreo empiezan a contar desde ese momento. */
-    static ULONGLONG hooks_from = (ULONGLONG)-1;
-    if (hooks_from == (ULONGLONG)-1) hooks_from = getenv("DIVAEX_HOOKS_FROM") ? strtoull(getenv("DIVAEX_HOOKS_FROM"), NULL, 10) : 0;
-    /* Consultas al gestor de entrada del juego (0x08CC5D18): qué función y qué id de botón. */
-    for (int q = 0; q < INPUT_QUERIES; q++) {
-        if (addr != INPUT_QUERY[q]) continue;
-        if (GetTickCount64() - g_started_ms >= hooks_from)
-            InterlockedIncrement(&g_input_query_hits[q][psp_cpu.r[PSP_REG_A1] & 31]);
-        return;
-    }
-    for (size_t k = 0; k < sizeof TRACE_HOOKS / sizeof TRACE_HOOKS[0]; k++) {
-        if (addr != TRACE_HOOKS[k]) continue;
-        if (GetTickCount64() - g_started_ms < hooks_from) return;
-        /* DIVAEX_HOOK_STACK=<hex>: para ese hook, también las palabras de la pila del juego que
-         * parecen direcciones de retorno (código del EBOOT): una pila de llamadas aproximada. */
-        static uint32_t stack_hook = (uint32_t)-1;
-        if (stack_hook == (uint32_t)-1) stack_hook = getenv("DIVAEX_HOOK_STACK") ? (uint32_t)strtoul(getenv("DIVAEX_HOOK_STACK"), NULL, 16) : 0;
-        if (addr == stack_hook && g_trace_hits[k] < 40) {
-            fprintf(stderr, "[pila] %08X:", addr);
-            const uint32_t sp = psp_cpu.r[PSP_REG_SP];
-            int shown = 0;
-            for (uint32_t o = 0; o < 0x600 && shown < 14; o += 4) {
-                const uint32_t w = psp_read32(sp + o);
-                if (w >= 0x08804000u && w < 0x08BE8000u && (w & 3) == 0) { fprintf(stderr, " %08X", w); shown++; }
-            }
-            fprintf(stderr, "\n");
-        }
-        if (InterlockedIncrement(&g_trace_hits[k]) <= 40)
-            fprintf(stderr, "[hook] %08X a0=%08X a1=%08X a2=%08X a3=%08X ra=%08X t=%llums\n", addr,
-                    psp_cpu.r[PSP_REG_A0], psp_cpu.r[PSP_REG_A1], psp_cpu.r[PSP_REG_A2], psp_cpu.r[PSP_REG_A3],
-                    psp_cpu.r[PSP_REG_RA], (unsigned long long)(GetTickCount64() - g_started_ms));
-        return;
-    }
-    if (addr == 0x08B7C624u) {   /* servidor ADX, justo tras el try-lock: v0 = resultado */
-        if (psp_cpu.r[PSP_REG_V0]) InterlockedIncrement(&g_hk_lock_ok); else InterlockedIncrement(&g_hk_lock_fail);
-        return;
-    }
-    if (addr == 0x08B7B88Cu) { InterlockedIncrement(&g_hk_stream_exec); return; }   /* adxstmf_stat_exec */
-    if (addr == 0x08B93C7Cu) {   /* segundo informe de errores de CRI: (mensaje) */
+    /* Los informes de error de CRI se imprimen siempre: son raros y explican un fallo de audio o de archivos. */
+    if (addr == CRI_ERROR2_HOOK) {
         char msg[160];
         guest_str(psp_cpu.r[PSP_REG_A0], msg, sizeof msg);
-        static volatile LONG n; if (InterlockedIncrement(&n) <= 40)
-            fprintf(stderr, "[cri2] %s (ra 0x%08X)%c", msg, psp_cpu.r[PSP_REG_RA], 10);
+        static volatile LONG n;
+        if (InterlockedIncrement(&n) <= 40) fprintf(stderr, "[cri2] %s (ra 0x%08X)\n", msg, psp_cpu.r[PSP_REG_RA]);
         return;
     }
-    if (addr == 0x08B93CFCu) {   /* informe de errores de CRI: (mensaje, argumento) */
+    if (addr == CRI_ERROR_HOOK) {
         char msg[160], arg[160];
         guest_str(psp_cpu.r[PSP_REG_A0], msg, sizeof msg);
         guest_str(psp_cpu.r[PSP_REG_A1], arg, sizeof arg);
         fprintf(stderr, "[cri] %s | a1=0x%08X \"%s\" (ra 0x%08X)\n", msg, psp_cpu.r[PSP_REG_A1], arg, psp_cpu.r[PSP_REG_RA]);
+        return;
     }
+    static int debug_hooks = -1;
+    if (debug_hooks < 0) debug_hooks = getenv("DIVAEX_HOOKS") != NULL;
+    if (debug_hooks) trace_hook(addr);
 }
 
 /* DIVAEX_SNAP=<ms>,<ms>,... y DIVAEX_SNAP_PAT=<v>,<v>,...: fotografía la RAM del juego
@@ -437,7 +354,6 @@ static int g_test_mode;
 
 static unsigned __stdcall watchdog(void *arg) {
     (void)arg;
-    const int adx_debug = getenv("DIVAEX_ADX") != NULL;
     const char *prof_env = getenv("DIVAEX_PROF_AT");   /* ms: cuándo empezar a contar funciones */
     const ULONGLONG prof_at = prof_env ? (ULONGLONG)atoi(prof_env) : 0;
     int prof_started = 0;
@@ -489,7 +405,6 @@ static unsigned __stdcall watchdog(void *arg) {
             char shot[1100];
             snprintf(shot, sizeof shot, "%s/frame_%06llums.ppm", g_data_dir,
                      (unsigned long long)(now - g_started_ms));
-            if (adx_debug) adx_report();
             /* DIVAEX_PEEK=<dirección hex>,<bytes>: vuelca esa memoria del juego cada 5 s
              * (palabras y, al lado, las mismas como float). */
             const char *peek = getenv("DIVAEX_PEEK");
@@ -526,7 +441,6 @@ static unsigned __stdcall watchdog(void *arg) {
             fprintf(stderr, "[host] fin de la prueba (%u s)\n", g_seconds);
             sampler_dump("sample.txt");
             if (getenv("DIVAEX_WATCH")) psp_mem_watch_dump();   /* últimos escritores (build de traza) */
-            input_queries_dump();
             if (cpu_marked) cpu_report(stderr);
             if (getenv("DIVAEX_DUMP")) { psp_threadman_dump(stderr); psp_threadman_dump_times(stderr); psp_hle_dump_counts(stderr, 60); psp_hle_dump_recent(stderr); if (prof_started) psp_prof_dump(stderr, 0); }
             fflush(NULL);

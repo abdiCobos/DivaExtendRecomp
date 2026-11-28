@@ -1,0 +1,49 @@
+From 2884916e06485ac6561922abac77d425694f2903 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 14:35:48 -0700
+Subject: [PATCH] Test: the texture hash changes when any single word of a big
+ texture does
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tests/test_raster.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/tests/test_raster.c b/tests/test_raster.c
+index 007f1d1..ee55b7b 100644
+--- a/tests/test_raster.c
++++ b/tests/test_raster.c
+@@ -764,6 +764,22 @@ static void test_lighting(void) {
+     CHECK(pixel(240, 136) == 0xFF000000u, "light across the face: no diffuse: 0x%08X", pixel(240, 136));
+ }
+ 
++/* A game may redraw a few texels of a big texture (DIVA extend's song panel: BPM and
++ * stars). A hash of a sample of its words missed that and kept showing the old picture.
++ * Every single word, wherever it is, must change the hash. */
++static void test_texture_hash_sees_one_word(void) {
++    static uint32_t tex[512 * 512];
++    for (uint32_t i = 0; i < 512 * 512; i++) tex[i] = i * 2654435761u;
++    const uint32_t base = psp_render_hash_bytes(tex, sizeof tex);
++    static const uint32_t at[] = { 0, 1, 7, 63, 4097, 131071, 512 * 512 - 1 };
++    for (size_t k = 0; k < sizeof at / sizeof at[0]; k++) {
++        tex[at[k]] ^= 0x00010000u;
++        CHECK(psp_render_hash_bytes(tex, sizeof tex) != base, "changing word %u left the hash unchanged", at[k]);
++        tex[at[k]] ^= 0x00010000u;
++    }
++    CHECK(psp_render_hash_bytes(tex, sizeof tex) == base, "the same bytes gave a different hash");
++}
++
+ int main(void) {
+     if (psp_mem_init() != 0) { printf("memory init failed\n"); return 1; }
+     psp_cpu_reset();
+@@ -789,6 +805,7 @@ int main(void) {
+     test_vertex_flow();
+     test_lighting();
+     test_backend_selection();
++    test_texture_hash_sees_one_word();
+ 
+     /* The same results when the GE runs on its own thread. */
+     psp_ge_set_async(1);
+-- 
+2.53.0.windows.1
+

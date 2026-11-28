@@ -2,7 +2,7 @@
 
 Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native program for **Windows**, then **Android** and **Linux**, with Mexican Spanish and English translations.
 
-> **Status: early research.** Nothing is playable yet. The executable has been decrypted and analyzed, and work on the runtime has started. Progress is logged in [`docs/progreso.md`](docs/progreso.md), in Spanish.
+> **Status: playable on Windows, in testing.** Songs, menus, saves, DIVA Room, the shop and Edit mode work, at the original 30 FPS, even on an integrated GPU. There is no ready-made package yet: preparing the game still needs the development toolchain. Progress is logged in [`docs/progreso.md`](docs/progreso.md), in Spanish.
 
 ## You need your own copy of the game
 
@@ -16,7 +16,7 @@ The game's MIPS (Allegrex) code is translated ahead of time into C with [pspreco
 |---|---|---|
 | `scripts/` | Project tools: CPK reader, PRX inspector, NID coverage, decryptor front-end | Yes |
 | `docs/` | Reverse-engineering notes (no game data) | Yes |
-| `src/` | Port host and runtime additions (coming) | Yes |
+| `src/` | Port host (window, sound, options) and the launcher | Yes |
 | `game/`, `build/`, `refs/`, `tools/` | Your dump, generated code, cloned references, downloaded tools | **No** |
 
 ## Credits
@@ -36,4 +36,4 @@ This project is made with help from AI (Claude, by Anthropic), directed and test
 
 # DivaExtendRecomp (español)
 
-Recompilación estática de *Hatsune Miku: Project DIVA extend* (PSP) a un programa nativo para Windows, después Android y Linux, con traducción al español de México y al inglés. **Todavía no se puede jugar.** Necesitas tu propia copia del juego: este repositorio no incluye archivos del juego, claves ni código generado a partir de él.
+Recompilación estática de *Hatsune Miku: Project DIVA extend* (PSP) a un programa nativo para Windows, después Android y Linux, con traducción al español de México y al inglés. **Ya se juega en Windows, en pruebas:** canciones, menús, partidas guardadas, DIVA Room, tienda y modo Edit, a 30 FPS. Todavía no hay un paquete listo: preparar el juego necesita las herramientas de desarrollo. Necesitas tu propia copia del juego: este repositorio no incluye archivos del juego, claves ni código generado a partir de él.

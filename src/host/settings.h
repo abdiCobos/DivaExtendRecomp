@@ -17,5 +17,7 @@ extern divaex_settings g_settings;
 
 /* Lee el archivo (y lo crea con los valores por defecto si no existe). */
 void settings_load(const char *data_dir);
+/* Escribe g_settings en el archivo, con los comentarios. Lo usa el launcher. */
+void settings_save(const char *data_dir);
 
 #endif
