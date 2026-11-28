@@ -180,6 +180,19 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: tutorial, Extra e importación de datos
+
+- **Tutorial (チュートリアル):** funciona completo con la partida del usuario: la canción levan Polkka, la pantalla de título y la pizarra con △○×□, las flechas y las notas dobles.
+- **Extra (エクストラ):** muestra «インポートデータをロードできませんでした» (no hay datos importados), lo correcto sin importación. No intenta leer nada.
+- **Importar datos adicionales** (オプション → 追加データインポート):
+  - Las categorías son ritmo/PV, módulos, temas e ítems del cuarto. Al confirmar, el juego busca el contenido descargable de *DIVA 2nd* con `getstat` en `ms0:/PSP/GAME/ULJM05681/B/000.EDAT` … `024.EDAT`.
+  - Sin esos archivos dice «追加データが読み込めませんでした», el comportamiento normal.
+  - **Hueco conocido:** con esos archivos, los `.EDAT` van cifrados y el juego usaría `sceNpDrmEdataSetupKey` y `sceIoIoctl` (descifrado al leer), que aún no existen en el runtime. Solo importa si alguien tiene ese contenido de DIVA 2nd.
+- **Heurísticas del renderizador GL heredadas de DIVA 1** (velo de pausa, resultados, combo, pie de pantalla, notas de mods): inactivas aquí.
+  - Dependen de `g_wide`, `g_dim_percent` o de carpetas de mods (`g_note_dir`, `pieces.txt`), y este host no activa ninguna.
+  - La única que corre siempre es `screen_copy_drawn`, que sustituye una «copia de pantalla» de 512×512 en RAM que el GL nunca rellenó por el fotograma real. Es genérica y sirve igual en extend.
+- `PSPRECOMP_TRACE_IO=1` registra cada operación de archivos del juego (`io: getstat/open …`): así se encontró la ruta de importación.
+
 ## 2026-11-28: resto de la auditoría
 
 - **Herramientas de investigaciones cerradas, fuera.**
