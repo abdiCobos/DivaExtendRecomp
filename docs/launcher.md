@@ -68,7 +68,7 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
      6. `scripts\build.ps1` (compila).
    - Verificado por línea de comandos: `--reloc` coincide con Python, y `--extract` saca los 26 archivos con el mismo tamaño y hash que 7-Zip en 22 s.
    - **Cambio de tecnología:** Win32 nativo en vez de SDL3, porque SDL3 no trae controles (botones, listas) y es lo más ligero en Windows. Para Android habrá una pantalla propia.
-   - **Pendiente para distribuirlo a otros PCs:** incluir `allegrexrecomp.exe`, `prxdec.exe`, el runtime y el host ya compilados y Zig portátil, para no depender de Python, CMake ni Ninja (hoy `build.ps1` usa el toolchain de desarrollo).
+   - **Paquete para otros PC (2026-11-28):** `scripts/package.ps1` arma `build\package\DivaExtendRecomp-<versión>.zip` (1 MB). Detalle en `docs/progreso.md`.
    - **Interfaz nueva (2026-11-18)**, a petición del usuario («muy feo, muy estático»). Ventana fija de 960×540 dibujada a mano en un búfer de 32 bits (GDI para el texto, WIC para los PNG). No usa librerías externas.
      - **Fondo:** el arte del juego (`PIC1.PNG`) a pantalla completa con un velo oscuro. Sin ISO, un degradado turquesa.
      - **Arte:** se saca **de la ISO del usuario** al elegirla, a `game\data\launcher\`, o de `game\jp\PSP_GAME\` si ya está extraída. Nunca se distribuye ni se sube a git.

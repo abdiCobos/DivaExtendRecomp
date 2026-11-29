@@ -180,6 +180,29 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: paquete para otros PC e ícono
+
+**Paquete** (`scripts/package.ps1` → `build\package\DivaExtendRecomp-0.1.zip`, 1,1 MB; 2,5 MB descomprimido):
+- **Contenido:** el launcher (`DivaExtendRecomp.exe`), `bin\allegrexrecomp.exe`, `bin\xdelta3.exe`, las cabeceras y `libpsprecomp.a` del runtime (`sdk\include`, `sdk\lib`), los objetos del host y el ícono (`sdk\host`), `sdk\hooks.txt`, y LEEME, AVISOS y licencias (`scripts\paquete`, `docs\licencias`).
+- **Nada del juego:** el script se niega a empaquetar ISO, CPK, EDAT, ELF, PMF, xdelta, C generado o EBOOT. Y se comprobó que ni el launcher, ni el runtime, ni allegrexrecomp llevan la clave KIRK1.
+- **Lo que no se distribuye se descarga al preparar el juego** (decidido con el usuario), desde su sitio oficial y comprobando su SHA256:
+  - **pspdecrypt 1.0** (GPL-3, lleva las claves de PSP), del GitHub de John-K. Descifra igual que nuestro `prxdec`: mismo SHA1.
+  - **Zig 0.17.1** (100 MB), de ziglang.org.
+
+**El launcher en modo paquete** (lo reconoce porque existe `sdk\lib\libpsprecomp.a`). «Preparar juego» cambia tres pasos:
+- **Descifrar** con pspdecrypt.
+- **Generar el C** con allegrexrecomp y los hooks de `hooks.txt`. Ahora `scripts\regen.ps1` también los lee de `src\host\hooks.txt`: una sola lista.
+- **Compilar** con Zig, un proceso por núcleo, saltando los `.o` al día, y **enlazar** con un archivo de respuesta (rutas con `/`, porque clang trata `\` como escape).
+- El modo de desarrollo sigue con CMake.
+- `DivaExtendRecomp --prepare <iso>` hace lo mismo sin ventana.
+
+**Probado en una carpeta limpia:** «Preparar juego» completo en 3 min 10 s, con las dos descargas y los 373 archivos. Volver a prepararlo tarda 12 s. El juego compilado así va a 29,8 FPS hasta la lista de canciones, sin errores.
+- La instalación ocupa unos 400 MB de Zig (`tools`) y unos 620 MB de C generado y objetos (`build`), además del juego extraído.
+
+**Ícono** (pedido por el usuario): `scripts/icono.py` genera `assets/icono.ico` y `.png`.
+- **Diseño original,** sin arte del juego ni de la personaje: cuadrado redondeado en degradado turquesa (#39C5BB), nota musical blanca con la bandera rosa (#E4007F) y destellos.
+- **Lleva el ícono:** el launcher y el juego, como recurso de Windows (`src/recursos/icono.rc`, que compila `zig rc` desde CMake). En la ventana del juego lo pone el runtime (parche `0020`: `LoadIcon` del recurso 1). En el paquete va en `sdk\host\icono.res`.
+
 ## 2026-11-28: 60 FPS en la gráfica integrada y en el DIVA Room (C1 terminado)
 
 | Prueba | 30 FPS | 60 FPS |

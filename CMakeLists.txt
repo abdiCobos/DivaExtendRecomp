@@ -14,12 +14,23 @@ set(PSPRECOMP_DIR "${CMAKE_SOURCE_DIR}/refs/Rhalekey_psprecomp-diva" CACHE PATH 
 set(PSPRECOMP_REAL_THREADS ON CACHE BOOL "El juego necesita hilos reales" FORCE)
 add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 
+# Ícono del launcher y del juego (assets/icono.ico, de scripts/icono.py) como recurso de Windows.
+# Lo compila «zig rc»; el Python del toolchain está junto a zcc.cmd.
+get_filename_component(DIVAEX_TC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+set(DIVAEX_ICON_RES "${CMAKE_BINARY_DIR}/icono.res")
+add_custom_command(OUTPUT ${DIVAEX_ICON_RES}
+    COMMAND "${DIVAEX_TC_DIR}/python.exe" -m ziglang rc /fo "${DIVAEX_ICON_RES}" icono.rc
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/src/recursos"
+    DEPENDS "${CMAKE_SOURCE_DIR}/src/recursos/icono.rc" "${CMAKE_SOURCE_DIR}/assets/icono.ico"
+    VERBATIM)
+set_source_files_properties(${DIVAEX_ICON_RES} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+
 # Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
 if(WIN32)
-    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c)
+    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c ${DIVAEX_ICON_RES})
     target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE)
     target_link_options(diva_launcher PRIVATE -municode)
-    target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid)
+    target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid urlmon)
 endif()
 
 # Prueba de src/dlc (ctest, o test_dlc <carpeta> para revisar .EDAT reales).
@@ -50,7 +61,7 @@ if(DIVAEX_GEN)
     endif()
 
     function(divaex_game name)
-        add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c
+        add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c ${DIVAEX_ICON_RES}
                        $<TARGET_OBJECTS:divaex_gen>)
         target_include_directories(${name} PRIVATE "${DIVAEX_GEN_DIR}")
         target_link_libraries(${name} PRIVATE psprecomp winmm gdi32 user32 dbghelp)

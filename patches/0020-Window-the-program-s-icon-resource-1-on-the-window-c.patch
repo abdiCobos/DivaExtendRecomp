@@ -1,0 +1,26 @@
+From 6225fcbe9c2d3c3c83478907a0d335f20b24e18f Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 21:59:42 -0700
+Subject: [PATCH] Window: the program's icon (resource 1) on the window class
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/window.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/window.c b/src/window.c
+index 3d58713..1f2d9ef 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -388,6 +388,8 @@ static DWORD WINAPI window_main(LPVOID arg) {
+     wc.lpfnWndProc = proc;
+     wc.hInstance = GetModuleHandleA(NULL);
+     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
++    /* The program's own icon (resource 1), if it was linked with one: title bar and taskbar. */
++    wc.hIcon = LoadIconA(wc.hInstance, MAKEINTRESOURCEA(1));
+     wc.lpszClassName = "psprecomp_window";
+     RegisterClassA(&wc);
+ 
+-- 
+2.53.0.windows.1
+

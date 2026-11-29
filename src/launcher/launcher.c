@@ -22,6 +22,7 @@
 #include <bcrypt.h>
 #include <objbase.h>
 #include <wincodec.h>
+#include <urlmon.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -69,6 +70,8 @@ static int find_root(void) {
         path_join(a, MAX_PATH, g_root, L"CMakeLists.txt");
         path_join(b, MAX_PATH, g_root, L"scripts\\build.ps1");
         if (file_exists(a) && file_exists(b)) return 1;
+        path_join(a, MAX_PATH, g_root, L"sdk\\lib\\libpsprecomp.a");   /* paquete para otros PC */
+        if (file_exists(a)) return 1;
     }
     return 0;
 }
@@ -102,12 +105,13 @@ static void mkdirs(const wchar_t *path) {
 
 /* ---- paso 1: SHA1 de la ISO (BCrypt) ----------------------------------- */
 
-static int sha1_file(const wchar_t *path, char out_hex[41]) {
+/* Hash de un archivo en hexadecimal (mayúsculas). progress: escribe el avance en el registro. */
+static int hash_file(const wchar_t *path, LPCWSTR algorithm, ULONG dig_len, char *out_hex, int progress) {
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     if (f == INVALID_HANDLE_VALUE) return 0;
     BCRYPT_ALG_HANDLE alg = NULL; BCRYPT_HASH_HANDLE h = NULL;
     int ok = 0;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA1_ALGORITHM, NULL, 0) == 0 &&
+    if (BCryptOpenAlgorithmProvider(&alg, algorithm, NULL, 0) == 0 &&
         BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0) == 0) {
         static uint8_t buf[1 << 20];
         DWORD got;
@@ -117,11 +121,11 @@ static int sha1_file(const wchar_t *path, char out_hex[41]) {
             BCryptHashData(h, buf, got, 0);
             done += got;
             int pct = (int)(done * 100 / (uint64_t)size.QuadPart);
-            if (pct / 10 != last_pct / 10) { last_pct = pct; logf_(L"  verificando... %d%%", pct); }
+            if (progress && pct / 10 != last_pct / 10) { last_pct = pct; logf_(L"  verificando... %d%%", pct); }
         }
-        uint8_t dig[20];
-        if (BCryptFinishHash(h, dig, 20, 0) == 0) {
-            for (int i = 0; i < 20; i++) sprintf(out_hex + i * 2, "%02X", dig[i]);
+        uint8_t dig[64];
+        if (dig_len <= sizeof dig && BCryptFinishHash(h, dig, dig_len, 0) == 0) {
+            for (ULONG i = 0; i < dig_len; i++) sprintf(out_hex + i * 2, "%02X", dig[i]);
             ok = 1;
         }
     }
@@ -130,6 +134,8 @@ static int sha1_file(const wchar_t *path, char out_hex[41]) {
     CloseHandle(f);
     return ok;
 }
+
+static int sha1_file(const wchar_t *path, char out_hex[41]) { return hash_file(path, BCRYPT_SHA1_ALGORITHM, 20, out_hex, 1); }
 
 /* ---- paso 2: extraer la ISO (ISO9660, solo PSP_GAME) -------------------- */
 
@@ -341,6 +347,158 @@ static DWORD run_logged(const wchar_t *cmdline, const wchar_t *cwd) {
     return code;
 }
 
+/* ---- modo paquete: preparar sin herramientas de desarrollo -------------------
+ * El paquete trae el launcher, allegrexrecomp, el runtime ya compilado (sdk\lib) y los objetos
+ * del host (sdk\host). Lo que no se distribuye se descarga de su sitio oficial la primera vez y
+ * se comprueba su SHA256: pspdecrypt (GPL, lleva las claves de PSP) y el compilador Zig. */
+#define PSPDECRYPT_URL    L"https://github.com/John-K/pspdecrypt/releases/download/1.0/pspdecrypt-1.0-windows.zip"
+#define PSPDECRYPT_SHA256 "B915E4CE30F4E0309C71B7044584A466BE17A181F889F40BCC7F6FD82BA2D045"
+#define ZIG_URL           L"https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip"
+#define ZIG_SHA256        "B03F477A1943673E02ACA0F570E8030DFFD536CE1F45CBC4D3326EC31159562E"
+#define ZIG_DIR           L"tools\\zig\\zig-x86_64-windows-0.17.1"
+
+static int package_mode(void) {
+    wchar_t p[MAX_PATH];
+    path_join(p, MAX_PATH, g_root, L"sdk\\lib\\libpsprecomp.a");
+    return file_exists(p);
+}
+
+/* Descarga url a zip (si no está ya, con el hash correcto) y la descomprime en dir. */
+static int fetch_tool(const wchar_t *url, const char *sha256, const wchar_t *dir, const wchar_t *zip_name) {
+    wchar_t zip[MAX_PATH], sys[MAX_PATH], cmd[3 * MAX_PATH];
+    char hex[65] = { 0 };
+    mkdirs(dir);
+    path_join(zip, MAX_PATH, dir, zip_name);
+    if (!file_exists(zip) || !hash_file(zip, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) || strcmp(hex, sha256)) {
+        logf_(L"  descargando %s ...", url);
+        if (FAILED(URLDownloadToFileW(NULL, url, zip, 0, NULL))) { logf_(L"ERROR: no se pudo descargar (¿hay internet?)."); return 0; }
+        if (!hash_file(zip, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) || strcmp(hex, sha256)) {
+            logf_(L"ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa.");
+            DeleteFileW(zip);
+            return 0;
+        }
+    }
+    GetSystemDirectoryW(sys, MAX_PATH);
+    _snwprintf(cmd, 3 * MAX_PATH, L"\"%s\\tar.exe\" -xf \"%s\" -C \"%s\"", sys, zip, dir);
+    return run_logged(cmd, dir) == 0;
+}
+
+/* allegrexrecomp emit con los hooks de sdk\hooks.txt (los mismos que usa scripts\regen.ps1). */
+static int emit_c(const wchar_t *elf) {
+    wchar_t hooks[MAX_PATH], tool[MAX_PATH], out[MAX_PATH];
+    static wchar_t cmd[8192];
+    path_join(hooks, MAX_PATH, g_root, L"sdk\\hooks.txt");
+    path_join(tool, MAX_PATH, g_root, L"bin\\allegrexrecomp.exe");
+    path_join(out, MAX_PATH, g_root, L"build\\generated");
+    mkdirs(out);
+    int n = _snwprintf(cmd, 8192, L"\"%s\" emit \"%s\" \"%s\" divaex", tool, elf, out);
+    FILE *f = _wfopen(hooks, L"r");
+    if (!f) { logf_(L"ERROR: falta sdk\\hooks.txt."); return 0; }
+    char line[256];
+    while (fgets(line, sizeof line, f) && n < 8000) {
+        char *c = strchr(line, '#'); if (c) *c = 0;
+        char addr[16] = "";
+        if (sscanf(line, " %15[0-9A-Fa-f]", addr) == 1) n += _snwprintf(cmd + n, 8192 - n, L" --hook %S", addr);
+    }
+    fclose(f);
+    return run_logged(cmd, g_root) == 0;
+}
+
+/* Compila cada build\generated\*.c a build\obj\*.o con Zig, en paralelo (uno por núcleo), y
+ * enlaza build\game\diva_extend.exe con el runtime y los objetos del host del paquete. */
+static int compile_game(void) {
+    wchar_t zig[MAX_PATH], gen[MAX_PATH], obj[MAX_PATH], inc[MAX_PATH], pat[MAX_PATH], exe_dir[MAX_PATH];
+    path_join(zig, MAX_PATH, g_root, ZIG_DIR L"\\zig.exe");
+    path_join(gen, MAX_PATH, g_root, L"build\\generated");
+    path_join(obj, MAX_PATH, g_root, L"build\\obj");
+    path_join(inc, MAX_PATH, g_root, L"sdk\\include");
+    path_join(exe_dir, MAX_PATH, g_root, L"build\\game");
+    mkdirs(obj); mkdirs(exe_dir);
+    /* la lista de archivos */
+    static wchar_t names[1024][64];
+    int total = 0;
+    path_join(pat, MAX_PATH, gen, L"*.c");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) { logf_(L"ERROR: no hay C generado en build\\generated."); return 0; }
+    do { if (total < 1024) wcsncpy(names[total++], fd.cFileName, 63); } while (FindNextFileW(h, &fd));
+    FindClose(h);
+
+    SYSTEM_INFO si; GetSystemInfo(&si);
+    int jobs = (int)si.dwNumberOfProcessors;
+    if (jobs < 1) jobs = 1;
+    if (jobs > 16) jobs = 16;
+    HANDLE run[16]; int run_idx[16], nrun = 0, next = 0, done = 0, failed = -1, last_pct = -1;
+    while ((next < total || nrun) && failed < 0) {
+        while (nrun < jobs && next < total) {
+            const int i = next++;
+            wchar_t src[MAX_PATH], o[MAX_PATH], cmd[4 * MAX_PATH];
+            path_join(src, MAX_PATH, gen, names[i]);
+            path_join(o, MAX_PATH, obj, names[i]);
+            wcscpy(o + wcslen(o) - 1, L"o");   /* .c -> .o */
+            WIN32_FILE_ATTRIBUTE_DATA as, ao;   /* ya compilado y más nuevo que su .c: se salta */
+            if (GetFileAttributesExW(o, GetFileExInfoStandard, &ao) && GetFileAttributesExW(src, GetFileExInfoStandard, &as) &&
+                CompareFileTime(&ao.ftLastWriteTime, &as.ftLastWriteTime) > 0) { done++; continue; }
+            _snwprintf(cmd, 4 * MAX_PATH,
+                       L"\"%s\" cc -O2 -w -std=gnu11 -fno-sanitize=undefined -fwrapv -fno-strict-aliasing -DNDEBUG "
+                       L"-DPSPRECOMP_REAL_THREADS=1 -DPSPRECOMP_FAST_MEMORY -I\"%s\" -I\"%s\" -c \"%s\" -o \"%s\"",
+                       zig, gen, inc, src, o);
+            STARTUPINFOW st = { sizeof st };
+            PROCESS_INFORMATION pi;
+            if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL, g_root, &st, &pi)) {
+                logf_(L"ERROR: no se pudo ejecutar Zig."); failed = i; break;
+            }
+            CloseHandle(pi.hThread);
+            run[nrun] = pi.hProcess; run_idx[nrun] = i; nrun++;
+        }
+        if (!nrun) break;
+        const DWORD w = WaitForMultipleObjects((DWORD)nrun, run, FALSE, INFINITE);
+        const int k = (int)(w - WAIT_OBJECT_0);
+        if (k < 0 || k >= nrun) { failed = 0; break; }
+        DWORD code = 1;
+        GetExitCodeProcess(run[k], &code);
+        CloseHandle(run[k]);
+        if (code) failed = run_idx[k];
+        run[k] = run[nrun - 1]; run_idx[k] = run_idx[nrun - 1]; nrun--;
+        done++;
+        const int pct = done * 100 / total;
+        if (pct / 10 != last_pct / 10) { last_pct = pct; logf_(L"  compilando... %d%% (%d de %d)", pct, done, total); }
+    }
+    for (int k = 0; k < nrun; k++) { WaitForSingleObject(run[k], INFINITE); CloseHandle(run[k]); }
+    if (failed >= 0) {
+        logf_(L"ERROR: falló la compilación de %s.", names[failed]);
+        return 0;
+    }
+
+    /* enlace: la lista va en un archivo de respuesta (con / : clang trata \ como escape ahí) */
+    wchar_t rsp[MAX_PATH], exe[MAX_PATH], cmd[4 * MAX_PATH];
+    path_join(rsp, MAX_PATH, g_root, L"build\\link.rsp");
+    path_join(exe, MAX_PATH, exe_dir, L"diva_extend.exe");
+    FILE *r = _wfopen(rsp, L"w");
+    if (!r) return 0;
+    char u8[1024];
+    #define RSP_PATH(w) do { WideCharToMultiByte(CP_UTF8, 0, (w), -1, u8, sizeof u8, NULL, NULL); \
+        for (char *c = u8; *c; c++) if (*c == '\\') *c = '/'; fprintf(r, "\"%s\"\n", u8); } while (0)
+    for (int i = 0; i < total; i++) { wchar_t o[MAX_PATH]; path_join(o, MAX_PATH, obj, names[i]); wcscpy(o + wcslen(o) - 1, L"o"); RSP_PATH(o); }
+    wchar_t host[MAX_PATH];
+    path_join(pat, MAX_PATH, g_root, L"sdk\\host\\*.obj");
+    h = FindFirstFileW(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do { path_join(host, MAX_PATH, g_root, L"sdk\\host"); path_join(host, MAX_PATH, host, fd.cFileName); RSP_PATH(host); } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    path_join(host, MAX_PATH, g_root, L"sdk\\host\\icono.res");   /* el ícono del juego */
+    if (file_exists(host)) RSP_PATH(host);
+    path_join(host, MAX_PATH, g_root, L"sdk\\lib\\libpsprecomp.a"); RSP_PATH(host);
+    #undef RSP_PATH
+    fputs("-lwinmm -lgdi32 -luser32 -ldbghelp -lxinput9_1_0 -lws2_32 -liphlpapi -lopengl32 -lkernel32 -lwinspool "
+          "-lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32\n", r);
+    fclose(r);
+    logf_(L"  enlazando...");
+    _snwprintf(cmd, 4 * MAX_PATH, L"\"%s\" cc -O2 -Wl,--stack,67108864 @\"%s\" -o \"%s\"", zig, rsp, exe);
+    return run_logged(cmd, g_root) == 0 && file_exists(exe);
+}
+
 /* ---- preparar el juego (hilo de trabajo) -------------------------------- */
 
 static DWORD WINAPI prepare_thread(LPVOID arg) {
@@ -367,21 +525,45 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     if (!extract_iso(g_iso_path, jp)) { logf_(L"ERROR: falló la extracción."); goto done; }
 
     logf_(L"[3/6] Descifrando el EBOOT...");
-    path_join(tool, MAX_PATH, g_root, L"build\\prxdec\\prxdec.exe");
-    if (!file_exists(tool)) { logf_(L"ERROR: falta build\\prxdec\\prxdec.exe (ver docs/progreso.md)."); goto done; }
-    _snwprintf(cmd, 2048, L"\"%s\" \"%s\" \"%s\"", tool, eboot, dec);
-    if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
+    const int pkg = package_mode();
+    if (pkg) {   /* pspdecrypt oficial (GitHub de John-K), descargado y verificado */
+        wchar_t dir[MAX_PATH];
+        path_join(dir, MAX_PATH, g_root, L"tools\\pspdecrypt");
+        path_join(tool, MAX_PATH, dir, L"pspdecrypt.exe");
+        if (!file_exists(tool) && !fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, L"pspdecrypt-1.0-windows.zip")) goto done;
+        _snwprintf(cmd, 2048, L"\"%s\" \"%s\" -o \"%s\"", tool, eboot, dec);
+    } else {
+        path_join(tool, MAX_PATH, g_root, L"build\\prxdec\\prxdec.exe");
+        if (!file_exists(tool)) { logf_(L"ERROR: falta build\\prxdec\\prxdec.exe (ver docs/progreso.md)."); goto done; }
+        _snwprintf(cmd, 2048, L"\"%s\" \"%s\" \"%s\"", tool, eboot, dec);
+    }
+    if (run_logged(cmd, g_root) != 0 || !file_exists(dec)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
 
     logf_(L"[4/6] Reubicando el EBOOT en 0x08804000...");
     if (!relocate_prx(dec, rel)) { logf_(L"ERROR: falló la reubicación."); goto done; }
 
     logf_(L"[5/6] Generando el C del juego...");
-    _snwprintf(cmd, 2048, L"powershell -NoProfile -ExecutionPolicy Bypass -File \"%s\\scripts\\regen.ps1\"", g_root);
-    if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la generación de C."); goto done; }
+    if (pkg) { if (!emit_c(rel)) { logf_(L"ERROR: falló la generación de C."); goto done; } }
+    else {
+        _snwprintf(cmd, 2048, L"powershell -NoProfile -ExecutionPolicy Bypass -File \"%s\\scripts\\regen.ps1\"", g_root);
+        if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la generación de C."); goto done; }
+    }
 
     logf_(L"[6/6] Compilando el port (varios minutos la primera vez)...");
-    _snwprintf(cmd, 2048, L"powershell -NoProfile -ExecutionPolicy Bypass -File \"%s\\scripts\\build.ps1\"", g_root);
-    if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la compilación."); goto done; }
+    if (pkg) {
+        wchar_t zdir[MAX_PATH], zexe[MAX_PATH];
+        path_join(zdir, MAX_PATH, g_root, L"tools\\zig");
+        path_join(zexe, MAX_PATH, g_root, ZIG_DIR L"\\zig.exe");
+        if (!file_exists(zexe)) {
+            logf_(L"  primera vez: el compilador Zig (100 MB) se descarga de ziglang.org.");
+            if (!fetch_tool(ZIG_URL, ZIG_SHA256, zdir, L"zig-x86_64-windows-0.17.1.zip")) goto done;
+            wchar_t zzip[MAX_PATH]; path_join(zzip, MAX_PATH, zdir, L"zig-x86_64-windows-0.17.1.zip"); DeleteFileW(zzip);
+        }
+        if (!compile_game()) goto done;
+    } else {
+        _snwprintf(cmd, 2048, L"powershell -NoProfile -ExecutionPolicy Bypass -File \"%s\\scripts\\build.ps1\"", g_root);
+        if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la compilación."); goto done; }
+    }
 
     logf_(L"Listo: el juego está preparado. Pulsa «Jugar».");
     ok = 1;
@@ -1722,6 +1904,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         }
         return rc;
     }
+    /* Modo de prueba: launcher --prepare <iso> hace «Preparar juego» sin ventana (registro en stdout). */
+    if (args && !wcsncmp(args, L"--prepare ", 10)) {
+        int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argc != 3) return 1;
+        wcsncpy(g_iso_path, argv[2], MAX_PATH - 1);
+        prepare_thread(NULL);
+        return game_ready() ? 0 : 1;
+    }
     /* Modo de prueba: launcher --lang-install <parche.xdelta> instala una traducción sin ventana
      * (usa la ISO recordada en game\data\launcher\iso.txt). */
     if (args && !wcsncmp(args, L"--lang-install ", 15)) {
@@ -1783,7 +1973,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
 
     WNDCLASSW wc = { 0 };
     wc.lpfnWndProc = wndproc; wc.hInstance = inst; wc.lpszClassName = L"DivaExtendLauncher";
-    wc.hCursor = LoadCursor(NULL, IDC_ARROW); wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
+    wc.hCursor = LoadCursor(NULL, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));   /* src/recursos/icono.rc */
     RegisterClassW(&wc);
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT r = { 0, 0, WIN_W, WIN_H };
