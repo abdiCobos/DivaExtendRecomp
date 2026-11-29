@@ -1,0 +1,93 @@
+# Plan: DLC, idiomas, 60 FPS y mods
+
+Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
+
+## Principios
+
+- **El usuario trae sus archivos.** El launcher no descarga ni enlaza contenido: DLC, parches de traducción y mods llegan de fuera, y el launcher solo los valida y organiza.
+- **Nada de eso va a git** (`game/`, `dlc/`, `parche*/`, `*.EDAT`, `*.xdelta` y `*.ppf` están en `.gitignore`).
+- **Nunca se modifica el juego ni la partida.** Todo se aplica como «sustitutos» que carga el port.
+- **La lógica va aparte de la interfaz,** en módulos C sin Win32 (`src/dlc/`, `src/lang/`) y con prueba propia, para reutilizarla en Android.
+
+## Fase A. DLC: pestaña en el launcher
+
+**Lo que se sabe:**
+- **Ruta y formato:** el juego importa `ms0:/PSP/GAME/ULJM05681/<B–H>/NNN.EDAT`. En circulación son CPK sin cifrar, y el port ya los lee (parche 0019).
+- **Contenido por carpeta:**
+
+  | Carpeta | Contenido |
+  |---|---|
+  | B | Canciones (datos y chart) |
+  | D | Audio de esas canciones |
+  | C | Módulos |
+  | E | Temas del cuarto |
+  | F, G, H | Ítems del cuarto (suelo, estante, pared) |
+
+- **Dentro de cada archivo:** `00_attest.txt` lleva su carpeta y número, y `01_name.txt` el nombre (Shift-JIS).
+- **Números escasos:** el paquete de la comunidad trae 274 `.EDAT` para solo 85 números, y 32 pisan el DLC oficial.
+
+**Fases:**
+- **A0. Investigación.**
+  - Cupo de números por carpeta. En B el juego revisa 000–024.
+  - Qué pasa si falta un archivo ya importado.
+  - Si basta con reimportar.
+  - Si se puede cambiar el número de un mod reescribiendo su `00_attest`.
+- **A1. Pestaña «DLC».**
+  - **Biblioteca:** en `game/data/dlc/<paquete>/`. Acepta carpetas o zips (con el `tar.exe` de Windows) y copia solo `ULJM05681/<B–H>/NNN.EDAT` válidos (CPK cuyo `00_attest` coincide con la ruta). Todo lo demás se ignora: `.prx`, `.txt`, `.url`.
+  - **Lista:** por tipo, con el nombre leído del archivo, una casilla y el número que ocupa.
+  - **Choques:** se elige uno por número.
+  - **Aplicar:** enlaces duros en `ms/PSP/GAME/ULJM05681`, y aviso de importar en el juego.
+- **A2** (si A0 lo permite). Mover un mod a un número libre.
+
+## Fase B. Idiomas: paquetes de traducción
+
+**Lo que se sabe** (con la traducción española de Wyrdgirn / R1K4RD, versiones 3.0 y 3.01):
+- **Qué cambia:** dos CPK (`Diva2ExData.cpk` y `Diva2ExStarting.cpk`) y el EBOOT. En el EBOOT cambian unos 120 KB de textos en su sitio y casi nada de código:
+  - 3.0: una instrucción en `0x0891273C`.
+  - 3.01: además, cuatro `addiu a1,a1,…` en `0x0887AC14`, `0x0887C120`, `0x0887D2A0` y `0x089C2DB0`.
+- **Ya funciona sin recompilar:** el port, cargado con la imagen del EBOOT español y los dos CPK, sale en español.
+- **Parches xdelta:** se aplican con `tools/xdelta3` (3.2.2, Apache 2.0, aprobado por el usuario).
+  - La ISO del usuario no es la base exacta del parche (MD5 distinto). Con `-n` (sin comprobar bloques) el resultado es válido: `Diva2ExData.cpk` sale idéntico al de la 3.0.
+
+**Fases:**
+- **B0. Instrucciones cambiadas.**
+  - Con Ghidra: qué hacen las instrucciones cambiadas en el código. Las cuatro de la 3.01 parecen desplazamientos hacia textos.
+  - Aplicarlas en el port con hooks que ajusten el registro, sin regenerar el C, y comprobarlo. Hoy corre la versión japonesa de esas instrucciones.
+  - Comprobar las letras durante la canción.
+- **B1. Formato del paquete de idioma.**
+  - Contenido: carpeta `game/data/lang/<id>/` con `eboot.reloc.elf` (o solo el diff de textos), los CPK sustitutos y `lang.ini` (nombre, autores, versión, hooks de instrucciones).
+  - Carga: el host recibe la imagen del EBOOT del idioma y monta los CPK sobre el disco japonés, sin copiar 1,7 GB.
+- **B2. Launcher: «Idioma».**
+  - Elegir un idioma instalado.
+  - Instalar uno desde un parche `.xdelta`/`.ppf` del usuario: aplicarlo a una copia temporal, validar el resultado contra hashes conocidos, quedarse solo con los archivos que cambian y borrar la ISO temporal.
+- **B3. Nuestra traducción es-MX / inglés.** Mismo formato de paquete.
+  - Textos: los del EBOOT japonés y los de los CPK.
+  - Reutilizar textos de la traducción de la comunidad **solo con permiso de sus autores**. Si no, se traduce desde cero. Ver la skill `traduccion`.
+
+## Fase C. Opción 60 FPS
+
+**Lo que se sabe:** la variante «60fps» del parche cambia una sola instrucción, en `0x08ADC91C`: `lw a0, 0x1F8(s0)` pasa a `ori a0, zero, 1`.
+- **Cómo funciona:** con el campo en 2, el bucle de presentación (función `0x08ADC840`) espera un vblank extra (`0x08BE83B8`), y el juego va a 30 FPS. Con 1 no espera.
+
+**Fases:**
+- **C0. Implementarlo en el host.** Hook en `0x08ADC920` que ponga `a0 = 1` cuando la opción esté activa. Si el C generado guarda ese registro en una variable local, hará falta otra vía.
+- **C1. Medir.**
+  - Que la canción vaya a su velocidad: notas y audio sincronizados, el juicio de notas y la duración.
+  - Los menús y el DIVA Room.
+  - El costo de CPU y GPU, que casi se duplica, en el portátil de pruebas y en la iGPU.
+- **C2. Launcher.** Casilla «60 FPS (experimental)», desactivada por defecto. Los equipos modestos y Android se quedan en 30.
+
+## Fase D. Cargador de mods
+
+Una capa de archivos sustitutos sobre el disco (la misma de B1): charts, modelos, texturas y pantallas de carga de la comunidad, con activar o desactivar y orden de prioridad, como DivaModManager (Mega Mix+, GPL-3.0: solo ideas, nada de código).
+
+## Orden propuesto
+
+1. A0 y B0, que son investigación corta.
+2. C0 y C1: un solo hook. Si funciona, gran valor.
+3. A1 (DLC).
+4. B1 y B2 (idiomas).
+5. D (mods) y B3 (nuestra traducción).
+6. Android.
+
+**Sigue pendiente de Windows:** Ad hoc (necesita red) y empaquetar el launcher para otros PC.
