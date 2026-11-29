@@ -1,0 +1,30 @@
+From f9bfe5fcc07de40329e9b88ef70d4facab6a8c2b Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 17:13:40 -0700
+Subject: [PATCH] sceNpDrmEdataSetupKey: registered, returns 0 (DIVA 2nd DLC
+ .EDAT files in circulation are plain CPK)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/hle/misc.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/hle/misc.c b/src/hle/misc.c
+index 16801d7..c3ccb33 100644
+--- a/src/hle/misc.c
++++ b/src/hle/misc.c
+@@ -525,6 +525,11 @@ void psp_misc_register(void) {
+     psp_hle_register(0x36AA6E91, "sceImpose_driver", "sceImposeSetLanguageMode", hle_Advisory);
+     psp_hle_register(0x469989AD, "scePower", NULL, hle_Advisory);
+     psp_hle_register(0xA1336091, "scePspNpDrm_user", "sceNpDrmSetLicenseeKey", hle_Advisory);
++    /* La importación de DLC de DIVA 2nd la llama en cada .EDAT abierto. Los que circulan
++     * convertidos son CPK sin cifrar y se leen tal cual.
++     * shortcut: un .EDAT cifrado de verdad (cabecera "NPD") se leería sin descifrar y la
++     * importación fallaría; hará falta descifrado PGD/EDATA si aparece uno. */
++    psp_hle_register(0x08D98894, "scePspNpDrm_user", "sceNpDrmEdataSetupKey", hle_Advisory);
+     psp_hle_register(0x092968F4, "Kernel_Library", "sceKernelCpuSuspendIntr", hle_CpuSuspendIntr);
+     psp_hle_register(0xA089ECA4, "Kernel_Library", "sceKernelMemset",         hle_KernelMemset);
+     psp_hle_register(0x1839852A, "Kernel_Library", "sceKernelMemcpy",         hle_KernelMemcpy);
+-- 
+2.53.0.windows.1
+

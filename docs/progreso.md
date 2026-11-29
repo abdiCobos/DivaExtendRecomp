@@ -180,6 +180,23 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: el DLC de DIVA 2nd se importa
+
+- **Archivos:** el usuario consiguió dos paquetes, en `dlc/` (fuera de git: `.gitignore` cubre `/dlc/` y `*.EDAT`).
+  - **`dlc/ULJM05681-2/ULJM05681/{B..H}/NNN.EDAT`:** el DLC de *DIVA 2nd* con la estructura que busca el juego. Según su readme:
+    - Canciones: GO MY WAY!!, relations y otras.
+    - Módulos: uniformes de tiendas y Kasane Teto.
+    - Cuarto e ítems: Idolm@ster.
+  - **`dlc/HMPD2ndExtend-Custom-dlc/`:** DLC hecho por fans, en zips, con un PDF de instrucciones. Sin probar.
+- **Los `.EDAT` no van cifrados:** empiezan con `CPK `, no con la cabecera `NPD`. Lo dice `scripts/edatinfo.py` (nuevo: solo lee las cabeceras).
+- **Importación** (オプション → 追加データインポート → リズムゲーム・PV), con una copia en `build/bench/tour_dlc`:
+  - El juego abre cada `B/NNN.EDAT` (flags `0x40004001`) y llama a `sceNpDrmEdataSetupKey`.
+  - Termina con «追加データのインポートが完了しました» y lista 初音ミクの消失, StargazeR, GO MY WAY!!, relations, 金の聖夜霜雪に朽ちて, 右肩の蝶 -39's Giving Day Edition-, あなたの歌姫 y otras.
+- **Parche `0019`:** `sceNpDrmEdataSetupKey` queda registrada y devuelve 0. Antes salía como «sin implementar», aunque el resultado era el mismo.
+  - `shortcut:` un `.EDAT` cifrado de verdad se leería sin descifrar. Hará falta descifrado PGD/EDATA si aparece uno.
+- **Instalado** en `game/data/ms/PSP/GAME/ULJM05681` (115 archivos, 289 MB), la tarjeta de memoria del usuario.
+- **Sin verificar:** jugar una canción importada en Extra. La secuencia automática se atascó en Opciones; lo prueba el usuario.
+
 ## 2026-11-28: tutorial, Extra e importación de datos
 
 - **Tutorial (チュートリアル):** funciona completo con la partida del usuario: la canción levan Polkka, la pantalla de título y la pizarra con △○×□, las flechas y las notas dobles.

@@ -19,3 +19,8 @@
 
 # Datos locales de Command Code
 /.commandcode/
+
+# Contenido descargable (DLC) del usuario: NUNCA se sube
+/dlc/
+*.EDAT
+*.edat
