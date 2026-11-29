@@ -58,7 +58,8 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - Con Ghidra: qué hacen las instrucciones cambiadas en el código. Las cuatro de la 3.01 parecen desplazamientos hacia textos.
   - Aplicarlas en el port con hooks que ajusten el registro, sin regenerar el C, y comprobarlo. Hoy corre la versión japonesa de esas instrucciones.
   - Comprobar las letras durante la canción.
-- **B1. Formato del paquete de idioma.**
+- **B1 y B2. ✅ Hecho (2026-11-28):** `game\lang\<id>\` con `eboot.reloc.elf`, `disc\` (los archivos traducidos más enlaces duros a `game\jp`) y `lang.ini`. Selector «Idioma» e instalación desde un `.xdelta` (verificado ventana por ventana) o una `.iso` traducida. Pendiente: aplicar con hooks las instrucciones cambiadas (B0), y los parches cuya ISO base no coincide con la del usuario.
+- **B1, descripción original:**
   - Contenido: carpeta `game/data/lang/<id>/` con `eboot.reloc.elf` (o solo el diff de textos), los CPK sustitutos y `lang.ini` (nombre, autores, versión, hooks de instrucciones).
   - Carga: el host recibe la imagen del EBOOT del idioma y monta los CPK sobre el disco japonés, sin copiar 1,7 GB.
 - **B2. Launcher: «Idioma».**

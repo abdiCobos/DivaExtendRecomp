@@ -180,6 +180,31 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: idiomas en el launcher (B1 y B2 del plan)
+
+**Selector «Idioma»** (primera fila de Opciones): «Japonés (original)», las traducciones instaladas y, al final, «Instalar traducción…». También se instala arrastrando un `.xdelta` o una `.iso` traducida a la ventana.
+
+**Cómo funciona** (`lang_thread` en `src/launcher/launcher.c`):
+1. **Aplicar el parche:** un `.xdelta` se aplica a la ISO japonesa del usuario con `tools/xdelta3` y `-n`. La ruta de la ISO se recuerda en `game\data\launcher\iso.txt`. Una `.iso` ya traducida se usa tal cual.
+2. **Verificar** (`xdelta_verify`): se leen las ventanas del parche (VCDIFF) y se compara la suma adler32 de cada una con lo que salió.
+3. **Quedarse solo con lo que cambia:** cada archivo de la ISO resultante que difiere de `game\jp` se copia a `game\lang\<id>\disc\`, salvo `SYSDIR\UPDATE` (la actualización de firmware, que el port no usa).
+   - Si un archivo cae en una ventana que no cuadra, se descarta y se deja el original.
+   - Si el descartado es el EBOOT, la instalación se cancela con una explicación, y no queda nada a medias.
+4. **El EBOOT:** se reubica con `relocate_prx` a `eboot.reloc.elf`.
+5. **El resto del disco:** son enlaces duros a `game\jp`, que no ocupan espacio.
+6. **Jugar con un idioma:** `play()` lanza el juego con `eboot.reloc.elf` y `disc\` del idioma. El juego no necesita saber nada; la opción es `idioma` en `settings.ini`.
+
+**Probado:**
+- **ISO española 3.0 completa:** se instala en 20 s con 7 archivos. El juego arranca entero en español y sin errores: créditos de la traducción, menús y lista de canciones.
+- **Parche 3.01** con la ISO de PSN del usuario: 7 de 215 ventanas no cuadran.
+  - Todas están en la zona del sistema: `UMD_DATA`, `OPNSSMP`, **`EBOOT.BIN`**, `UPDATE`, iconos y `BOOT.BIN`. Los CPK y vídeos cuadran.
+  - El EBOOT 3.01 que sale así tiene 4 bytes en 0 que deberían ser 1. Uno está en la tabla de *inflate* de zlib (`0x08D38724`): el juego no puede descomprimir y llama a `exit()` al arrancar. Encontrado con un hook temporal en `exit()` (`0x089C5EC8`) y devolviendo esos bytes uno a uno.
+  - El instalador ahora lo detecta y se niega.
+  - La ISO base del parche («BAHAMUT», MD5 `4560397f…`) no es la de PSN con el EBOOT descifrado en `BOOT.BIN` ni en `EBOOT.BIN` (probado). La diferencia está en la zona del sistema y no se reconstruyó.
+- **Otros cambios:**
+  - El launcher recuerda la ISO elegida y muestra su nombre en dos líneas.
+  - `diva_launcher --lang-install <parche o iso>` instala sin ventana, para pruebas.
+
 ## 2026-11-28: aviso de guardado e importación automática (descartada por ahora)
 
 - **Aviso «Partida guardada».**

@@ -82,6 +82,12 @@ static void logf_(const wchar_t *fmt, ...) {
     va_end(ap);
     buf[1023] = 0;
     if (g_wnd) PostMessageW(g_wnd, WM_APP_LOG, 0, (LPARAM)_wcsdup(buf));
+    else {   /* modos de prueba sin ventana: a stdout, en UTF-8 */
+        char u8[3200];
+        const int n = WideCharToMultiByte(CP_UTF8, 0, buf, -1, u8, sizeof u8 - 1, NULL, NULL);
+        DWORD put;
+        if (n > 1) { u8[n - 1] = '\n'; WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), u8, (DWORD)n, &put, NULL); }
+    }
 }
 
 static void mkdirs(const wchar_t *path) {
@@ -385,6 +391,343 @@ done:
 }
 
 
+/* ---- idiomas: traducciones instaladas desde un parche .xdelta -------------------- */
+
+/* La ISO elegida se recuerda (game\data\launcher\iso.txt, UTF-16): instalar una traducción la necesita. */
+static void iso_path_file(wchar_t *out) { path_join(out, MAX_PATH, g_root, L"game\\data\\launcher\\iso.txt"); }
+static void remember_iso(void) {
+    wchar_t p[MAX_PATH], d[MAX_PATH];
+    path_join(d, MAX_PATH, g_root, L"game\\data\\launcher"); mkdirs(d);
+    iso_path_file(p);
+    FILE *f = _wfopen(p, L"wb");
+    if (f) { fwrite(g_iso_path, sizeof(wchar_t), wcslen(g_iso_path), f); fclose(f); }
+}
+static void recall_iso(void) {
+    wchar_t p[MAX_PATH];
+    iso_path_file(p);
+    FILE *f = _wfopen(p, L"rb");
+    if (!f) return;
+    const size_t n = fread(g_iso_path, sizeof(wchar_t), MAX_PATH - 1, f);
+    fclose(f);
+    g_iso_path[n] = 0;
+    if (!file_exists(g_iso_path)) g_iso_path[0] = 0;
+}
+
+/* Idiomas instalados: game\lang\<id>\ con lang.ini ("nombre = ..."), eboot.reloc.elf y disc\. */
+#define MAX_LANGS 8
+static char g_lang_id[MAX_LANGS][32];
+static wchar_t g_lang_name[MAX_LANGS][64];
+static int g_nlangs;
+
+static void scan_langs(void) {
+    g_nlangs = 0;
+    wchar_t pat[MAX_PATH];
+    path_join(pat, MAX_PATH, g_root, L"game\\lang\\*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.cFileName[0] == L'.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || g_nlangs == MAX_LANGS) continue;
+        wchar_t dir[MAX_PATH], ini[MAX_PATH], elf[MAX_PATH];
+        path_join(dir, MAX_PATH, g_root, L"game\\lang");
+        path_join(dir, MAX_PATH, dir, fd.cFileName);
+        path_join(ini, MAX_PATH, dir, L"lang.ini");
+        path_join(elf, MAX_PATH, dir, L"eboot.reloc.elf");
+        if (!file_exists(elf) || WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, g_lang_id[g_nlangs], 32, NULL, NULL) <= 0) continue;
+        wcsncpy(g_lang_name[g_nlangs], fd.cFileName, 63);
+        FILE *f = _wfopen(ini, L"rb");
+        if (f) {
+            char line[256];
+            while (fgets(line, sizeof line, f))
+                if (!strncmp(line, "nombre = ", 9)) {
+                    line[strcspn(line, "\r\n")] = 0;
+                    MultiByteToWideChar(CP_UTF8, 0, line + 9, -1, g_lang_name[g_nlangs], 64);
+                }
+            fclose(f);
+        }
+        g_nlangs++;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+/* Posición del idioma elegido en la lista (0 = japonés original). */
+static int lang_index(void) {
+    for (int i = 0; i < g_nlangs; i++) if (!strcmp(g_lang_id[i], g_settings.lang)) return i + 1;
+    return 0;
+}
+
+/* Si dos archivos tienen los mismos bytes. */
+static int same_bytes(const wchar_t *a, const wchar_t *b) {
+    HANDLE fa = CreateFileW(a, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    HANDLE fb = CreateFileW(b, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    int same = fa != INVALID_HANDLE_VALUE && fb != INVALID_HANDLE_VALUE;
+    LARGE_INTEGER sa, sb;
+    if (same) same = GetFileSizeEx(fa, &sa) && GetFileSizeEx(fb, &sb) && sa.QuadPart == sb.QuadPart;
+    static uint8_t ba[1 << 20], bb[1 << 20];
+    while (same) {
+        DWORD ga = 0, gb = 0;
+        if (!ReadFile(fa, ba, sizeof ba, &ga, NULL) || !ReadFile(fb, bb, sizeof bb, &gb, NULL) || ga != gb) { same = 0; break; }
+        if (!ga) break;
+        same = !memcmp(ba, bb, ga);
+    }
+    if (fa != INVALID_HANDLE_VALUE) CloseHandle(fa);
+    if (fb != INVALID_HANDLE_VALUE) CloseHandle(fb);
+    return same;
+}
+
+/* Disco del idioma: cada archivo de game\jp como enlace duro, salvo los que trae la traducción,
+ * que ya están copiados en disc\. Así no se duplican los 1,7 GB. */
+static void link_tree(const wchar_t *from, const wchar_t *to) {
+    wchar_t pat[MAX_PATH];
+    path_join(pat, MAX_PATH, from, L"*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    mkdirs(to);
+    do {
+        if (fd.cFileName[0] == L'.') continue;
+        wchar_t a[MAX_PATH], b[MAX_PATH];
+        path_join(a, MAX_PATH, from, fd.cFileName);
+        path_join(b, MAX_PATH, to, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) link_tree(a, b);
+        else if (!file_exists(b) && !CreateHardLinkW(b, a, NULL)) CopyFileW(a, b, TRUE);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+/* ---- verificar un parche xdelta (VCDIFF, RFC 3284) ----------------------------------
+ * Cada ventana del parche trae la suma adler32 de lo que debe producir. Aplicado con -n sobre una
+ * ISO que no es exactamente la del autor, lo que sale de una ventana que no cuadra puede tener
+ * bytes mal (con la española 3.01 y una ISO de PSN: la zona del sistema, EBOOT incluido; los datos
+ * del juego cuadran todos). Esos tramos se apuntan para no instalar lo que caiga en ellos. */
+#define MAX_BAD 256
+static uint64_t g_bad_from[MAX_BAD], g_bad_to[MAX_BAD];
+static int g_nbad;
+
+static int vc_varint(FILE *f, uint64_t *v) {
+    *v = 0;
+    for (int i = 0; i < 10; i++) {
+        const int c = fgetc(f);
+        if (c < 0) return -1;
+        *v = *v << 7 | (uint64_t)(c & 0x7F);
+        if (!(c & 0x80)) return 0;
+    }
+    return -1;
+}
+
+/* Devuelve cuántas ventanas no cuadran, o -1 si no pudo leer el parche o el resultado. */
+static int xdelta_verify(const wchar_t *patch, const wchar_t *out) {
+    FILE *p = _wfopen(patch, L"rb"), *o = _wfopen(out, L"rb");
+    static uint8_t buf[1 << 20];
+    uint8_t h[5];
+    uint64_t n, at = 0;
+    int bad = -1;
+    g_nbad = 0;
+    if (!p || !o || fread(h, 1, 5, p) != 5 || h[0] != 0xD6 || h[1] != 0xC3 || h[2] != 0xC4) goto end;
+    if (h[4] & 1) fgetc(p);                                                          /* compresor secundario */
+    if ((h[4] & 2) && (vc_varint(p, &n) || _fseeki64(p, (long long)n, SEEK_CUR))) goto end;   /* tabla de códigos */
+    if ((h[4] & 4) && (vc_varint(p, &n) || _fseeki64(p, (long long)n, SEEK_CUR))) goto end;   /* cabecera de la aplicación */
+    bad = 0;
+    for (;;) {
+        const int wi = fgetc(p);
+        if (wi < 0) break;
+        uint64_t seg, pos, dlen, tlen, dsz, isz, asz;
+        if ((wi & 3) && (vc_varint(p, &seg) || vc_varint(p, &pos))) { bad = -1; break; }
+        if (vc_varint(p, &dlen)) { bad = -1; break; }
+        const long long start = _ftelli64(p);
+        if (vc_varint(p, &tlen) || fgetc(p) < 0 || vc_varint(p, &dsz) || vc_varint(p, &isz) || vc_varint(p, &asz)) { bad = -1; break; }
+        uint8_t a[4];
+        const int has = (wi & 4) != 0;   /* VCD_ADLER32, extensión de xdelta3 */
+        if (has && fread(a, 1, 4, p) != 4) { bad = -1; break; }
+        _fseeki64(p, start + (long long)dlen, SEEK_SET);
+        if (has) {
+            uint32_t s1 = 1, s2 = 0;
+            uint64_t left = tlen;
+            _fseeki64(o, (long long)at, SEEK_SET);
+            while (left) {
+                size_t k = fread(buf, 1, left < sizeof buf ? (size_t)left : sizeof buf, o);
+                if (!k) break;
+                left -= k;
+                for (const uint8_t *q = buf; k;) {   /* adler32 en tramos de 5552 (el de zlib) */
+                    size_t c = k < 5552 ? k : 5552;
+                    k -= c;
+                    while (c--) { s1 += *q++; s2 += s1; }
+                    s1 %= 65521; s2 %= 65521;
+                }
+            }
+            const uint32_t want = (uint32_t)a[0] << 24 | (uint32_t)a[1] << 16 | (uint32_t)a[2] << 8 | a[3];
+            if (left || (s2 << 16 | s1) != want) {
+                bad++;
+                if (g_nbad < MAX_BAD) { g_bad_from[g_nbad] = at; g_bad_to[g_nbad] = at + tlen; g_nbad++; }
+            }
+        }
+        at += tlen;
+    }
+end:
+    if (p) fclose(p);
+    if (o) fclose(o);
+    return bad;
+}
+
+static int in_bad_range(uint64_t from, uint64_t size) {
+    for (int i = 0; i < g_nbad; i++) if (from < g_bad_to[i] && from + size > g_bad_from[i]) return 1;
+    return 0;
+}
+
+/* Archivos de la ISO traducida que no son iguales a los de game\jp: se copian a disc\. */
+static wchar_t g_lang_disc[MAX_PATH], g_lang_jp[MAX_PATH];
+static int g_lang_changed, g_lang_doubtful, g_eboot_doubtful, g_lang_ok;
+static int iso_walk_changed(uint32_t lba, uint32_t size, const wchar_t *rel, int depth) {
+    if (depth > 8) return 1;
+    uint8_t *d = (uint8_t *)malloc(size);
+    if (!d || !iso_read(lba, size, d)) { free(d); return 0; }
+    for (uint32_t pos = 0; pos + 34 <= size;) {
+        const uint8_t len = d[pos];
+        if (!len) { pos = (pos / 2048 + 1) * 2048; continue; }
+        const uint32_t elba = *(uint32_t *)(d + pos + 2), esize = *(uint32_t *)(d + pos + 10);
+        const uint8_t flags = d[pos + 25], nlen = d[pos + 32];
+        const char *name = (const char *)(d + pos + 33);
+        if (!(nlen == 1 && (name[0] == 0 || name[0] == 1)) && pos + 33 + nlen <= size) {
+            wchar_t wname[256], child[MAX_PATH], jp[MAX_PATH], out[MAX_PATH];
+            int k = 0;
+            for (int i = 0; i < nlen && name[i] != ';' && k < 255; i++) wname[k++] = (wchar_t)(unsigned char)name[i];
+            wname[k] = 0;
+            if (rel[0]) path_join(child, MAX_PATH, rel, wname); else wcscpy(child, wname);
+            if (flags & 2) {
+                /* la actualización de firmware de la PSP no la usa el port (y pesa 100 MB) */
+                if (!_wcsicmp(child, L"PSP_GAME\\SYSDIR\\UPDATE")) { pos += len; continue; }
+                if (!iso_walk_changed(elba, esize, child, depth + 1)) { free(d); return 0; }
+            }
+            else {
+                path_join(out, MAX_PATH, g_lang_disc, child);
+                path_join(jp, MAX_PATH, g_lang_jp, child);
+                wchar_t dir[MAX_PATH]; wcscpy(dir, out); *wcsrchr(dir, L'\\') = 0; mkdirs(dir);
+                if (!iso_copy(elba, esize, out)) { free(d); return 0; }
+                if (file_exists(jp) && same_bytes(out, jp)) DeleteFileW(out);
+                else if (in_bad_range((uint64_t)elba * 2048, esize)) {
+                    /* el parche no cuadra en este tramo: mejor el original que uno dañado */
+                    DeleteFileW(out);
+                    g_lang_doubtful++;
+                    if (!_wcsicmp(child, L"PSP_GAME\\SYSDIR\\EBOOT.BIN")) g_eboot_doubtful = 1;
+                    logf_(L"  dudoso (se deja el original): %s", child);
+                }
+                else { logf_(L"  cambia: %s", child); g_lang_changed++; }
+            }
+        }
+        pos += len;
+    }
+    free(d);
+    return 1;
+}
+
+static wchar_t g_patch_path[MAX_PATH];
+
+static DWORD WINAPI lang_thread(LPVOID arg) {
+    (void)arg;
+    int ok = 0;
+    /* id y nombre: los del archivo del parche */
+    const wchar_t *base = wcsrchr(g_patch_path, L'\\');
+    base = base ? base + 1 : g_patch_path;
+    wchar_t name[64], id[32];
+    wcsncpy(name, base, 63); name[63] = 0;
+    wchar_t *dot = wcsrchr(name, L'.'); if (dot) *dot = 0;
+    int k = 0;
+    for (const wchar_t *c = name; *c && k < 31; c++)
+        id[k++] = (*c >= L'a' && *c <= L'z') || (*c >= L'A' && *c <= L'Z') || (*c >= L'0' && *c <= L'9') || *c == L'.' || *c == L'-' ? *c : L'_';
+    id[k] = 0;
+    wchar_t langs[MAX_PATH], dir[MAX_PATH], tmp[MAX_PATH], tool[MAX_PATH], cmd[4 * MAX_PATH], ini[MAX_PATH], eboot[MAX_PATH], elf[MAX_PATH];
+    path_join(langs, MAX_PATH, g_root, L"game\\lang");
+    path_join(dir, MAX_PATH, langs, id);
+    path_join(tmp, MAX_PATH, langs, L".tmp.iso");
+    path_join(g_lang_disc, MAX_PATH, dir, L"disc");
+    path_join(g_lang_jp, MAX_PATH, g_root, L"game\\jp");
+    path_join(tool, MAX_PATH, g_root, L"tools\\xdelta3\\xdelta3-3.2.2-windows-x86_64\\xdelta3.exe");
+    mkdirs(langs);
+
+    const size_t bl = wcslen(base);
+    const int from_iso = bl > 4 && !_wcsicmp(base + bl - 4, L".iso");
+    g_nbad = 0;
+    if (from_iso) {   /* una ISO ya traducida: se usa tal cual */
+        logf_(L"[1/4] Usando la ISO traducida %s...", base);
+        wcsncpy(tmp, g_patch_path, MAX_PATH - 1);
+        goto applied;
+    }
+    logf_(L"[1/4] Aplicando el parche %s a tu ISO japonesa...", base);
+    if (!file_exists(tool)) { logf_(L"ERROR: falta xdelta3 en tools\\xdelta3."); goto done; }
+    if (!g_iso_path[0]) { logf_(L"ERROR: elige primero tu ISO japonesa («Elegir ISO»)."); goto done; }
+    /* -n: sin comprobar cada bloque. La ISO de cada quien puede diferir de la del autor del parche
+     * en archivos que la traducción no toca (comprobado con la española 3.01); el resultado se
+     * valida después, archivo por archivo. */
+    _snwprintf(cmd, 4 * MAX_PATH, L"\"%s\" -d -n -f -s \"%s\" \"%s\" \"%s\"", tool, g_iso_path, g_patch_path, tmp);
+    if (run_logged(cmd, g_root) != 0 || !file_exists(tmp)) { logf_(L"ERROR: xdelta3 no pudo aplicar el parche."); goto done; }
+    {
+        const int bad = xdelta_verify(g_patch_path, tmp);
+        if (bad < 0) { logf_(L"ERROR: no se pudo verificar el resultado del parche."); goto done; }
+        if (bad) logf_(L"  Aviso: %d bloques no cuadran: tu ISO no es exactamente la del autor del parche.", bad);
+    }
+applied:
+
+    logf_(L"[2/4] Buscando qué archivos cambia la traducción...");
+    g_lang_changed = g_lang_doubtful = g_eboot_doubtful = 0;
+    g_isof = CreateFileW(tmp, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (g_isof == INVALID_HANDLE_VALUE) { logf_(L"ERROR: no se pudo leer la ISO parcheada."); goto done; }
+    uint8_t pvd[2048];
+    int walked = iso_read(16, 2048, pvd) && !memcmp(pvd + 1, "CD001", 5) &&
+                 iso_walk_changed(*(uint32_t *)(pvd + 156 + 2), *(uint32_t *)(pvd + 156 + 10), L"", 0);
+    CloseHandle(g_isof);
+    if (!from_iso) DeleteFileW(tmp);
+    if (!walked || !g_lang_changed) { logf_(L"ERROR: el resultado no es una ISO válida o no cambia nada."); goto done; }
+    if (g_eboot_doubtful) {
+        logf_(L"ERROR: el EBOOT de la traducción sale dañado con tu ISO (el parche se hizo sobre otra copia).");
+        logf_(L"  Usa la ISO traducida completa (arrástrala aquí) o el parche hecho para tu versión.");
+        goto done;
+    }
+
+    logf_(L"[3/4] Preparando su EBOOT...");
+    path_join(eboot, MAX_PATH, g_lang_disc, L"PSP_GAME\\SYSDIR\\EBOOT.BIN");
+    path_join(elf, MAX_PATH, dir, L"eboot.reloc.elf");
+    if (!file_exists(eboot)) {
+        /* La traducción no toca el EBOOT: sirve el japonés. */
+        wchar_t jp_elf[MAX_PATH];
+        path_join(jp_elf, MAX_PATH, g_root, L"game\\jp\\PSP_GAME\\SYSDIR\\NPJH50465_EBOOT.reloc.elf");
+        if (!CopyFileW(jp_elf, elf, FALSE)) { logf_(L"ERROR: falta el EBOOT japonés reubicado."); goto done; }
+    } else {
+        uint8_t magic[4] = { 0 };
+        FILE *f = _wfopen(eboot, L"rb");
+        if (f) { fread(magic, 1, 4, f); fclose(f); }
+        if (memcmp(magic, "\x7f" "ELF", 4)) { logf_(L"ERROR: el EBOOT de la traducción va cifrado; todavía no se admite."); goto done; }
+        if (!relocate_prx(eboot, elf)) { logf_(L"ERROR: no se pudo reubicar el EBOOT de la traducción."); goto done; }
+    }
+
+    logf_(L"[4/4] Enlazando el resto del disco (sin copiar)...");
+    link_tree(g_lang_jp, g_lang_disc);
+    path_join(ini, MAX_PATH, dir, L"lang.ini");
+    FILE *f = _wfopen(ini, L"wb");
+    if (f) {
+        char u8[256];
+        WideCharToMultiByte(CP_UTF8, 0, name, -1, u8, sizeof u8, NULL, NULL);
+        fprintf(f, "# Traducción instalada desde un parche del usuario. No se comparte ni se sube.\nnombre = %s\n", u8);
+        fclose(f);
+    }
+    WideCharToMultiByte(CP_UTF8, 0, id, -1, g_settings.lang, sizeof g_settings.lang, NULL, NULL);
+    logf_(L"Listo: %d archivos traducidos. Idioma elegido: %s.", g_lang_changed, name);
+    ok = 1;
+done:
+    if (!from_iso) DeleteFileW(tmp);
+    if (!ok) {   /* nada a medias: fuera lo que se hubiera copiado (cientos de MB) */
+        wchar_t from[MAX_PATH + 2] = { 0 };
+        wcsncpy(from, dir, MAX_PATH);
+        SHFILEOPSTRUCTW op = { 0 };
+        op.wFunc = FO_DELETE;
+        op.pFrom = from;
+        op.fFlags = FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+        SHFileOperationW(&op);
+    }
+    g_lang_ok = ok;
+    PostMessageW(g_wnd, WM_APP_DONE, ok ? 2 : 3, 0);
+    return 0;
+}
+
 /* ---- arte del juego: buscar un archivo dentro de la ISO --------------------- */
 
 /* Busca "PSP_GAME/PIC1.PNG" (por ejemplo) en la ISO y lo copia a dst. */
@@ -456,8 +799,19 @@ static void play(void) {
     path_join(exe, MAX_PATH, g_root, L"build\\game\\diva_extend.exe");
     path_join(cwd, MAX_PATH, g_root, L"build\\game");
     path_join(logp, MAX_PATH, cwd, L"run.txt");
-    _snwprintf(cmd, 2048, L"\"%s\" \"%s\\game\\jp\\PSP_GAME\\SYSDIR\\NPJH50465_EBOOT.reloc.elf\" \"%s\\game\\jp\" \"%s\\game\\data\"",
-               exe, g_root, g_root, g_root);
+    wchar_t elf[MAX_PATH], disc[MAX_PATH];
+    path_join(elf, MAX_PATH, g_root, L"game\\jp\\PSP_GAME\\SYSDIR\\NPJH50465_EBOOT.reloc.elf");
+    path_join(disc, MAX_PATH, g_root, L"game\\jp");
+    const int li = lang_index();
+    if (li) {   /* traducción: su EBOOT (textos) y su disco (enlaces a game\jp + sus archivos) */
+        wchar_t dir[MAX_PATH], wid[32];
+        MultiByteToWideChar(CP_UTF8, 0, g_lang_id[li - 1], -1, wid, 32);
+        path_join(dir, MAX_PATH, g_root, L"game\\lang");
+        path_join(dir, MAX_PATH, dir, wid);
+        path_join(elf, MAX_PATH, dir, L"eboot.reloc.elf");
+        path_join(disc, MAX_PATH, dir, L"disc");
+    }
+    _snwprintf(cmd, 2048, L"\"%s\" \"%s\" \"%s\" \"%s\\game\\data\"", exe, elf, disc, g_root);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE lf = CreateFileW(logp, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, 0, NULL);
     STARTUPINFOW si = { sizeof si };
@@ -690,7 +1044,7 @@ static void draw_glyph(surf *s, int cx, int cy, int glyph, float size, uint32_t 
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[16]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
@@ -782,6 +1136,7 @@ static void layout(void) {
     add_widget(W_BUTTON, A_PREPARE, 52, 336, 332, 42);
     add_widget(W_BUTTON, A_PICK, 52, 388, 162, 38);
     add_widget(W_BUTTON, A_SAVES, 222, 388, 162, 38);
+    add_widget(W_SELECT, A_LANG, 600, 258, 316, 30);
     add_widget(W_SELECT, A_RENDER, 600, 294, 316, 30);
     add_widget(W_SELECT, A_SCALE, 600, 328, 316, 30);
     add_widget(W_SELECT, A_WINDOW, 600, 362, 316, 30);
@@ -807,12 +1162,13 @@ static void select_text(int id, wchar_t *out) {
     case A_RENDER: wcscpy(out, g_settings.software ? L"Software (sin GPU)" : L"OpenGL 3.3"); break;
     case A_SCALE: _snwprintf(out, 64, L"%dx  ·  %d×%d", g_settings.scale, 480 * g_settings.scale, 272 * g_settings.scale); break;
     case A_WINDOW: wcscpy(out, WIN[g_settings.window_mode]); break;
+    case A_LANG: { const int li = lang_index(); wcsncpy(out, li ? g_lang_name[li - 1] : L"Japonés (original)", 63); out[63] = 0; break; }
     default: out[0] = 0;
     }
 }
 
 static const wchar_t *select_label(int id) {
-    return id == A_RENDER ? L"Gráficos" : id == A_SCALE ? L"Resolución" : L"Pantalla";
+    return id == A_RENDER ? L"Gráficos" : id == A_SCALE ? L"Resolución" : id == A_LANG ? L"Idioma" : L"Pantalla";
 }
 
 static void draw_button(surf *s, const widget *w, int i) {
@@ -912,7 +1268,7 @@ static void paint(HDC out) {
     {
         const wchar_t *fn = g_iso_path[0] ? wcsrchr(g_iso_path, L'\\') : NULL;
         text(s, g_f_small, C_GREY, g_icon ? 210 : 52, 186, g_icon ? 180 : 330, 18, DT_LEFT | DT_SINGLELINE, L"TU COPIA DEL JUEGO");
-        text(s, g_f_txt, fn ? C_WHITE : C_GREY, g_icon ? 210 : 52, 206, g_icon ? 180 : 330, 48,
+        text(s, g_f_txt, fn ? C_WHITE : C_GREY, g_icon ? 210 : 52, 206, g_icon ? 180 : 330, 38,
              DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, fn ? fn + 1 : game_ready() ? L"Preparada" : L"Elige tu ISO para empezar");
     }
 
@@ -931,9 +1287,9 @@ static void paint(HDC out) {
     text(s, g_f_txt, C_WHITE, 52, 456, 332, 48, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
 
     /* panel de opciones */
-    fill_rrect(s, 580, 252, 356, 264, 22, C_NAVY, 175);
-    stroke_rrect(s, 580, 252, 356, 264, 22, C_TEAL, 70, 1);
-    text(s, g_f_btn, C_WHITE, 600, 260, 300, 26, DT_LEFT | DT_SINGLELINE, L"Opciones");
+    fill_rrect(s, 580, 218, 356, 298, 22, C_NAVY, 175);
+    stroke_rrect(s, 580, 218, 356, 298, 22, C_TEAL, 70, 1);
+    text(s, g_f_btn, C_WHITE, 600, 226, 300, 26, DT_LEFT | DT_SINGLELINE, L"Opciones");
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
         if (w->kind == W_SELECT) draw_select(s, w, i);
@@ -950,7 +1306,7 @@ static void paint(HDC out) {
             text(s, g_f_small, C_GREY, 594, 74 + row * 17, 330, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
     }
     if (!g_has_art && !g_show_dlc)
-        text(s, g_f_small, C_GREY, 580, 270, 356, 18, DT_RIGHT | DT_SINGLELINE, L"Al elegir tu ISO se mostrará su arte");
+        text(s, g_f_small, C_GREY, 580, 196, 356, 18, DT_RIGHT | DT_SINGLELINE, L"Al elegir tu ISO se mostrará su arte");
     if (g_show_dlc) draw_dlc(s);
 
     BitBlt(out, 0, 0, WIN_W, WIN_H, s->dc, 0, 0, SRCCOPY);
@@ -1134,6 +1490,24 @@ static void load_art_from_iso(void) {
     build_background();
 }
 
+static void install_lang(const wchar_t *patch) {
+    if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
+    wcsncpy(g_patch_path, patch, MAX_PATH - 1);
+    for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
+    g_nlines = 0; g_step = 0; g_show_log = 1; g_show_dlc = 0;
+    set_status(L"Instalando la traducción... (unos minutos, no cierres el launcher)");
+    CloseHandle(CreateThread(NULL, 0, lang_thread, NULL, 0, NULL));
+}
+
+static void pick_patch(void) {
+    OPENFILENAMEW of = { sizeof of };
+    wchar_t file[MAX_PATH] = L"";
+    of.hwndOwner = g_wnd; of.lpstrFilter = L"Traducción: parche o ISO traducida (*.xdelta;*.iso)\0*.xdelta;*.iso\0";
+    of.lpstrFile = file; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    of.lpstrTitle = L"Elige el parche de traducción (.xdelta) o la ISO ya traducida";
+    if (GetOpenFileNameW(&of)) install_lang(file);
+}
+
 static void pick_iso(void) {
     OPENFILENAMEW of = { sizeof of };
     wchar_t file[MAX_PATH] = L"";
@@ -1142,6 +1516,7 @@ static void pick_iso(void) {
     of.lpstrTitle = L"Elige tu ISO de Project DIVA extend";
     if (!GetOpenFileNameW(&of)) return;
     wcscpy(g_iso_path, file);
+    remember_iso();
     load_art_from_iso();
     set_status(L"ISO elegida. Pulsa «Preparar juego» (unos minutos, solo la primera vez).");
 }
@@ -1172,6 +1547,14 @@ static void click(int i, int mx) {
             CloseHandle(CreateThread(NULL, 0, prepare_thread, NULL, 0, NULL));
         }
         break;
+    case A_LANG: {
+        const int li = lang_index() + (left_half ? -1 : 1);
+        if (li > g_nlangs || li < 0) { pick_patch(); break; }   /* después del último: instalar otra */
+        if (li == 0) g_settings.lang[0] = 0;
+        else strcpy(g_settings.lang, g_lang_id[li - 1]);
+        save_options();
+        break;
+    }
     case A_RENDER: g_settings.software = !g_settings.software; save_options(); break;
     case A_SCALE: g_settings.scale += left_half ? -1 : 1; if (g_settings.scale < 1) g_settings.scale = 1; if (g_settings.scale > 8) g_settings.scale = 8; save_options(); break;
     case A_WINDOW: g_settings.window_mode = (g_settings.window_mode + (left_half ? 2 : 1)) % 3; save_options(); break;
@@ -1249,7 +1632,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_DROPFILES: {
         HDROP d = (HDROP)w;
         wchar_t path[MAX_PATH];
-        if (DragQueryFileW(d, 0, path, MAX_PATH)) { g_show_dlc = 1; g_show_log = 0; dlc_add(path); }
+        if (DragQueryFileW(d, 0, path, MAX_PATH)) {
+            const size_t pl = wcslen(path);
+            if ((pl > 7 && !_wcsicmp(path + pl - 7, L".xdelta")) || (pl > 4 && !_wcsicmp(path + pl - 4, L".iso"))) install_lang(path);
+            else { g_show_dlc = 1; g_show_log = 0; dlc_add(path); }
+        }
         DragFinish(d);
         return 0;
     }
@@ -1269,6 +1656,13 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_APP_DONE:
+        if (w >= 2) {   /* instalación de una traducción: 2 bien, 3 falló */
+            g_busy = 0;
+            scan_langs();
+            save_options();
+            set_status(w == 2 ? L"Traducción instalada y elegida en «Idioma». ¡Pulsa JUGAR!" : L"No se pudo instalar la traducción: mira el registro.");
+            return 0;
+        }
         g_busy = 0; g_step = w ? 6 : 0;
         set_status(w ? L"¡Listo! Tu juego está preparado. Pulsa JUGAR." : L"La preparación falló: mira el registro.");
         return 0;
@@ -1328,6 +1722,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         }
         return rc;
     }
+    /* Modo de prueba: launcher --lang-install <parche.xdelta> instala una traducción sin ventana
+     * (usa la ISO recordada en game\data\launcher\iso.txt). */
+    if (args && !wcsncmp(args, L"--lang-install ", 15)) {
+        int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argc != 3) return 1;
+        load_options();
+        recall_iso();
+        wcsncpy(g_patch_path, argv[2], MAX_PATH - 1);
+        lang_thread(NULL);
+        return g_lang_ok ? 0 : 1;
+    }
     /* Modo de prueba: launcher --shot <archivo.png> dibuja un frame y lo guarda (sin ventana). */
     const int shot = args && !wcsncmp(args, L"--shot ", 7);
 
@@ -1344,6 +1749,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     surf_make(&g_back, WIN_W, WIN_H); surf_make(&g_bg, WIN_W, WIN_H); surf_make(&g_glyph, 64, 64);
     for (int k = 0; k < NOTES; k++) note_reset(&g_notes[k], 1);
     load_options();
+    recall_iso();
+    scan_langs();
     layout();
     build_background();
     set_status(game_ready() ? L"Tu juego está preparado. ¡Pulsa JUGAR!" : L"Elige tu ISO para empezar.");

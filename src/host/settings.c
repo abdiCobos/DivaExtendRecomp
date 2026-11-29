@@ -34,9 +34,11 @@ void settings_save(const char *data_dir) {
         "# Sincronizar con el monitor (VSync): 1 sí (sin cortes en la imagen), 0 no.\n"
         "vsync = %d\n"
         "# 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la gráfica): 1 sí, 0 no.\n"
-        "60fps = %d\n",
+        "60fps = %d\n"
+        "# Idioma: vacío para el japonés original, o el nombre de una traducción instalada (game\\lang).\n"
+        "idioma = %s\n",
         g_settings.software ? "software" : "gl", g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
-        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60);
+        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.lang);
     fclose(f);
 }
 
@@ -57,6 +59,7 @@ static void apply(const char *key, const char *val) {
     else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
     else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
     else if (!strcmp(key, "60fps")) g_settings.fps60 = atoi(val) != 0;
+    else if (!strcmp(key, "idioma")) snprintf(g_settings.lang, sizeof g_settings.lang, "%s", val);
     else fprintf(stderr, "[ajustes] clave desconocida: %s\n", key);
 }
 
