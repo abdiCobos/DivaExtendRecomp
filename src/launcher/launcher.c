@@ -688,7 +688,7 @@ static void draw_glyph(surf *s, int cx, int cy, int glyph, float size, uint32_t 
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_VOLUME };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[16]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
@@ -754,11 +754,13 @@ static void layout(void) {
     add_widget(W_BUTTON, A_PREPARE, 52, 336, 332, 42);
     add_widget(W_BUTTON, A_PICK, 52, 388, 162, 38);
     add_widget(W_BUTTON, A_SAVES, 222, 388, 162, 38);
-    add_widget(W_SELECT, A_RENDER, 600, 330, 316, 30);
-    add_widget(W_SELECT, A_SCALE, 600, 364, 316, 30);
-    add_widget(W_SELECT, A_WINDOW, 600, 398, 316, 30);
-    add_widget(W_TOGGLE, A_SMOOTH, 600, 434, 152, 28);
-    add_widget(W_TOGGLE, A_FPS, 764, 434, 152, 28);
+    add_widget(W_SELECT, A_RENDER, 600, 294, 316, 30);
+    add_widget(W_SELECT, A_SCALE, 600, 328, 316, 30);
+    add_widget(W_SELECT, A_WINDOW, 600, 362, 316, 30);
+    add_widget(W_TOGGLE, A_SMOOTH, 600, 398, 152, 28);
+    add_widget(W_TOGGLE, A_FPS, 764, 398, 152, 28);
+    add_widget(W_TOGGLE, A_FPS60, 600, 432, 152, 28);
+    add_widget(W_TOGGLE, A_VSYNC, 764, 432, 152, 28);
     add_widget(W_SLIDER, A_VOLUME, 600, 472, 316, 28);
     add_widget(W_BUTTON, A_LOG, 846, 24, 90, 30);
 }
@@ -817,14 +819,24 @@ static void draw_select(surf *s, const widget *w, int i) {
     text(s, g_f_txt, C_WHITE, bx + 28, y, bwid - 56, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, v);
 }
 
+/* La opción que cambia cada interruptor. */
+static int *toggle_value(int id) {
+    switch (id) {
+    case A_SMOOTH: return &g_settings.smooth;
+    case A_FPS:    return &g_settings.show_fps;
+    case A_FPS60:  return &g_settings.fps60;
+    default:       return &g_settings.vsync;
+    }
+}
+
 static void draw_toggle(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bh = w->r.bottom - y;
-    const int on = w->id == A_SMOOTH ? g_settings.smooth : g_settings.show_fps;
+    const int on = *toggle_value(w->id);
     const int px = x, pw = 46, ph = 24, py = y + (bh - ph) / 2;
     fill_rrect(s, px, py, pw, ph, ph / 2, on ? C_TEAL : 0x3A4558u, g_hover == i ? 255 : 220);
     fill_rrect(s, px + (on ? pw - ph + 2 : 2), py + 2, ph - 4, ph - 4, (ph - 4) / 2, C_WHITE, 255);
     text(s, g_f_txt, C_WHITE, x + pw + 10, y, 110, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-         w->id == A_SMOOTH ? L"Suavizado" : L"Mostrar FPS");
+         w->id == A_SMOOTH ? L"Suavizado" : w->id == A_FPS ? L"Mostrar FPS" : w->id == A_FPS60 ? L"60 FPS" : L"VSync");
 }
 
 static void draw_slider(surf *s, const widget *w, int i) {
@@ -889,9 +901,9 @@ static void paint(HDC out) {
     text(s, g_f_txt, C_WHITE, 52, 456, 332, 48, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
 
     /* panel de opciones */
-    fill_rrect(s, 580, 292, 356, 224, 22, C_NAVY, 175);
-    stroke_rrect(s, 580, 292, 356, 224, 22, C_TEAL, 70, 1);
-    text(s, g_f_btn, C_WHITE, 600, 300, 300, 26, DT_LEFT | DT_SINGLELINE, L"Opciones");
+    fill_rrect(s, 580, 252, 356, 264, 22, C_NAVY, 175);
+    stroke_rrect(s, 580, 252, 356, 264, 22, C_TEAL, 70, 1);
+    text(s, g_f_btn, C_WHITE, 600, 260, 300, 26, DT_LEFT | DT_SINGLELINE, L"Opciones");
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
         if (w->kind == W_SELECT) draw_select(s, w, i);
@@ -961,8 +973,12 @@ static void click(int i, int mx) {
     case A_RENDER: g_settings.software = !g_settings.software; save_options(); break;
     case A_SCALE: g_settings.scale += left_half ? -1 : 1; if (g_settings.scale < 1) g_settings.scale = 1; if (g_settings.scale > 8) g_settings.scale = 8; save_options(); break;
     case A_WINDOW: g_settings.window_mode = (g_settings.window_mode + (left_half ? 2 : 1)) % 3; save_options(); break;
-    case A_SMOOTH: g_settings.smooth = !g_settings.smooth; save_options(); break;
-    case A_FPS: g_settings.show_fps = !g_settings.show_fps; save_options(); break;
+    case A_SMOOTH: case A_FPS: case A_FPS60: case A_VSYNC: {
+        int *v = toggle_value(w->id);
+        *v = !*v;
+        save_options();
+        break;
+    }
     }
 }
 

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-divaex_settings g_settings = { 0, 2, 0, 1, 0, 100, 1 };
+divaex_settings g_settings = { 0, 2, 0, 1, 0, 100, 1, 0 };
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -32,9 +32,11 @@ void settings_save(const char *data_dir) {
         "# Volumen general, de 0 a 100.\n"
         "volumen = %d\n"
         "# Sincronizar con el monitor (VSync): 1 sí (sin cortes en la imagen), 0 no.\n"
-        "vsync = %d\n",
+        "vsync = %d\n"
+        "# 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la gráfica): 1 sí, 0 no.\n"
+        "60fps = %d\n",
         g_settings.software ? "software" : "gl", g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
-        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync);
+        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60);
     fclose(f);
 }
 
@@ -54,6 +56,7 @@ static void apply(const char *key, const char *val) {
     else if (!strcmp(key, "mostrar_fps")) g_settings.show_fps = atoi(val) != 0;
     else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
     else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
+    else if (!strcmp(key, "60fps")) g_settings.fps60 = atoi(val) != 0;
     else fprintf(stderr, "[ajustes] clave desconocida: %s\n", key);
 }
 
@@ -76,7 +79,7 @@ void settings_load(const char *data_dir) {
         apply(trim(s), trim(eq + 1));
     }
     fclose(f);
-    fprintf(stderr, "[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d\n",
+    fprintf(stderr, "[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d\n",
             path, g_settings.software ? "software" : "gl", g_settings.scale, g_settings.window_mode,
-            g_settings.smooth, g_settings.show_fps, g_settings.volume);
+            g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60);
 }

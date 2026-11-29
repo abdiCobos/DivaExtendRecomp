@@ -78,7 +78,8 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - Que la canción vaya a su velocidad: notas y audio sincronizados, el juicio de notas y la duración.
   - Los menús y el DIVA Room.
   - El costo de CPU y GPU, que casi se duplica, en el portátil de pruebas y en la iGPU.
-- **C2. Launcher.** Casilla «60 FPS (experimental)», desactivada por defecto. Los equipos modestos y Android se quedan en 30.
+- **C2. ✅ Hecho (2026-11-28):** interruptor «60 FPS» en el launcher (`60fps` en `settings.ini`, desactivado por defecto; `DIVAEX_60FPS` lo anula en las pruebas). También se añadió «VSync», que ya existía sin control. En los menús también va a 60.
+- **C2, descripción original:** Casilla «60 FPS (experimental)», desactivada por defecto. Los equipos modestos y Android se quedan en 30.
 
 ## Fase D. Cargador de mods
 

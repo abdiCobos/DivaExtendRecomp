@@ -207,7 +207,8 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 **C0/C1. 60 FPS, implementado:** `DIVAEX_60FPS=1` activa un hook en `0x08ADC920` (`FPS60_HOOK`) que pone `a0 = 1`. Es lo mismo que el parche «60fps» de la comunidad (`0x08ADC91C`, `lw a0, 0x1F8(s0)` → `ori a0, zero, 1`).
 - **Medido en la canción estándar** (ねこみみスイッチ): 58–60 FPS. La CPU total pasa del 16,6 % al 23,1 % de un núcleo.
 - **Velocidad correcta:** con las mismas pulsaciones, del escenario a «NOT CLEAR» pasan 18 s a 30 y a 60 FPS. El juego cuenta tiempo real, no fotogramas.
-- **Falta:** menús, DIVA Room, la iGPU y la casilla del launcher (C2).
+- **Opción del launcher (C2):** interruptor «60 FPS» (`60fps = 1` en `settings.ini`), junto a uno nuevo de «VSync». El panel de opciones sube 40 px para la fila nueva. Comprobado: el juego lee la opción y los menús van a 60 FPS. Al usuario le gustó cómo se ve.
+- **Falta:** el DIVA Room y la iGPU.
 
 ## 2026-11-28: la traducción española de la comunidad funciona en el port
 

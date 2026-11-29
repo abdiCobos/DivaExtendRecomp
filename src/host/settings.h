@@ -11,6 +11,7 @@ typedef struct {
     int show_fps;      /* contador de FPS */
     int volume;        /* 0..100 */
     int vsync;         /* presentar al ritmo del monitor (sin cortes en pantalla completa) */
+    int fps60;         /* 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la GPU) */
 } divaex_settings;
 
 extern divaex_settings g_settings;

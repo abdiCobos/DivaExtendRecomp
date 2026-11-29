@@ -521,7 +521,7 @@ int main(int argc, char **argv) {
 
     g_turbo_fixed = getenv("DIVAEX_TURBO") && strcmp(getenv("DIVAEX_TURBO"), "0") != 0;
     g_mute = getenv("DIVAEX_MUTE") && strcmp(getenv("DIVAEX_MUTE"), "0") != 0;
-    g_60fps = getenv("DIVAEX_60FPS") && strcmp(getenv("DIVAEX_60FPS"), "0") != 0;
+    g_60fps = getenv("DIVAEX_60FPS") ? strcmp(getenv("DIVAEX_60FPS"), "0") != 0 : g_settings.fps60;
     audio_out_start();
     psp_audio_set_sink(audio_sink);
     psp_audio_set_lead(AUDIO_LEAD_US);
