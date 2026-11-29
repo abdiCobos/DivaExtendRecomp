@@ -180,6 +180,16 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: compilar desde un clon nuevo (README completo)
+
+Para que el README pueda decir «clona y compila», se probó en una carpeta limpia y aparecieron tres tropiezos, ya resueltos:
+- **`scripts/setup.ps1` (nuevo):** clona Rhalekey/psprecomp en `4dd4242`, aplica `patches/` con `git am` (con identidad propia, así no hace falta tener git configurado) y llama a `build.ps1`.
+- **`build.ps1`:** sin C generado compila el launcher y allegrexrecomp; con él, el juego. No recompila el launcher después, porque es quien lo llama y su `.exe` está en uso.
+- **`regen.ps1`:** usa el allegrexrecomp que compila CMake (`build\game\psprecomp\...`), crea `build\generated` (allegrexrecomp no la crea) y devuelve su código de salida. Antes un fallo pasaba inadvertido y el launcher decía «Listo».
+- **Launcher en modo desarrollo:** sin `build\prxdec\prxdec.exe`, descifra con pspdecrypt descargado y verificado, como el paquete.
+
+**Resultado:** `setup.ps1` tardó 18 s (con el toolchain ya instalado) y `--prepare` 141 s. El juego compilado arranca y va a 30 FPS hasta el menú. El README tiene ahora «How to play / Cómo jugar» y «Building from source / Compilar desde el código».
+
 ## 2026-11-28: paquete para otros PC e ícono
 
 **Paquete** (`scripts/package.ps1` → `build\package\DivaExtendRecomp-0.1.zip`, 1,1 MB; 2,5 MB descomprimido):

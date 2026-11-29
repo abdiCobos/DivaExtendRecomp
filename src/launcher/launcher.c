@@ -526,16 +526,15 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
 
     logf_(L"[3/6] Descifrando el EBOOT...");
     const int pkg = package_mode();
-    if (pkg) {   /* pspdecrypt oficial (GitHub de John-K), descargado y verificado */
+    path_join(tool, MAX_PATH, g_root, L"build\\prxdec\\prxdec.exe");
+    if (!pkg && file_exists(tool)) {   /* prxdec compilado a mano (solo en el equipo de desarrollo) */
+        _snwprintf(cmd, 2048, L"\"%s\" \"%s\" \"%s\"", tool, eboot, dec);
+    } else {   /* pspdecrypt oficial (GitHub de John-K), descargado y verificado */
         wchar_t dir[MAX_PATH];
         path_join(dir, MAX_PATH, g_root, L"tools\\pspdecrypt");
         path_join(tool, MAX_PATH, dir, L"pspdecrypt.exe");
         if (!file_exists(tool) && !fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, L"pspdecrypt-1.0-windows.zip")) goto done;
         _snwprintf(cmd, 2048, L"\"%s\" \"%s\" -o \"%s\"", tool, eboot, dec);
-    } else {
-        path_join(tool, MAX_PATH, g_root, L"build\\prxdec\\prxdec.exe");
-        if (!file_exists(tool)) { logf_(L"ERROR: falta build\\prxdec\\prxdec.exe (ver docs/progreso.md)."); goto done; }
-        _snwprintf(cmd, 2048, L"\"%s\" \"%s\" \"%s\"", tool, eboot, dec);
     }
     if (run_logged(cmd, g_root) != 0 || !file_exists(dec)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
 

@@ -62,7 +62,7 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
    - «Preparar juego», en 6 pasos con registro en pantalla:
      1. SHA1 de la ISO con BCrypt; solo admite NPJH50465 v1.01.
      2. Extracción ISO9660 propia a `game\jp`.
-     3. `build\prxdec\prxdec.exe` (descifrado).
+     3. Descifrado con `build\prxdec\prxdec.exe` si existe (equipo de desarrollo); si no, con pspdecrypt, que se descarga y se verifica por SHA256 (desde el 2026-11-28, igual que en el paquete).
      4. Reubicación en C, **idéntica byte a byte** a `prxreloc.py`.
      5. `scripts\regen.ps1` (genera el C).
      6. `scripts\build.ps1` (compila).
