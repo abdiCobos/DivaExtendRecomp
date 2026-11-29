@@ -77,6 +77,16 @@ static void audio_sink(int slot, const int16_t *samples, uint32_t frames, int st
     audio_out_submit(slot, samples, frames, stereo, vl, vr);
 }
 
+/* La PSP dibuja sus propias pantallas al guardar; aquí no se dibujan, así que un mensaje lo dice.
+ * shortcut: en español fijo; pasará a los textos traducibles cuando existan. */
+static void on_savedata_event(int event) {
+    const char *msg = event == PSP_SAVEDATA_SAVED ? "Partida guardada"
+                    : event == PSP_SAVEDATA_DELETED ? "Partida borrada"
+                    : event == PSP_SAVEDATA_FAILED ? "No se pudo guardar la partida"
+                    : event == PSP_SAVEDATA_UNREADABLE ? "No se pudo leer la partida" : NULL;
+    if (msg) psp_render_gl_show_message(msg);
+}
+
 #define MODULE_SPAN         0x01800000u
 #define USER_MEMORY_END     0x0A000000u
 #define START_STACK_SIZE    0x00040000u
@@ -490,6 +500,7 @@ int main(int argc, char **argv) {
     m.stack_top = stack + START_STACK_SIZE - 16;
 
     psp_io_set_root(argv[3]);
+    psp_savedata_set_event_handler(on_savedata_event);
     psp_io_set_disc_root(argv[2]);
     psp_recomp_register();
     fprintf(stderr, "[host] módulo 0x%08X..0x%08X  entry 0x%08X  gp 0x%08X  %d constructores  %u funciones\n",
