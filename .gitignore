@@ -32,3 +32,9 @@
 
 # Caché de Python
 __pycache__/
+
+# Notas de trabajo locales (instrucciones y skills de Claude, investigación, pruebas puntuales)
+/CLAUDE.md
+/INVESTIGACION.md
+/.claude/
+/PruebaMando.bat
