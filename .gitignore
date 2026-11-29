@@ -29,3 +29,6 @@
 /parche*/
 *.xdelta
 *.ppf
+
+# Caché de Python
+__pycache__/
