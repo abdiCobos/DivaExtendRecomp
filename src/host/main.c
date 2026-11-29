@@ -233,6 +233,13 @@ static void guest_str(uint32_t addr, char *out, size_t n) {
  * comunidad, que cambia la lectura por «ori a0, zero, 1». */
 #define FPS60_HOOK      0x08ADC920u
 static int g_60fps;   /* DIVAEX_60FPS=1 (experimental) */
+/* La traducción española de la comunidad cambia «slti a0, a0, 37» por «ori t1, zero, 37» en
+ * 0x0891273C: así las canciones a partir de la 37 (las del DLC) usan la misma pantalla previa,
+ * ya traducida. El código recompilado es el japonés, pero el EBOOT cargado en memoria trae su
+ * instrucción: si es la de la traducción, aquí se reproduce su efecto (justo después). */
+#define SONG37_HOOK     0x08912740u
+#define SONG37_AT       0x0891273Cu
+#define SONG37_PATCHED  0x34090025u   /* ori t1, zero, 0x25 */
 
 /* DIVAEX_HOOKS=1: cualquier otro hook de regen.ps1 imprime sus primeras 40 llamadas con
  * los argumentos. Para investigar una función basta con añadirla allí. */
@@ -272,6 +279,16 @@ void psp_game_hook(uint32_t addr) {
      * solo recorta el retraso acumulado por un tirón mientras sabe que hay canción. */
     if (addr == SONG_FRAME_HOOK) { audio_out_song_frame(); return; }
     if (addr == FPS60_HOOK) { if (g_60fps) psp_cpu.r[PSP_REG_A0] = 1; return; }
+    if (addr == SONG37_HOOK) {
+        if (psp_read32(SONG37_AT) == SONG37_PATCHED) {   /* a0 vuelve a ser el valor leído en 0x08912730 */
+            static int told;
+            if (!told++) fprintf(stderr, "[idioma] instrucción de la traducción en 0x%08X activa (canción %u)\n",
+                                 SONG37_AT, psp_read32(psp_cpu.r[PSP_REG_V0] + 16));
+            psp_cpu.r[PSP_REG_A0] = psp_read32(psp_cpu.r[PSP_REG_V0] + 16);
+            psp_cpu.r[9] = 37;   /* t1 */
+        }
+        return;
+    }
     /* Lector del mando (a0 = mando, a1 = oyente que recibe los eventos), con DIVAEX_PADLOG=1:
      * cada cambio de botones, y el oyente cada 2 s. */
     if (addr == PAD_HOOK) {

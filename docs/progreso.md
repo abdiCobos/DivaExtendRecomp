@@ -180,6 +180,17 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: la instrucción de la traducción 3.0 (B0)
+
+- **Extra en español** (con el DLC importado del usuario) funciona: la lista, el panel «FÁCIL / NORMAL / DIFÍCIL», jugar *relations* y los resultados en español. La pantalla previa a una canción del DLC sale en japonés (ハイスコア, MAX コンボ…), igual con o sin la instrucción; seguramente esas imágenes vienen del propio `.EDAT`.
+- **La instrucción** (`0x0891273C`: `slti a0,a0,37` → `ori t1,zero,37`) está en el caso 9 del `switch` de `FUN_08911780`.
+  - Es una máquina de estados de más de 35 casos (con cámaras: `camera_%02dShape`), que parece el intérprete del guion de cada canción.
+  - Solo corre durante la canción, y las pruebas automáticas pierden antes de llegar.
+  - **Hipótesis:** limita algo a 37 (quizá líneas de letra) y la traducción lo quita.
+- **Aplicada con un hook** (`SONG37_HOOK` en `0x08912740`): si el EBOOT cargado trae la instrucción de la traducción, el hook reproduce su efecto (`a0 = read32(v0 + 16)`, `t1 = 37`). Con el EBOOT japonés no hace nada.
+  - La primera vez que actúa deja `[idioma] instrucción de la traducción … activa` en el registro.
+  - Sin confirmar en una partida real.
+
 ## 2026-11-28: idiomas en el launcher (B1 y B2 del plan)
 
 **Selector «Idioma»** (primera fila de Opciones): «Japonés (original)», las traducciones instaladas y, al final, «Instalar traducción…». También se instala arrastrando un `.xdelta` o una `.iso` traducida a la ventana.
