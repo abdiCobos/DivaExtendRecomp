@@ -180,6 +180,22 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: aviso de guardado e importación automática (descartada por ahora)
+
+- **Aviso «Partida guardada».**
+  - El usuario pulsó セーブ (Guardar) y creyó que no hacía nada: la música se corta y vuelve, porque la PSP muestra ahí sus propias pantallas y el port no las dibuja.
+  - Ahora el host registra `psp_savedata_set_event_handler` y muestra «Partida guardada», «Partida borrada» o «No se pudo guardar / leer la partida» con `psp_render_gl_show_message`.
+  - Comprobado con una captura real de la ventana: la captura de prueba del renderizador se toma antes de dibujar los mensajes, así que no los muestra.
+- **¿Importar el DLC sin pasar por el menú del juego?** Comparando la partida del usuario antes (`6656bbbc`) y después de importar (`70afea8f`), en `SECURE.BIN` hay 119 tramos que cambian:
+  - Canciones desde `0x000E4`: nombre en Shift-JIS y una ficha de floats; `0x43700000` = 240,0, el BPM de 初音ミクの消失.
+  - Módulos desde `0x008B4`: una lista numerada con sus nombres.
+  - Cuarto desde `0x02080`.
+  - 4 bytes en `0x00080`: quizá una suma de verificación o un contador.
+- **Conclusión:** la importación copia los datos del DLC a la partida.
+  - Escribirlos desde el launcher es reimplementar la importación de cada categoría, con riesgo de estropear la partida.
+  - Llamar a la rutina del juego (`0x0896291C`) sin su pantalla es la vía buena, pero es un proyecto aparte.
+  - Por ahora se importa en el juego una vez después de cada cambio, y el launcher lo recuerda.
+
 ## 2026-11-28: pestaña de DLC en el launcher (A1 y A2 del plan)
 
 **Botón «DLC»** (arriba, junto a «Registro») abre un panel con pestañas (Canciones, Módulos, Cuarto, Otros). Muestra cada paquete con sus elementos: nombre en japonés, interruptor y número (`C/040`).

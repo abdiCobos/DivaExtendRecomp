@@ -33,6 +33,7 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - Qué pasa si falta un archivo ya importado.
   - Si basta con reimportar.
   - Si se puede cambiar el número de un mod reescribiendo su `00_attest`.
+- **A3 (pendiente, grande). Importar sin pasar por el menú del juego.** La importación copia los datos del DLC dentro de la partida (`docs/progreso.md`, 2026-11-28). La vía segura es llamar a la rutina del juego (`0x0896291C`) sin su pantalla; escribir la partida desde el launcher se descarta.
 - **A1 y A2. ✅ Hecho (2026-11-28):** pestaña «DLC» con biblioteca, activar/desactivar, renumeración automática y adopción de lo ya instalado. Detalle en `docs/progreso.md`.
 - **A1, descripción original:**
   - **Biblioteca:** en `game/data/dlc/<paquete>/`. Acepta carpetas o zips (con el `tar.exe` de Windows) y copia solo `ULJM05681/<B–H>/NNN.EDAT` válidos (CPK cuyo `00_attest` coincide con la ruta). Todo lo demás se ignora: `.prx`, `.txt`, `.url`.
