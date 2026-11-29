@@ -180,6 +180,27 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: la traducción española de la comunidad funciona en el port
+
+**Lo que trajo el usuario:** dos parches `xdelta` de la versión 3.01 (normal y «60fps») de la traducción de Wyrdgirn / R1K4RD (Diva Fan Project, con Dark Kudoh). Están en `parcheEspañol/`, fuera de git (`.gitignore`: `/parche*/`, `*.xdelta`, `*.ppf`).
+- **Cabecera** (`scripts/xdeltainfo.py`, nuevo): los dos transforman `Hatsune_Miku_Project_Diva_Extend_JPN_PSP-BAHAMUT.iso` en `Project_Diva_Extend_ESP_3.01.iso`, de 1 799 192 576 bytes las dos.
+- **La ISO del usuario no es esa base.** Su MD5 es `2CF704D96A1B8D7FF7580C795ACF9E20`, y el blog pide `4560397fde6f5c6d468278b1eefe4457`. Miden lo mismo, así que la diferencia estará en el EBOOT o el BOOT.BIN (la del usuario es una conversión de PSN). Aplicarlos necesita xdelta3, una herramienta de terceros por aprobar, y puede fallar.
+
+**Prueba con la ISO española 3.0, que ya estaba aquí:**
+- **Disco de prueba** en `build/es_disc`: los archivos japoneses como enlaces duros, más los dos CPK que cambia la traducción (`Diva2ExData.cpk` y `Diva2ExStarting.cpk`), sacados con `scripts/isoget.py` (nuevo).
+- **Con el EBOOT japonés:** salen en español el título, las cabeceras, las ayudas de botones y la pantalla previa a la canción. Las opciones de menú, los nombres de canciones y los diálogos siguen en japonés: esos textos están en el EBOOT.
+- **EBOOT español frente al japonés** (`scripts/ebootdiff.py`, nuevo):
+  - Misma estructura y el mismo código, salvo **una instrucción**: `0x0891273C`, `slti a0,a0,0x25` → `ori t1,zero,0x25`.
+  - Todo lo demás son **119 KB de textos** reescritos en el mismo sitio, desde `0x08BE8DD0`. Ningún puntero cambia.
+- **Con la imagen del EBOOT español** (`build/es_eboot/es.reloc.elf`, hecha con `prxreloc.py`) y **nuestro código recompilado sin regenerar**, todo sale en español: «Juego rítmico», «Elegir personaje», «Cuartos DIVA», «Tienda», «Juego libre», «Extras», «Cat Ears Switch», «¿Jugar canción? ○ Sí × No» y los resultados.
+  - Sin errores ni llamadas sin implementar. Las letras durante la canción no se llegaron a ver.
+- **Conclusión técnica:** en este port, un idioma es «otra imagen de EBOOT (solo textos) + CPK sustitutos», sin recompilar. Es la misma capa que necesitan nuestra traducción es-MX/en y los mods.
+- **Pendiente:**
+  - Qué hace la instrucción cambiada (Ghidra en `0x0891273C`; hoy corre la japonesa).
+  - Las letras en canción.
+  - Cómo cargar el idioma desde el launcher.
+  - Los términos de uso: el blog no los da; hay que pedir permiso a los autores antes de cualquier uso fuera del equipo del usuario.
+
 ## 2026-11-28: el DLC de DIVA 2nd se importa
 
 - **Archivos:** el usuario consiguió dos paquetes, en `dlc/` (fuera de git: `.gitignore` cubre `/dlc/` y `*.EDAT`).

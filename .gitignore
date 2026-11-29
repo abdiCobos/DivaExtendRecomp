@@ -24,3 +24,8 @@
 /dlc/
 *.EDAT
 *.edat
+
+# Parches de traducción de terceros (contienen datos del juego): NUNCA se suben
+/parche*/
+*.xdelta
+*.ppf
