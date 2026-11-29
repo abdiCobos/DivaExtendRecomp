@@ -9,6 +9,7 @@ $X  = "$R\build\allegrexrecomp\tools\allegrexrecomp\allegrexrecomp.exe"
 $Hooks = @(
     "089BC2DC",  # juicio de notas: avisa al mezclador de que suena una canción (SONG_FRAME_HOOK)
     "08A9C870",  # lector del mando de Alchemy (DIVAEX_PADLOG)
+    "08ADC920",  # bucle de presentación: 60 FPS con DIVAEX_60FPS=1 (FPS60_HOOK)
     "08B93CFC",  # informe de errores de CRI (mensaje, argumento)
     "08B93C7C"   # segundo informe de errores de CRI (mensaje)
     # Para investigar una función, añádela aquí y ejecuta con DIVAEX_HOOKS=1 (ver trace_hook en main.c).

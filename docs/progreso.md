@@ -180,6 +180,35 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: investigación A0/B0 del plan y 60 FPS
+
+**A0. DLC** (ver `docs/plan.md`):
+- **Números por carpeta.**
+  - La función `0x0896272C(obj, categoría 0–11, número, búfer, tamaño)` arma `ms0:/PSP/GAME/ULJM05681/<letra>/<NNN>.EDAT`. Las letras salen de la tabla `0x08C66BE8` (A–L).
+  - El número de archivos por categoría está en `0x08C03F46`:
+
+    | A | B | C | D | E–H | I | J–L |
+    |---|---|---|---|---|---|---|
+    | 1 | 25 | 51 | 25 | 26 | 91 | 31 |
+
+  - **El C/051–094 del DLC de 2nd nunca lo lee extend.** La importación de cada categoría es `0x0896291C`.
+- **Archivo borrado tras importar:** la canción sigue en la lista de Extra, porque la lista sale de la partida. Al jugarla, el juego dice «追加データをロードできませんでした。楽曲選択に戻ります» y vuelve sin colgarse. Desactivar quitando el archivo es seguro.
+- **Renumerar funciona.**
+  - *Miku Cyber Nation* (comunidad, C/019), con su `00_attest` cambiado a C/040 y puesto en C/040, se importa y aparece al final de la lista, junto a la コンビニスタイル oficial de C/019.
+  - Una copia de un módulo ya importado (アペンド en C/040) no sale dos veces: el juego descarta duplicados.
+  - Sin probar: verlo en la selección de personaje.
+
+**B0. Instrucciones de la traducción española:**
+- **3.0, `0x0891273C`:** `a0 = (obj->16 < 37)` pasa a quedarse con `obj->16`. `obj` sale de `0x0899BA08()` y ese número indexa la tabla de canciones (`0x088F3B68`): parece que la traducción quita un límite de 37 canciones para las Extra.
+  - Para reproducirla, un hook en `0x08912740` que haga `a0 = read32(v0 + 16)`. Se hará con el formato de paquete de idioma (B1).
+- **3.01, las cuatro `addiu a1,…`:** mueven un puntero de texto de `0x08BF7430` («モジュールＡ», en español «Módulo A») a `0x08BF7233`. Están en el hueco de retardo de un `jal`; falta ver cómo emitir ahí un hook.
+- **Los hooks pueden cambiar registros:** `allegrexrecomp` emite el hook justo antes de la instrucción, y los registros del C generado son `psp_cpu.r[]`.
+
+**C0/C1. 60 FPS, implementado:** `DIVAEX_60FPS=1` activa un hook en `0x08ADC920` (`FPS60_HOOK`) que pone `a0 = 1`. Es lo mismo que el parche «60fps» de la comunidad (`0x08ADC91C`, `lw a0, 0x1F8(s0)` → `ori a0, zero, 1`).
+- **Medido en la canción estándar** (ねこみみスイッチ): 58–60 FPS. La CPU total pasa del 16,6 % al 23,1 % de un núcleo.
+- **Velocidad correcta:** con las mismas pulsaciones, del escenario a «NOT CLEAR» pasan 18 s a 30 y a 60 FPS. El juego cuenta tiempo real, no fotogramas.
+- **Falta:** menús, DIVA Room, la iGPU y la casilla del launcher (C2).
+
 ## 2026-11-28: la traducción española de la comunidad funciona en el port
 
 **Lo que trajo el usuario:** dos parches `xdelta` de la versión 3.01 (normal y «60fps») de la traducción de Wyrdgirn / R1K4RD (Diva Fan Project, con Dark Kudoh). Están en `parcheEspañol/`, fuera de git (`.gitignore`: `/parche*/`, `*.xdelta`, `*.ppf`).

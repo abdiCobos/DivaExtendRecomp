@@ -27,7 +27,8 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
 - **Números escasos:** el paquete de la comunidad trae 274 `.EDAT` para solo 85 números, y 32 pisan el DLC oficial.
 
 **Fases:**
-- **A0. Investigación.**
+- **A0. Investigación. ✅ Hecha (2026-11-28):** cupos B 25, C 51 (el C/051–094 de 2nd no se lee), E–H 26. Borrar un archivo ya importado es seguro (error limpio al jugarlo). Renumerar cambiando `00_attest` funciona.
+- **A0, preguntas originales:**
   - Cupo de números por carpeta. En B el juego revisa 000–024.
   - Qué pasa si falta un archivo ya importado.
   - Si basta con reimportar.
@@ -37,7 +38,7 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - **Lista:** por tipo, con el nombre leído del archivo, una casilla y el número que ocupa.
   - **Choques:** se elige uno por número.
   - **Aplicar:** enlaces duros en `ms/PSP/GAME/ULJM05681`, y aviso de importar en el juego.
-- **A2** (si A0 lo permite). Mover un mod a un número libre.
+- **A2.** Mover un mod a un número libre reescribiendo su `00_attest` (A0 confirmó que funciona). Así no hay choques.
 
 ## Fase B. Idiomas: paquetes de traducción
 
@@ -50,7 +51,8 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - La ISO del usuario no es la base exacta del parche (MD5 distinto). Con `-n` (sin comprobar bloques) el resultado es válido: `Diva2ExData.cpk` sale idéntico al de la 3.0.
 
 **Fases:**
-- **B0. Instrucciones cambiadas.**
+- **B0. Instrucciones cambiadas. ✅ Investigada:** la de la 3.0 quita un límite de 37 canciones (hook en `0x08912740`). Las de la 3.01 mueven un puntero a texto y están en huecos de retardo. Detalle en `docs/progreso.md`.
+- **B0, tareas originales:**
   - Con Ghidra: qué hacen las instrucciones cambiadas en el código. Las cuatro de la 3.01 parecen desplazamientos hacia textos.
   - Aplicarlas en el port con hooks que ajusten el registro, sin regenerar el C, y comprobarlo. Hoy corre la versión japonesa de esas instrucciones.
   - Comprobar las letras durante la canción.
@@ -70,7 +72,8 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
 - **Cómo funciona:** con el campo en 2, el bucle de presentación (función `0x08ADC840`) espera un vblank extra (`0x08BE83B8`), y el juego va a 30 FPS. Con 1 no espera.
 
 **Fases:**
-- **C0. Implementarlo en el host.** Hook en `0x08ADC920` que ponga `a0 = 1` cuando la opción esté activa. Si el C generado guarda ese registro en una variable local, hará falta otra vía.
+- **C0. ✅ Hecho:** `DIVAEX_60FPS=1` (hook `FPS60_HOOK`). 58–60 FPS, velocidad correcta y CPU del 16,6 % al 23,1 %.
+- **C0, descripción original:** Hook en `0x08ADC920` que ponga `a0 = 1` cuando la opción esté activa. Si el C generado guarda ese registro en una variable local, hará falta otra vía.
 - **C1. Medir.**
   - Que la canción vaya a su velocidad: notas y audio sincronizados, el juicio de notas y la duración.
   - Los menús y el DIVA Room.

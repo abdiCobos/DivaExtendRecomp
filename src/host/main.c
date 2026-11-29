@@ -218,6 +218,11 @@ static void guest_str(uint32_t addr, char *out, size_t n) {
 #define PAD_HOOK        0x08A9C870u   /* lector del mando de Alchemy */
 #define CRI_ERROR_HOOK  0x08B93CFCu   /* informe de errores de CRI: (mensaje, argumento) */
 #define CRI_ERROR2_HOOK 0x08B93C7Cu   /* segundo informe de errores de CRI: (mensaje) */
+/* Bucle de presentación (función 0x08ADC840): a0 = obj+0x1F8 justo antes; si vale 2, espera un
+ * vblank extra y el juego va a 30 FPS. Con 1 no espera: lo mismo que el parche «60fps» de la
+ * comunidad, que cambia la lectura por «ori a0, zero, 1». */
+#define FPS60_HOOK      0x08ADC920u
+static int g_60fps;   /* DIVAEX_60FPS=1 (experimental) */
 
 /* DIVAEX_HOOKS=1: cualquier otro hook de regen.ps1 imprime sus primeras 40 llamadas con
  * los argumentos. Para investigar una función basta con añadirla allí. */
@@ -256,6 +261,7 @@ void psp_game_hook(uint32_t addr) {
     /* Juicio de notas: corre en cada frame de una canción y en ningún menú. El mezclador
      * solo recorta el retraso acumulado por un tirón mientras sabe que hay canción. */
     if (addr == SONG_FRAME_HOOK) { audio_out_song_frame(); return; }
+    if (addr == FPS60_HOOK) { if (g_60fps) psp_cpu.r[PSP_REG_A0] = 1; return; }
     /* Lector del mando (a0 = mando, a1 = oyente que recibe los eventos), con DIVAEX_PADLOG=1:
      * cada cambio de botones, y el oyente cada 2 s. */
     if (addr == PAD_HOOK) {
@@ -515,6 +521,7 @@ int main(int argc, char **argv) {
 
     g_turbo_fixed = getenv("DIVAEX_TURBO") && strcmp(getenv("DIVAEX_TURBO"), "0") != 0;
     g_mute = getenv("DIVAEX_MUTE") && strcmp(getenv("DIVAEX_MUTE"), "0") != 0;
+    g_60fps = getenv("DIVAEX_60FPS") && strcmp(getenv("DIVAEX_60FPS"), "0") != 0;
     audio_out_start();
     psp_audio_set_sink(audio_sink);
     psp_audio_set_lead(AUDIO_LEAD_US);
