@@ -180,6 +180,15 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: 60 FPS en la gráfica integrada y en el DIVA Room (C1 terminado)
+
+| Prueba | 30 FPS | 60 FPS |
+|---|---|---|
+| Canción estándar, Intel Iris Xe (`diva_extend_igpu`, escala 2) | 29,8 FPS, CPU 19,5 % | **59,9 FPS**, CPU 26,6 % (GE 6,2 % → 9,8 %) |
+| DIVA Room (menú, entrada y cuarto de Miku), RTX 3050, escala 2 | — | 59,2–60,2 FPS todo el tiempo |
+
+La RAM no cambia (unos 218 MB). En la iGPU de este portátil, 60 FPS caben de sobra a escala 2. En equipos más modestos o en Android sigue siendo opcional (desactivado por defecto).
+
 ## 2026-11-28: la instrucción de la traducción 3.0 (B0)
 
 - **Extra en español** (con el DLC importado del usuario) funciona: la lista, el panel «FÁCIL / NORMAL / DIFÍCIL», jugar *relations* y los resultados en español. La pantalla previa a una canción del DLC sale en japonés (ハイスコア, MAX コンボ…), igual con o sin la instrucción; seguramente esas imágenes vienen del propio `.EDAT`.

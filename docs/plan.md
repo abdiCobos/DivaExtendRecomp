@@ -77,7 +77,8 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
 **Fases:**
 - **C0. ✅ Hecho:** `DIVAEX_60FPS=1` (hook `FPS60_HOOK`). 58–60 FPS, velocidad correcta y CPU del 16,6 % al 23,1 %.
 - **C0, descripción original:** Hook en `0x08ADC920` que ponga `a0 = 1` cuando la opción esté activa. Si el C generado guarda ese registro en una variable local, hará falta otra vía.
-- **C1. Medir.**
+- **C1. ✅ Medido (2026-11-28):** velocidad correcta, menús, DIVA Room y la iGPU Iris Xe a 59,9 FPS (escala 2).
+- **C1, descripción original:**
   - Que la canción vaya a su velocidad: notas y audio sincronizados, el juicio de notas y la duración.
   - Los menús y el DIVA Room.
   - El costo de CPU y GPU, que casi se duplica, en el portátil de pruebas y en la iGPU.
