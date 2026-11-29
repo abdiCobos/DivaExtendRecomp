@@ -33,7 +33,8 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - Qué pasa si falta un archivo ya importado.
   - Si basta con reimportar.
   - Si se puede cambiar el número de un mod reescribiendo su `00_attest`.
-- **A1. Pestaña «DLC».**
+- **A1 y A2. ✅ Hecho (2026-11-28):** pestaña «DLC» con biblioteca, activar/desactivar, renumeración automática y adopción de lo ya instalado. Detalle en `docs/progreso.md`.
+- **A1, descripción original:**
   - **Biblioteca:** en `game/data/dlc/<paquete>/`. Acepta carpetas o zips (con el `tar.exe` de Windows) y copia solo `ULJM05681/<B–H>/NNN.EDAT` válidos (CPK cuyo `00_attest` coincide con la ruta). Todo lo demás se ignora: `.prx`, `.txt`, `.url`.
   - **Lista:** por tipo, con el nombre leído del archivo, una casilla y el número que ocupa.
   - **Choques:** se elige uno por número.

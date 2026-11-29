@@ -31,6 +31,7 @@
 #include <wchar.h>
 
 #include "../host/settings.h"   /* las mismas opciones que lee el juego */
+#include "dlc_lib.h"
 
 #define APP_TITLE L"DivaExtendRecomp Launcher"
 #define EXPECTED_SHA1 "1549099B9C2254088B87853B8554AFA840949D9F"
@@ -38,6 +39,7 @@
 
 #define WM_APP_LOG  (WM_APP + 1)
 #define WM_APP_DONE (WM_APP + 2)
+#define WM_APP_DLC  (WM_APP + 3)
 
 static HWND g_wnd;
 static wchar_t g_root[MAX_PATH];      /* carpeta del proyecto */
@@ -688,11 +690,37 @@ static void draw_glyph(surf *s, int cx, int cy, int glyph, float size, uint32_t 
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[16]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
 static int g_show_log;
+
+/* ---- pantalla de DLC ---------------------------------------------------------------- */
+
+static int g_show_dlc, g_dlc_tab, g_dlc_scroll, g_dlc_hover = -1;
+static volatile LONG g_dlc_busy;
+static wchar_t g_dlc_msg[320];
+enum { DH_TAB = 1, DH_TOGGLE, DH_REMOVE, DH_ADD_ZIP, DH_ADD_DIR };
+typedef struct { RECT r; int action, arg; } dlc_hit;
+static dlc_hit g_dh[160];
+static int g_ndh;
+static void draw_dlc(surf *s);
+
+static void dlc_hit_add(int x, int y, int w, int h, int action, int arg) {
+    if (g_ndh < (int)(sizeof g_dh / sizeof *g_dh)) { SetRect(&g_dh[g_ndh].r, x, y, x + w, y + h); g_dh[g_ndh].action = action; g_dh[g_ndh].arg = arg; g_ndh++; }
+}
+
+/* Pestañas: 0 canciones (B, y D sin canción), 1 módulos (C), 2 cuarto (E–H), 3 otros. */
+static int dlc_tab_of(char c) { return c == 'B' || c == 'D' ? 0 : c == 'C' ? 1 : c >= 'E' && c <= 'H' ? 2 : 3; }
+
+/* El audio (D) de una canción (B) del mismo paquete no se lista aparte: va con ella. */
+static int dlc_hidden(const dlc_item *it, int n, int i) {
+    if (it[i].category != 'D') return 0;
+    for (int k = 0; k < n; k++)
+        if (it[k].category == 'B' && it[k].number == it[i].number && !wcscmp(it[k].pack, it[i].pack)) return 1;
+    return 0;
+}
 
 #define LOG_LINES 120
 static wchar_t *g_lines[LOG_LINES]; static int g_nlines;
@@ -763,6 +791,7 @@ static void layout(void) {
     add_widget(W_TOGGLE, A_VSYNC, 764, 432, 152, 28);
     add_widget(W_SLIDER, A_VOLUME, 600, 472, 316, 28);
     add_widget(W_BUTTON, A_LOG, 846, 24, 90, 30);
+    add_widget(W_BUTTON, A_DLC, 748, 24, 90, 30);
 }
 
 static int enabled(int id) {
@@ -791,6 +820,7 @@ static void draw_button(surf *s, const widget *w, int i) {
     const int on = enabled(w->id), hov = on && g_hover == i, prs = on && g_press == i;
     const wchar_t *label = w->id == A_PLAY ? L"\x25B6  JUGAR" : w->id == A_PREPARE ? L"Preparar juego"
                          : w->id == A_PICK ? L"Elegir ISO" : w->id == A_SAVES ? L"Partidas"
+                         : w->id == A_DLC ? (g_show_dlc ? L"Cerrar" : L"DLC")
                          : g_show_log ? L"Ocultar" : L"Registro";
     if (w->id == A_PLAY) {
         /* botón principal: turquesa con brillo que late */
@@ -919,10 +949,177 @@ static void paint(HDC out) {
         for (int i = first, row = 0; i < g_nlines; i++, row++)
             text(s, g_f_small, C_GREY, 594, 74 + row * 17, 330, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
     }
-    if (!g_has_art)
+    if (!g_has_art && !g_show_dlc)
         text(s, g_f_small, C_GREY, 580, 270, 356, 18, DT_RIGHT | DT_SINGLELINE, L"Al elegir tu ISO se mostrará su arte");
+    if (g_show_dlc) draw_dlc(s);
 
     BitBlt(out, 0, 0, WIN_W, WIN_H, s->dc, 0, 0, SRCCOPY);
+}
+
+static void dlc_button(surf *s, int x, int y, int w, int h, const wchar_t *label, int action) {
+    const int hov = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == action && !g_dlc_busy;
+    fill_rrect(s, x, y, w, h, 12, hov ? C_TEAL : C_NAVY, hov ? 200 : 150);
+    stroke_rrect(s, x, y, w, h, 12, g_dlc_busy ? 0x3A4558u : C_TEAL, 230, 2);
+    text(s, g_f_btn, g_dlc_busy ? C_GREY : C_WHITE, x, y, w, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+    dlc_hit_add(x, y, w, h, action, 0);
+}
+
+static void draw_dlc(surf *s) {
+    g_ndh = 0;
+    fill_rrect(s, 28, 64, 904, 452, 22, 0x05080Fu, 252);
+    stroke_rrect(s, 28, 64, 904, 452, 22, C_TEAL, 110, 1);
+    text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, L"DLC y contenido extra");
+    text(s, g_f_small, C_GREY, 52, 100, 480, 16, DT_LEFT | DT_SINGLELINE,
+         L"Arrastra aquí carpetas o .zip con archivos .EDAT. Nada se descarga ni se sube.");
+    dlc_button(s, 584, 76, 150, 32, L"Añadir .zip…", DH_ADD_ZIP);
+    dlc_button(s, 744, 76, 164, 32, L"Añadir carpeta…", DH_ADD_DIR);
+    if (g_dlc_busy) {
+        text(s, g_f_txt, C_WHITE, 52, 260, 856, 30, DT_CENTER | DT_SINGLELINE, L"Añadiendo el paquete… (copia los archivos a tu biblioteca)");
+        return;
+    }
+    int n;
+    const dlc_item *it = dlc_lib_items(&n);
+    static const wchar_t *const TABS[4] = { L"Canciones", L"Módulos", L"Cuarto", L"Otros" };
+    for (int t = 0; t < 4; t++) {
+        int on = 0, all = 0;
+        for (int i = 0; i < n; i++)
+            if (dlc_tab_of(it[i].category) == t && !dlc_hidden(it, n, i)) { all++; on += it[i].enabled; }
+        wchar_t label[48];
+        _snwprintf(label, 48, L"%s  %d/%d", TABS[t], on, all);
+        const int x = 52 + t * 150, sel = t == g_dlc_tab;
+        fill_rrect(s, x, 122, 140, 28, 14, sel ? C_TEAL : C_NAVY, sel ? 230 : 150);
+        text(s, g_f_txt, sel ? C_NAVY : C_WHITE, x, 122, 140, 28, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+        dlc_hit_add(x, 122, 140, 28, DH_TAB, t);
+    }
+    /* filas: cabecera por paquete y sus elementos */
+    const int top = 160, rows = 11, rh = 26;
+    int row = 0, shown = 0;
+    const wchar_t *pack = NULL;
+    for (int i = 0; i < n; i++) {
+        if (dlc_tab_of(it[i].category) != g_dlc_tab || dlc_hidden(it, n, i)) continue;
+        if (!pack || wcscmp(pack, it[i].pack)) {
+            pack = it[i].pack;
+            const int r = row++ - g_dlc_scroll;
+            if (r >= 0 && r < rows) {
+                const int y = top + r * rh;
+                text(s, g_f_small, C_PINK, 52, y + 6, 700, 18, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, pack);
+                const int hov = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_REMOVE && g_dh[g_dlc_hover].arg == i;
+                text(s, g_f_small, hov ? C_WHITE : C_GREY, 808, y + 6, 100, 18, DT_RIGHT | DT_SINGLELINE, L"Quitar paquete");
+                dlc_hit_add(808, y + 4, 100, 20, DH_REMOVE, i);
+            }
+        }
+        const int r = row++ - g_dlc_scroll;
+        shown++;
+        if (r < 0 || r >= rows) continue;
+        const int y = top + r * rh, on = it[i].enabled;
+        const int hov = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_TOGGLE && g_dh[g_dlc_hover].arg == i;
+        fill_rrect(s, 64, y + 4, 40, 20, 10, on ? C_TEAL : 0x3A4558u, hov ? 255 : 220);
+        fill_rrect(s, 64 + (on ? 22 : 2), y + 6, 16, 16, 8, C_WHITE, 255);
+        text(s, g_f_txt, on ? C_WHITE : C_GREY, 116, y, 640, rh, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, it[i].name);
+        wchar_t slot[24];
+        _snwprintf(slot, 24, L"%c/%03d", it[i].category, it[i].number);
+        text(s, g_f_small, C_GREY, 780, y, 128, rh, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, slot);
+        dlc_hit_add(52, y, 720, rh, DH_TOGGLE, i);
+    }
+    if (!shown)
+        text(s, g_f_txt, C_GREY, 52, top + 40, 856, 30, DT_CENTER | DT_SINGLELINE, L"Nada aquí todavía.");
+    if (row > rows) {   /* barra de desplazamiento */
+        const int track = rows * rh, bar = track * rows / row, pos = (track - bar) * g_dlc_scroll / (row - rows);
+        fill_rrect(s, 916, top + pos, 6, bar, 3, C_TEAL, 160);
+    }
+    text(s, g_f_small, g_dlc_msg[0] ? C_WHITE : C_GREY, 52, 454, 856, 50, DT_LEFT | DT_WORDBREAK,
+         g_dlc_msg[0] ? g_dlc_msg : L"Después de activar o desactivar algo, en el juego: Opciones → 追加データインポート. "
+                                   L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse.");
+}
+
+static int dlc_rows_total(void) {
+    int n, rows = 0;
+    const dlc_item *it = dlc_lib_items(&n);
+    const wchar_t *pack = NULL;
+    for (int i = 0; i < n; i++) {
+        if (dlc_tab_of(it[i].category) != g_dlc_tab || dlc_hidden(it, n, i)) continue;
+        if (!pack || wcscmp(pack, it[i].pack)) { pack = it[i].pack; rows++; }
+        rows++;
+    }
+    return rows;
+}
+
+static DWORD WINAPI dlc_add_thread(LPVOID arg) {
+    wchar_t *src = (wchar_t *)arg;
+    wchar_t *msg = (wchar_t *)calloc(320, sizeof *msg);
+    if (msg && dlc_lib_add(src, msg, 320) < 0 && !msg[0]) wcscpy(msg, L"No se pudo añadir.");
+    free(src);
+    PostMessageW(g_wnd, WM_APP_DLC, 0, (LPARAM)msg);
+    return 0;
+}
+
+static void dlc_add(const wchar_t *src) {
+    if (InterlockedCompareExchange(&g_dlc_busy, 1, 0) != 0) return;
+    g_dlc_msg[0] = 0;
+    CloseHandle(CreateThread(NULL, 0, dlc_add_thread, _wcsdup(src), 0, NULL));
+}
+
+static void dlc_pick(int folder) {
+    wchar_t path[MAX_PATH] = L"";
+    if (!folder) {
+        OPENFILENAMEW of = { sizeof of };
+        of.hwndOwner = g_wnd; of.lpstrFilter = L"Paquete de DLC (*.zip)\0*.zip\0";
+        of.lpstrFile = path; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+        of.lpstrTitle = L"Elige un paquete de DLC";
+        if (!GetOpenFileNameW(&of)) return;
+    } else {
+        IFileOpenDialog *d = NULL;
+        IShellItem *item = NULL;
+        PWSTR got = NULL;
+        if (SUCCEEDED(CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileOpenDialog, (void **)&d))) {
+            IFileOpenDialog_SetOptions(d, FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+            IFileOpenDialog_SetTitle(d, L"Elige una carpeta con archivos .EDAT");
+            if (SUCCEEDED(IFileOpenDialog_Show(d, g_wnd)) && SUCCEEDED(IFileOpenDialog_GetResult(d, &item)) &&
+                SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &got))) {
+                wcsncpy(path, got, MAX_PATH - 1);
+                CoTaskMemFree(got);
+            }
+            if (item) IShellItem_Release(item);
+            IFileOpenDialog_Release(d);
+        }
+        if (!path[0]) return;
+    }
+    dlc_add(path);
+}
+
+static void dlc_click(int x, int y) {
+    POINT p = { x, y };
+    int n;
+    const dlc_item *it = dlc_lib_items(&n);
+    for (int k = 0; k < g_ndh && !g_dlc_busy; k++) {
+        if (!PtInRect(&g_dh[k].r, p)) continue;
+        const int a = g_dh[k].arg;
+        switch (g_dh[k].action) {
+        case DH_TAB: g_dlc_tab = a; g_dlc_scroll = 0; break;
+        case DH_ADD_ZIP: dlc_pick(0); break;
+        case DH_ADD_DIR: dlc_pick(1); break;
+        case DH_TOGGLE: {
+            const int was = it[a].enabled;
+            if (dlc_lib_enable(a, !was, g_dlc_msg, 320) == 0)
+                _snwprintf(g_dlc_msg, 320, L"%s %s (%c/%03d). Para que el juego lo note: Opciones → 追加データインポート.",
+                           was ? L"Desactivado:" : L"Activado:", it[a].name, it[a].category, it[a].number);
+            break;
+        }
+        case DH_REMOVE: {
+            wchar_t q[200];
+            _snwprintf(q, 200, L"¿Quitar el paquete «%s»? Sus archivos van a la papelera.", it[a].pack);
+            if (MessageBoxW(g_wnd, q, APP_TITLE, MB_YESNO | MB_ICONQUESTION) == IDYES) {
+                wchar_t pack[80];
+                wcscpy(pack, it[a].pack);
+                dlc_lib_remove_pack(pack);
+                _snwprintf(g_dlc_msg, 320, L"Paquete «%s» quitado.", pack);
+                g_dlc_scroll = 0;
+            }
+            break;
+        }
+        }
+        return;
+    }
 }
 
 /* ---- acciones ------------------------------------------------------------------ */
@@ -961,7 +1158,12 @@ static void click(int i, int mx) {
         ShellExecuteW(g_wnd, L"open", p, NULL, NULL, SW_SHOWNORMAL);
         break;
     }
-    case A_LOG: g_show_log = !g_show_log; if (g_show_log) log_fill_idle(); break;
+    case A_LOG: g_show_log = !g_show_log; g_show_dlc = 0; if (g_show_log) log_fill_idle(); break;
+    case A_DLC:
+        g_show_dlc = !g_show_dlc;
+        g_show_log = 0;
+        if (g_show_dlc && !g_dlc_busy) { dlc_lib_scan(); g_dlc_scroll = 0; }
+        break;
     case A_PREPARE:
         if (InterlockedCompareExchange(&g_busy, 1, 0) == 0) {
             for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
@@ -991,7 +1193,8 @@ static void slide(int i, int mx) {
 
 static int hit(int x, int y) {
     POINT p = { x, y };
-    for (int i = 0; i < g_nw; i++) if (PtInRect(&g_w[i].r, p)) return i;
+    for (int i = 0; i < g_nw; i++)
+        if (PtInRect(&g_w[i].r, p) && (!g_show_dlc || g_w[i].id == A_DLC || g_w[i].id == A_LOG)) return i;
     return -1;
 }
 
@@ -1008,12 +1211,17 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
         if (g_drag >= 0) { slide(g_drag, x); return 0; }
         g_hover = hit(x, y);
+        g_dlc_hover = -1;
+        if (g_show_dlc) {
+            POINT p = { x, y };
+            for (int k = 0; k < g_ndh; k++) if (PtInRect(&g_dh[k].r, p)) { g_dlc_hover = k; break; }
+        }
         TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t);
         return 0;
     }
     case WM_MOUSELEAVE: g_hover = -1; return 0;
     case WM_SETCURSOR:
-        if (LOWORD(l) == HTCLIENT && g_hover >= 0 && enabled(g_w[g_hover].id)) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
+        if (LOWORD(l) == HTCLIENT && ((g_hover >= 0 && enabled(g_w[g_hover].id)) || g_dlc_hover >= 0)) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
         break;
     case WM_LBUTTONDOWN: {
         const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
@@ -1026,7 +1234,31 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_drag >= 0) { ReleaseCapture(); g_drag = -1; save_options(); g_press = -1; return 0; }
         const int i = hit(x, y);
         if (i >= 0 && i == g_press) click(i, x);
+        else if (i < 0 && g_show_dlc) dlc_click(x, y);
         g_press = -1;
+        return 0;
+    }
+    case WM_MOUSEWHEEL:
+        if (g_show_dlc) {
+            g_dlc_scroll -= GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA * 3;
+            const int max = dlc_rows_total() - 11;
+            if (g_dlc_scroll > max) g_dlc_scroll = max;
+            if (g_dlc_scroll < 0) g_dlc_scroll = 0;
+        }
+        return 0;
+    case WM_DROPFILES: {
+        HDROP d = (HDROP)w;
+        wchar_t path[MAX_PATH];
+        if (DragQueryFileW(d, 0, path, MAX_PATH)) { g_show_dlc = 1; g_show_log = 0; dlc_add(path); }
+        DragFinish(d);
+        return 0;
+    }
+    case WM_APP_DLC: {
+        wchar_t *msg = (wchar_t *)l;
+        if (msg) { wcsncpy(g_dlc_msg, msg, 319); free(msg); }
+        g_dlc_busy = 0;
+        g_dlc_tab = 0;
+        g_dlc_scroll = 0;
         return 0;
     }
     case WM_APP_LOG: {
@@ -1069,6 +1301,33 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         MessageBoxW(NULL, L"No encuentro la carpeta del proyecto (CMakeLists.txt y scripts\\build.ps1).", APP_TITLE, MB_ICONERROR);
         return 1;
     }
+    dlc_lib_init(g_root);
+    /* Modo de prueba de la biblioteca de DLC, sobre la carpeta de proyecto que se indique:
+     *   launcher --dlc-list <raíz> | --dlc-add <raíz> <carpeta o zip> | --dlc-set <raíz> <n> <0|1>
+     * Escribe en stdout (UTF-8). */
+    if (args && !wcsncmp(args, L"--dlc-", 6)) {
+        int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argc < 3) return 1;
+        dlc_lib_init(argv[2]);
+        wchar_t msg[320] = L"";
+        int rc = 0;
+        if (!wcscmp(argv[1], L"--dlc-add") && argc == 4) rc = dlc_lib_add(argv[3], msg, 320) < 0;
+        else if (!wcscmp(argv[1], L"--dlc-set") && argc == 5) { dlc_lib_scan(); rc = dlc_lib_enable(_wtoi(argv[3]), _wtoi(argv[4]), msg, 320) != 0; }
+        else dlc_lib_scan();
+        int n;
+        const dlc_item *it = dlc_lib_items(&n);
+        HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+        for (int i = -1; i < n; i++) {
+            wchar_t line[400];
+            if (i < 0) _snwprintf(line, 400, L"%s\n", msg);
+            else _snwprintf(line, 400, L"%d %c/%03d %s %s | %s\n", i, it[i].category, it[i].number, it[i].enabled ? L"ON " : L"off", it[i].name, it[i].pack);
+            char u8[1200];
+            const int len = WideCharToMultiByte(CP_UTF8, 0, line, -1, u8, sizeof u8, NULL, NULL);
+            DWORD put;
+            if (len > 1) WriteFile(out, u8, (DWORD)len - 1, &put, NULL);
+        }
+        return rc;
+    }
     /* Modo de prueba: launcher --shot <archivo.png> dibuja un frame y lo guarda (sin ventana). */
     const int shot = args && !wcsncmp(args, L"--shot ", 7);
 
@@ -1093,6 +1352,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
         g_time = 0.6f;
         if (argc == 4 && !wcscmp(argv[3], L"registro")) { g_show_log = 1; log_fill_idle(); }
+        if (argc == 4 && !wcscmp(argv[3], L"dlc")) { g_show_dlc = 1; dlc_lib_scan(); }
         HDC scr = GetDC(NULL); paint(scr); ReleaseDC(NULL, scr);   /* dibuja en g_back */
         /* guardar g_back como PNG con WIC */
         IWICStream *st = NULL; IWICBitmapEncoder *enc = NULL; IWICBitmapFrameEncode *fe = NULL;
@@ -1123,6 +1383,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     AdjustWindowRect(&r, style, FALSE);
     g_wnd = CreateWindowExW(0, wc.lpszClassName, APP_TITLE, style, CW_USEDEFAULT, CW_USEDEFAULT,
                             r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
+    DragAcceptFiles(g_wnd, TRUE);
     ShowWindow(g_wnd, show);
     SetTimer(g_wnd, 1, 33, NULL);
     MSG msg;

@@ -180,6 +180,31 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-28: pestaña de DLC en el launcher (A1 y A2 del plan)
+
+**Botón «DLC»** (arriba, junto a «Registro») abre un panel con pestañas (Canciones, Módulos, Cuarto, Otros). Muestra cada paquete con sus elementos: nombre en japonés, interruptor y número (`C/040`).
+- **Añadir:** «Añadir .zip…», «Añadir carpeta…» o arrastrar sobre la ventana. Si la carpeta trae zips dentro (así viene el paquete de la comunidad), también se abren.
+- **Quitar:** «Quitar paquete» manda el paquete a la papelera.
+- **Al pie,** el recordatorio de importar en el juego (Opciones → 追加データインポート).
+
+**Cómo funciona:**
+- **`src/dlc/dlc.c`** (sin Windows, con la prueba `test_dlc`):
+  - Lee la cabecera y la tabla `TOC` del CPK (port mínimo de `scripts/cpk.py`) y saca categoría, número, nombre y la posición del número.
+  - La tabla puede estar al final del archivo, como en el `011.EDAT` de 13 MB: por eso lee con una función de lectura, no del principio del archivo.
+  - Las 124 `.EDAT` de `dlc/` se leen bien, incluidas B/003 y B/005, que tienen además una tabla `ITOC`.
+- **`src/launcher/dlc_lib.c`** (biblioteca, sin dibujo):
+  - Los paquetes viven en `game\data\dlc\<paquete>\`. Activar crea un enlace duro en `ms\PSP\GAME\ULJM05681\<cat>\<NNN>.EDAT` y desactivar lo borra (solo si es nuestro: se compara el índice del archivo).
+  - El número solo tiene que ser único entre lo activo. Si al activar está ocupado o fuera del cupo, se reescribe al primero libre; una canción (B) y su audio (D) se mueven juntos.
+  - Lo que ya había en la carpeta activa se adopta como «Instalado antes»: se mueve, no se copia.
+  - Los repetidos (misma carpeta, nombre y tamaño) se omiten. Los zips se abren con el `tar.exe` de Windows. Solo se toman `.EDAT` que sean CPK válidos, de hasta 64 MB.
+- **Probado** sobre una copia (`build/bench/dlcroot`, con `diva_launcher --dlc-list/--dlc-add/--dlc-set <raíz>`):
+  - Se adoptan los 115 archivos de antes: 71 activos y 44 de C/051–094 desactivados, porque extend no los lee.
+  - *Cyber Nation* (C/019, ocupado) se activa en C/000.
+  - Un módulo de C/051 se activa movido a C/023, con su `00_attest` reescrito, y se desactiva sin tocar la biblioteca.
+  - Volver a añadir el DLC oficial omite los 115 repetidos.
+  - La carpeta entera de la comunidad: 280 archivos nuevos en 48 s y 54 activados. Las canciones quedan en B/010 en adelante; el resto no cabe en los cupos.
+- **Sin probar:** importar en el juego los elementos renumerados de canciones (B/D) y de cuarto (E–H). Lo renumerado comprobado en el juego es un módulo.
+
 ## 2026-11-28: investigación A0/B0 del plan y 60 FPS
 
 **A0. DLC** (ver `docs/plan.md`):
