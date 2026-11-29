@@ -16,11 +16,16 @@ add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 
 # Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
 if(WIN32)
-    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/host/settings.c)
+    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/host/settings.c src/dlc/dlc.c)
     target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE)
     target_link_options(diva_launcher PRIVATE -municode)
     target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid)
 endif()
+
+# Prueba de src/dlc (ctest, o test_dlc <carpeta> para revisar .EDAT reales).
+enable_testing()
+add_executable(test_dlc src/dlc/test_dlc.c src/dlc/dlc.c)
+add_test(NAME dlc COMMAND test_dlc)
 
 # C generado desde tu EBOOT: nunca va a git.
 set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")
