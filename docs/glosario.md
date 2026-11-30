@@ -15,6 +15,7 @@ Términos fijos para que todo el juego diga lo mismo. Si una frase usa uno de es
 
 **Los dos**
 - Mayúsculas como en el original: si el japonés usa EASY o HARD en inglés, se deja igual.
+- **Se quedan en inglés** (decidido con el usuario, 2026-11-30): dificultades (EASY, NORMAL, HARD, EXTREME), juicios (COOL, FINE, SAFE, SAD, WORST) y rangos (PERFECT, EXCELLENT, GREAT, STANDARD, CHEAP, MISS×TAKE). Son nombres del juego, en inglés también en Japón. **Se traducen** las etiquetas que son palabras de interfaz aunque estén en inglés: POINT → PUNTOS, ACHIEVEMENT → LOGRO, DEFAULT CHARACTER → PERSONAJE PREDET., ITEM → OBJETO, SET → EQUIPAR, NO IMAGE → SIN IMAGEN.
 - Los nombres de canciones, artistas y letras **no se traducen** y se dejan fuera de la tabla.
 - Los nombres de personaje van en orden japonés: Hatsune Miku.
 - `%d`, `%s`, `%02d`… y `\n` se conservan tal cual y en el mismo orden.

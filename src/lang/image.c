@@ -12,6 +12,48 @@ static const lang_image_style STYLES[] = {
     { "boton", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 12, 0xF2FDFF, 0x909799, 0x3D3C48, 1, 0 },
     /* etiquetas diminutas de píxeles (POINT en las cabeceras): 5 px de alto, sin suavizado */
     { "mini", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 400, 8, 0xDBFEFF, 0xDBFEFF, 0, 0, 1 },
+    /* las mismas letras de píxeles en blanco (SET de los botones), en azul oscuro (su copia apagada)
+     * y en gris azulado (ACHIEVEMENT, que en el original es B9D5DA al 60 % de opacidad) */
+    { "mini_blanco", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 400, 8, 0xFFFFFF, 0xFFFFFF, 0, 0, 1 },
+    { "mini_sombra", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 400, 8, 0x040A3D, 0x040A3D, 0, 0, 1 },
+    { "mini_gris", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 400, 8, 0x7E9099, 0x7E9099, 0, 0, 1 },
+    /* objetos y ayudas pequeñas (【HELP】…, SET, menu_help_*): blanco arriba, gris abajo, borde gris oscuro, ~7 px */
+    { "ayuda", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 10, 0xF8FAFC, 0xB4B3B4, 0x3F4749, 1, 0 },
+    /* キャラチェンジ bajo los iconos de personaje: dorado o plateado con un borde muy oscuro */
+    { "carta_oro", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 10, 0xFFF9BA, 0xCDB265, 0x2A2618, 1, 0 },
+    { "carta_plata", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 10, 0xF8FAFC, 0xABADB0, 0x22262A, 1, 0 },
+    /* las mismas en dos líneas más chicas (edit_base_04, donde abajo está el botón START) */
+    { "carta_oro_c", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 9, 0xFFF9BA, 0xCDB265, 0x2A2618, 1, 0 },
+    { "carta_plata_c", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 9, 0xF8FAFC, 0xABADB0, 0x22262A, 1, 0 },
+    /* NO IMAGE de las miniaturas: blanco a gris claro con borde gris oscuro; 7 px (noimg), 10 px (grande), 6 px (chico) */
+    { "noimg", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 10, 0xFFFFFF, 0xC9CCCD, 0x393939, 1, 0 },
+    { "noimg_g", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 14, 0xFFFFFF, 0xC9CCCD, 0x393939, 1, 0 },
+    { "noimg_c", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 8, 0xFFFFFF, 0xC9CCCD, 0x393939, 1, 0 },
+    /* títulos de las pantallas de sistema (mtit_base_*): como «cabecera», un poco más chicos (~10 px) */
+    { "titulo", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 14, 0xDFFAFC, 0x9BB2B3, 0, 0, 0 },
+    /* cabecera de resultados (menu_result: リザルト): blanco verdoso arriba, azul claro abajo */
+    { "titulo_res", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 14, 0xDCFBF8, 0x93B4F7, 0, 0, 0 },
+    /* barras de botones de menu_result (✥:移動 ○:選択…): gris claro liso, letra fina, ~7 px */
+    { "barra", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 400, 10, 0xDDDDDD, 0xDDDDDD, 0, 0, 0 },
+    /* perfil del jugador (plst_base_01): etiquetas blancas, nombres de personaje blanco a celeste con
+     * sombra azul oscura y «ユーザープロフィール / フレンド» verde con borde verde oscuro */
+    { "etiqueta", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 12, 0xFFFFFF, 0xFFFFFF, 0, 0, 0 },
+    { "nombre", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 13, 0xFFFFFF, 0xB4DBF5, 0x12193A, 1, 0 },
+    { "verde", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 13, 0xB9E276, 0x9FCF4E, 0x0A5A10, 1, 0 },
+    /* título grande de pv_rank_01 (クリアランク): blanco con la parte baja gris claro, sin borde, ~16 px */
+    { "grande", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 22, 0xFFFFFF, 0xC2C2C3, 0, 0, 0 },
+    /* modo edición (edit_base_04): lista blanca a celeste con borde azul, módulos A (dorado) y B (plateado),
+     * pestañas blancas sobre azul marino, avisos grandes celestes con borde azul y pestañas grises chicas */
+    { "lista", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xFFFFFF, 0x75B1E3, 0x0066C4, 1, 0 },
+    { "modulo_oro", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 10, 0xFFF8BE, 0xAF9225, 0x6B5501, 1, 0 },
+    { "modulo_plata", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 10, 0xF2F3F5, 0x7A7D7F, 0x45484B, 1, 0 },
+    { "pestana", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xFFFFFF, 0xBDBCC2, 0, 0, 0 },
+    { "aviso", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 16, 0xA5FAFF, 0x4DACE1, 0x0066C4, 1, 0 },
+    { "gris_tab", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 10, 0xFFFFFF, 0x9EA0A2, 0, 0, 0 },
+    /* listas de controles (menu_help_01/02: ○:選択 △:削除…): gris claro liso, ~8 px */
+    { "ayuda_menu", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xDDDDDD, 0xDDDDDD, 0, 0, 0 },
+    /* gis sobre el pizarrón de rtmg_thum_02 (はちゅねのリズムゲーム講座) */
+    { "gis", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 14, 0xB8C7BE, 0xB8C7BE, 0, 0, 0 },
 };
 
 uint8_t *lang_image_fit(const uint8_t *cov, int cw, int ch, int max_w, int *out_w) {
