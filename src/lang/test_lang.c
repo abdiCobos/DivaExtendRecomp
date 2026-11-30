@@ -57,6 +57,11 @@ int main(void) {
     CHECK(lang_apply("0000100A = 1234567\n", &L, img, size, 0x1000, NULL, 0, report, NULL) == 1);
     CHECK(!memcmp(img + 10, "1234567", 7) && img[17] == 0);
 
+    /* una frase precedida por un byte de control de otro dato: se admite y ese byte no se toca */
+    uint8_t ctl[] = "\0\1Tuto\0\0";
+    CHECK(lang_apply("00002002 = Tut\n", &L, ctl, sizeof ctl, 0x2000, NULL, 0, report, NULL) == 1);
+    CHECK(ctl[1] == 1 && !memcmp(ctl + 2, "Tut", 3) && ctl[5] == 0);
+
     /* letra sin byte */
     memset(problems, 0, sizeof problems);
     CHECK(lang_apply("00001000 = ü\n", &L, img, size, 0x1000, NULL, 0, report, NULL) == 0);

@@ -46,6 +46,8 @@ def strings(img, start):
         j = img.find(b"\0", i)
         if j < 0:
             break
+        while i < j and img[i] < 0x20:   # bytes de control de otro dato pegados delante (01 チュートリアル)
+            i += 1
         s = sjis_text(img[i:j])
         k = j
         while k < n and img[k] == 0:

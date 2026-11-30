@@ -1820,15 +1820,6 @@ static void install_lang(const wchar_t *patch) {
     CloseHandle(CreateThread(NULL, 0, lang_thread, NULL, 0, NULL));
 }
 
-static void pick_patch(void) {
-    OPENFILENAMEW of = { sizeof of };
-    wchar_t file[MAX_PATH] = L"";
-    of.hwndOwner = g_wnd; of.lpstrFilter = L"Traducción: parche o ISO traducida (*.xdelta;*.iso)\0*.xdelta;*.iso\0";
-    of.lpstrFile = file; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    of.lpstrTitle = L"Elige el parche de traducción (.xdelta) o la ISO ya traducida";
-    if (GetOpenFileNameW(&of)) install_lang(file);
-}
-
 static void pick_iso(void) {
     OPENFILENAMEW of = { sizeof of };
     wchar_t file[MAX_PATH] = L"";
@@ -1869,8 +1860,8 @@ static void click(int i, int mx) {
         }
         break;
     case A_LANG: {
-        const int li = lang_index() + (left_half ? -1 : 1);
-        if (li > g_nlangs || li < 0) { pick_patch(); break; }   /* después del último: instalar otra */
+        /* da la vuelta (japonés → … → último → japonés); instalar otra traducción es arrastrarla a la ventana */
+        const int li = (lang_index() + (left_half ? g_nlangs : 1)) % (g_nlangs + 1);
         if (li == 0) g_settings.lang[0] = 0;
         else strcpy(g_settings.lang, g_lang_id[li - 1]);
         save_options();

@@ -118,9 +118,10 @@ int lang_apply(const char *table, const lang_letters *letters, uint8_t *img, siz
         char *after;
         const uint32_t addr = (uint32_t)strtoul(s, &after, 16);
         if (after != eq - 1) { report(ctx, line, 0, LANG_BAD_LINE, 0, 0); s = next; continue; }
-        /* tiene que ser el comienzo de una frase: dentro de la imagen y tras un cero */
+        /* tiene que ser el comienzo de una frase: dentro de la imagen y tras un cero o un byte de control
+         * de otro dato (p. ej. «01» justo antes de チュートリアル), que no se toca */
         const size_t off = addr - base;
-        if (addr < base || off >= size || !img[off] || (off && img[off - 1])) {
+        if (addr < base || off >= size || img[off] < 0x20 || (off && img[off - 1] >= 0x20)) {
             report(ctx, line, addr, LANG_BAD_ADDRESS, 0, 0); s = next; continue;
         }
         int repeated = 0;

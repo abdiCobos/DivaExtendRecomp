@@ -28,7 +28,7 @@ typedef struct {
 
 enum lang_problem {
     LANG_BAD_LINE,       /* no es «dirección = texto» ni «nombre = …» */
-    LANG_BAD_ADDRESS,    /* fuera de la imagen, o no es el comienzo de una frase */
+    LANG_BAD_ADDRESS,    /* fuera de la imagen, o no es el comienzo de una frase (tras un cero o un byte < 0x20) */
     LANG_REPEATED,       /* la misma dirección dos veces */
     LANG_BAD_CHAR,       /* una letra sin byte: falta en letras.txt o en Shift-JIS */
     LANG_TOO_LONG,       /* no cabe en el hueco de la original */
