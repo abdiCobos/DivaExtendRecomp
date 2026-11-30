@@ -180,6 +180,12 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: contador de FPS sin cuadro negro (parche 0021)
+
+A petición del usuario, el contador muestra solo los números.
+- **Sin cuadro negro:** cada número lleva una sombra oscura fina (medio trazo), para leerse también sobre la pantalla de título, que es blanca. Comprobado con capturas de la ventana.
+- **Color medido contra el ritmo que toca:** antes daba por hecho 60, así que el 30 normal del juego salía en rojo. Ahora `psp_render_gl_set_overlay` recibe 30 o 60 (el host le pasa el de la opción «60 FPS»): verde desde el 95 %, amarillo desde el 75 % y rojo por debajo. Un 1 se sigue leyendo como 60.
+
 ## 2026-11-30: paquete 0.1 sin rutas personales
 
 Al revisar el zip para el primer Release, los objetos del host y `libpsprecomp.a` llevaban dentro las rutas de quien arma el paquete, con su usuario de Windows: las de la información de depuración y la línea de órdenes del compilador.

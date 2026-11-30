@@ -1,0 +1,61 @@
+From 2f81a87b40061ad151abe9d4fdbd5b5e1a89937a Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:18:35 -0700
+Subject: [PATCH] FPS overlay: digits with a thin shadow and no black box;
+ colour measured against the game's target rate (set_overlay takes 30 or 60)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/psprecomp/render.h |  3 ++-
+ src/render_gl.c            | 19 +++++++++++--------
+ 2 files changed, 13 insertions(+), 9 deletions(-)
+
+diff --git a/include/psprecomp/render.h b/include/psprecomp/render.h
+index 33db048..5b1bc6a 100644
+--- a/include/psprecomp/render.h
++++ b/include/psprecomp/render.h
+@@ -169,7 +169,8 @@ void psp_render_gl_song_frame(void);
+ void psp_render_gl_set_replacement_dir(const char *dir);
+ /* Save each texture with no larger version to this folder as a PNG named for its hash. */
+ void psp_render_gl_set_dump_dir(const char *dir);
+-/* Show frames per second and the slowest frame in a corner of the window. */
++/* Show frames per second and the slowest frame in a corner of the window. 0 hides it; a value above
++ * 1 is the game's target rate (30, 60) the colour is measured against; 1 means 60. */
+ void psp_render_gl_set_overlay(int on);
+ void psp_render_gl_set_vsync(int on);   /* present on the monitor refresh; before the GE thread starts */
+ /* In a wider window, blurred copies of pictures past their sides (on by default). Off, a picture
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 6e13792..3b7806e 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -3142,16 +3142,19 @@ static void draw_overlay(int image_x, int image_top, int image_h) {
+     if (t < 2) t = 2;
+     const int small = t > 3 ? t * 2 / 3 : 2;
+     const int margin = t;
+-    const int box_w = 15 * t + 2 * margin;
+-    const int box_h = 7 * t + 7 * small + 3 * margin;
++    /* No box behind the numbers: a thin dark shadow keeps them readable over bright scenes. */
++    const int sh = t / 2 > 0 ? t / 2 : 1, sh_small = small / 2 > 0 ? small / 2 : 1;
++    const int x = image_x + margin, top = image_top - margin, top_small = image_top - 2 * margin - 7 * t;
+     glEnable(GL_SCISSOR_TEST);
+-    overlay_rect(image_x, image_top - box_h, box_w, box_h, 0, 0, 0);
+ 
+-    float r = 0.3f, g = 1.0f, b = 0.3f;                /* a full 60 */
+-    if (shown_fps < 45) { r = 1.0f; g = 0.3f; b = 0.3f; }
+-    else if (shown_fps < 57) { r = 1.0f; g = 0.9f; b = 0.2f; }
+-    overlay_number(image_x + margin, image_top - margin, t, shown_fps, r, g, b);
+-    overlay_number(image_x + margin, image_top - 2 * margin - 7 * t, small, shown_worst, 0.8f, 0.8f, 0.8f);
++    const int target = g_overlay > 1 ? g_overlay : 60;
++    float r = 0.3f, g = 1.0f, b = 0.3f;                /* at the target rate */
++    if (shown_fps * 4 < target * 3) { r = 1.0f; g = 0.3f; b = 0.3f; }
++    else if (shown_fps * 20 < target * 19) { r = 1.0f; g = 0.9f; b = 0.2f; }
++    overlay_number(x + sh, top - sh, t, shown_fps, 0, 0, 0);
++    overlay_number(x, top, t, shown_fps, r, g, b);
++    overlay_number(x + sh_small, top_small - sh_small, small, shown_worst, 0, 0, 0);
++    overlay_number(x, top_small, small, shown_worst, 0.8f, 0.8f, 0.8f);
+     glDisable(GL_SCISSOR_TEST);
+ }
+ 
+-- 
+2.53.0.windows.1
+

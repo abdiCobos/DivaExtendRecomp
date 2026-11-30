@@ -534,10 +534,12 @@ int main(int argc, char **argv) {
     const char *renderer = getenv("DIVAEX_RENDERER");
     if (renderer) g_settings.software = !strcmp(renderer, "software");
     if (getenv("DIVAEX_SCALE")) g_settings.scale = atoi(getenv("DIVAEX_SCALE"));
+    g_60fps = getenv("DIVAEX_60FPS") ? strcmp(getenv("DIVAEX_60FPS"), "0") != 0 : g_settings.fps60;
     if (!g_settings.software) {
         psp_render_gl_set_scale(g_settings.scale);
         psp_render_gl_set_present_filter(g_settings.smooth);
-        psp_render_gl_set_overlay(g_settings.show_fps);
+        /* El color del contador se mide contra el ritmo que toca: 30, o 60 con la opción. */
+        psp_render_gl_set_overlay(g_settings.show_fps ? (g_60fps ? 60 : 30) : 0);
         /* Medido: con VSync los flips siguen sin bloquear (~0,07 ms) y el ritmo no cambia. */
         psp_render_gl_set_vsync(getenv("DIVAEX_VSYNC") ? strcmp(getenv("DIVAEX_VSYNC"), "0") != 0 : g_settings.vsync);
         if (psp_render_select("gl") == 0) psp_window_set_external(1);
@@ -549,7 +551,6 @@ int main(int argc, char **argv) {
 
     g_turbo_fixed = getenv("DIVAEX_TURBO") && strcmp(getenv("DIVAEX_TURBO"), "0") != 0;
     g_mute = getenv("DIVAEX_MUTE") && strcmp(getenv("DIVAEX_MUTE"), "0") != 0;
-    g_60fps = getenv("DIVAEX_60FPS") ? strcmp(getenv("DIVAEX_60FPS"), "0") != 0 : g_settings.fps60;
     audio_out_start();
     psp_audio_set_sink(audio_sink);
     psp_audio_set_lead(AUDIO_LEAD_US);
