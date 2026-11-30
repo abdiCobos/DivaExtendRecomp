@@ -1,5 +1,7 @@
 # DivaExtendRecomp
 
+[![English](https://img.shields.io/badge/lang-English-39C5BB)](README.md) [![Español](https://img.shields.io/badge/idioma-Espa%C3%B1ol-E4007F)](README.es.md)
+
 Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native program for **Windows**, then **Android** and **Linux**, with Mexican Spanish and English translations.
 
 > **Status: playable on Windows, in testing.** Songs, menus, saves, DIVA Room, the shop and Edit mode work, at the original 30 FPS or an optional 60, even on an integrated GPU. `scripts/package.ps1` builds a 1 MB package for other PCs: its launcher takes your ISO, downloads pspdecrypt and the Zig compiler from their official sites, and builds the game on your machine. Progress is logged in [`docs/progreso.md`](docs/progreso.md), in Spanish.
@@ -69,45 +71,3 @@ This project is made with help from AI (Claude, by Anthropic), directed and test
 ## License
 
 [MIT](LICENSE). It covers only this project's own code and documentation.
-
----
-
-# DivaExtendRecomp (español)
-
-Recompilación estática de *Hatsune Miku: Project DIVA extend* (PSP) a un programa nativo para Windows, después Android y Linux, con traducción al español de México y al inglés. **Ya se juega en Windows, en pruebas:** canciones, menús, partidas guardadas, DIVA Room, tienda y modo Edit, a 30 FPS o 60 opcionales. `scripts/package.ps1` arma un paquete de 1 MB para otros PC: su launcher toma tu ISO, descarga pspdecrypt y el compilador Zig de sus sitios oficiales y compila el juego en tu equipo. Necesitas tu propia copia del juego: este repositorio no incluye archivos del juego, claves ni código generado a partir de él. Solo vale la versión japonesa de PSN **NPJH50465 v1.01** (SHA1 de la ISO `1549099B9C2254088B87853B8554AFA840949D9F`), y el launcher la comprueba antes de nada.
-
-## Cómo jugar
-
-Requisitos: Windows 10 u 11 de 64 bits, una gráfica con OpenGL 3.3 (vale una integrada), unos 3 GB libres e internet la primera vez que preparas el juego.
-
-1. Consigue el paquete (`DivaExtendRecomp-<versión>.zip`, 1 MB) en [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases) o ármalo tú (ver abajo). Descomprímelo donde quieras.
-2. Abre `DivaExtendRecomp.exe`, pulsa **Elegir ISO** y elige tu ISO.
-3. Pulsa **Preparar juego**. Se hace una sola vez y tarda unos minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C y lo compila con [Zig](https://ziglang.org). Las dos herramientas se descargan de sus sitios oficiales y se comprueban con su huella SHA256.
-4. Pulsa **JUGAR**.
-
-Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox y compatibles funcionan solos. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
-
-En el launcher también hay:
-- **Idioma:** el japonés original o una traducción que aportes tú (arrastra su parche `.xdelta` o su ISO traducida a la ventana).
-- **DLC:** añade paquetes `.EDAT` (carpetas o `.zip`) y luego impórtalos en el juego: Opciones → 追加データインポート.
-- 60 FPS (experimental), VSync, resolución 1x–8x, pantalla completa y volumen.
-
-Tus partidas están en `game\data\ms\PSP\SAVEDATA` (botón **Partidas**).
-
-## Compilar desde el código
-
-Necesitas [git](https://git-scm.com) y [Python 3](https://www.python.org) en el PATH. La primera compilación instala CMake, Ninja y Zig con pip en `%LOCALAPPDATA%\DivaExtendRecomp\toolchain`, así que no hace falta Visual Studio.
-
-```powershell
-git clone https://github.com/abdiCobos/DivaExtendRecomp.git
-cd DivaExtendRecomp
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
-.\Launcher.bat
-```
-
-`setup.ps1` clona el [fork `diva-recomp` de psprecomp](https://github.com/Rhalekey/psprecomp) en el commit probado, le aplica los parches de `patches/` y compila el launcher y `allegrexrecomp`. Después elige tu ISO en el launcher y pulsa **Preparar juego**: deja el juego en `game/jp`, el C generado en `build/generated` y el ejecutable en `build\game\diva_extend.exe`.
-
-Al cambiar código:
-- `scripts\build.ps1` recompila el juego.
-- `scripts\regen.ps1` regenera el C; hace falta al editar la lista de hooks de `src/host/hooks.txt`.
-- `scripts\package.ps1` arma el paquete para otros PC en `build\package\`.
