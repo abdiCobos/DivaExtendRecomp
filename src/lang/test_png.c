@@ -5,6 +5,7 @@
  *   test_png --cpk <archivo.cpk> <nombre> <out>   saca un archivo de un CPK
  */
 #include "cpk.h"
+#include "image.h"
 #include "png.h"
 
 #include <stdio.h>
@@ -83,6 +84,14 @@ int main(int argc, char **argv) {
     int w2, h2;
     uint8_t *back = n2 ? png_read_rgba(png2, n2, &w2, &h2) : NULL;
     CHECK(back && w2 == 9 && h2 == 5 && !memcmp(back, rgba, 9 * 5 * 4));
+
+    /* el índice de una hoja: crece la pieza que contiene el texto, las demás líneas quedan igual */
+    const char *log = "menu/menu_help_01.png\r\n512 * 128\r\n2\r\nhp01_a.png 0 0 40 11\r\nhp01_b.png 94 0 38 11\r\n";
+    const int texts[2][3] = { { 2, 9, 71 }, { 96, 9, 120 } };   /* el segundo cabe: no cambia */
+    size_t ln;
+    char *widened = lang_layout_widen(log, strlen(log), texts, 2, &ln);
+    const char *want = "menu/menu_help_01.png\r\n512 * 128\r\n2\r\nhp01_a.png 0 0 71 11\r\nhp01_b.png 94 0 38 11\r\n";
+    CHECK(widened && ln == strlen(want) && !memcmp(widened, want, ln));
     printf(fails ? "test_png: %d fallos\n" : "test_png: bien\n", fails);
     return fails != 0;
 }

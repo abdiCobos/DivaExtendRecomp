@@ -179,3 +179,34 @@ void lang_image_draw(uint8_t *rgba, int w, int h, const uint8_t *cov, int cw, in
         }
     }
 }
+
+char *lang_layout_widen(const char *txt, size_t n, const int (*texts)[3], int ntexts, size_t *out_n) {
+    char *o = malloc(n + 64 * (size_t)(n / 8 + 1)), *w = o;   /* cada línea crece como mucho unas cifras */
+    if (!o) return NULL;
+    for (size_t i = 0; i < n;) {
+        size_t e = i;
+        while (e < n && txt[e] != '\n') e++;
+        size_t body = e;   /* sin el \r final */
+        if (body > i && txt[body - 1] == '\r') body--;
+        char line[256], name[128];
+        int x, y, rw, rh, used = 0;
+        const size_t len = body - i < sizeof line - 1 ? body - i : sizeof line - 1;
+        memcpy(line, txt + i, len);
+        line[len] = 0;
+        if (sscanf(line, "%127s %d %d %d %d %n", name, &x, &y, &rw, &rh, &used) == 5 && used == (int)len) {
+            int right = x + rw;
+            for (int t = 0; t < ntexts; t++)
+                if (texts[t][0] >= x && texts[t][0] < x + rw && texts[t][1] >= y && texts[t][1] < y + rh && texts[t][2] > right)
+                    right = texts[t][2];
+            w += sprintf(w, "%s %d %d %d %d", name, x, y, right - x, rh);
+        } else {
+            memcpy(w, txt + i, body - i);
+            w += body - i;
+        }
+        memcpy(w, txt + body, e - body + (e < n));   /* el \r\n o \n original */
+        w += e - body + (e < n);
+        i = e + 1;
+    }
+    *out_n = (size_t)(w - o);
+    return o;
+}

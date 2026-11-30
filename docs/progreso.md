@@ -180,6 +180,29 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: imágenes restantes, índices de hojas y barra de ayuda (B3.5, 3.ª vuelta)
+
+**Imágenes:** un subagente redibujó 18 imágenes más (32 en español y 27 en inglés), con 26 estilos nuevos en `image.c`.
+- **Incluyen:** ayudas de controles (`menu_help_*`, 100 por idioma), perfil, resultados, títulos de sistema (`mtit_base_*`), modo Edición, objetos 【HELP】/【CHALLENGE】, el pizarrón del tutorial y las etiquetas LOGRO, PERSONAJE PREDET., OBJETO, EQUIPAR y SIN IMAGEN.
+- **Criterio (glosario):** dificultades, juicios y rangos en inglés.
+- **Sin tocar:** la pantalla de título, los iconos EDIT/SAVE DATA y las ventanas de resultado (TOTAL NOTES…), todo en inglés en el original.
+
+**La barra de ayuda del menú principal** («◇:移動 ○:選択…»):
+- **Cómo se encontró:** volcando las texturas (`DIVAEX_TEXDUMP=<carpeta>`, nuevo en `main.c`). Se arma con piezas de `menu_help_01/02`, que ya estaban traducidas.
+- **Por qué salía cortada** («Movi», «Eleg»): el juego recorta cada pieza al rectángulo de su hoja.
+
+**Los índices de las hojas:**
+- **Formato:** cada imagen tiene su `<imagen>_log.txt` (o `.txt`) con líneas `pieza x y ancho alto`. La 3.0 los editó a mano; son los 45 `.txt` que cambió.
+- **`lang_layout_widen` (image.c, con prueba en `test_png`):** ensancha cada pieza que contiene el inicio de un texto nuevo hasta donde llega el texto, nunca más allá de lo borrado.
+- **El launcher** mete el índice corregido en el CPK junto a su imagen.
+- **Resultado en el juego:** «Mover / Elegir / Reiniciar personaje/cámara / Girar/Zoom» y «Move / Select / Reset Character/Camera / Rotate/Zoom», completas.
+
+**«POINT» → «PTS»:** no es una pieza propia, sino parte de la franja de la cabecera, y el marcador de puntos se dibuja justo a su derecha y tapaba la «S» de «PUNTOS».
+
+**Texturas por idioma:** `main.c` activa `psp_render_gl_set_language_dir(<carpeta del EBOOT>\texturas)` si existe. Así se podrán sustituir texturas que no salen de ningún archivo localizable (`<huella>.rgba`); de momento no hizo falta.
+
+**Pendiente (duda del usuario, sin prioridad):** las canciones del contenido extra (DLC de 2nd) muestran la miniatura gris predeterminada. Falta ver si el `.EDAT` trae miniatura y si el port la carga.
+
 ## 2026-11-30: ayudas de botones y «POINT» (B3.5, 2.ª vuelta)
 
 - **`menu_base_01`:** las ayudas de botones de los diálogos (○:決定 ×:戻る ○:はい ×:いいえ ○:再試行) pasan a «Aceptar / Volver / Sí / No / Repetir» y «OK / Back / Yes / No / Retry».

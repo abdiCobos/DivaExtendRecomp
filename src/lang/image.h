@@ -53,4 +53,10 @@ void lang_image_erase(uint8_t *rgba, int w, int h, int x, int y, int ew, int eh)
 void lang_image_draw(uint8_t *rgba, int w, int h, const uint8_t *cov, int cw, int ch, int x, int y, int base_row,
                      const lang_image_style *s);
 
+/* El índice de una hoja (<imagen>_log.txt: líneas «pieza x y ancho alto») con las piezas ensanchadas
+ * para que quepan los textos dibujados: una pieza que contiene el punto (x, y) de un texto crece hasta
+ * su borde derecho `right` (cada texto: x, y, right). El juego recorta cada pieza a su rectángulo, así
+ * que sin esto el texto traducido sale cortado. Devuelve un búfer nuevo de `*out_n` bytes. */
+char *lang_layout_widen(const char *txt, size_t n, const int (*texts)[3], int ntexts, size_t *out_n);
+
 #endif

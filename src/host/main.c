@@ -540,6 +540,17 @@ int main(int argc, char **argv) {
         psp_render_gl_set_present_filter(g_settings.smooth);
         /* El color del contador se mide contra el ritmo que toca: 30, o 60 con la opción. */
         psp_render_gl_set_overlay(g_settings.show_fps ? (g_60fps ? 60 : 30) : 0);
+        /* DIVAEX_TEXDUMP=<carpeta>: guarda cada textura como <huella>.png (para encontrar las que hay que traducir) */
+        if (getenv("DIVAEX_TEXDUMP")) psp_render_gl_set_dump_dir(getenv("DIVAEX_TEXDUMP"));
+        {   /* texturas traducidas del idioma: <carpeta del EBOOT>\texturas\<huella>.rgba (las arma el launcher) */
+            static char dir[1024];
+            snprintf(dir, sizeof dir, "%s", argv[1]);
+            char *slash = strrchr(dir, '\\');
+            if (slash && (size_t)(slash - dir) + 10 < sizeof dir) {
+                strcpy(slash, "\\texturas");
+                if (GetFileAttributesA(dir) != INVALID_FILE_ATTRIBUTES) psp_render_gl_set_language_dir(dir);
+            }
+        }
         /* Medido: con VSync los flips siguen sin bloquear (~0,07 ms) y el ritmo no cambia. */
         psp_render_gl_set_vsync(getenv("DIVAEX_VSYNC") ? strcmp(getenv("DIVAEX_VSYNC"), "0") != 0 : g_settings.vsync);
         if (psp_render_select("gl") == 0) psp_window_set_external(1);

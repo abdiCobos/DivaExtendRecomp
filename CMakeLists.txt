@@ -45,7 +45,7 @@ add_executable(test_lang src/lang/test_lang.c src/lang/lang.c)
 add_test(NAME lang COMMAND test_lang)
 add_executable(test_font src/lang/test_font.c src/lang/font.c src/lang/lang.c)
 add_test(NAME font COMMAND test_font)
-add_executable(test_png src/lang/test_png.c src/lang/png.c src/lang/cpk.c)
+add_executable(test_png src/lang/test_png.c src/lang/png.c src/lang/cpk.c src/lang/image.c)
 add_test(NAME png COMMAND test_png)
 
 # C generado desde tu EBOOT: nunca va a git.

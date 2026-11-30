@@ -1000,7 +1000,7 @@ static uint8_t *gdi_text(const lang_image_style *s, const char *utf8, int *cw, i
 static void image_bad_line(void *ctx, int line) { logf_(L"  %s_imagenes.txt, línea %d: no es «archivo | x,y,ancho,alto | x,base | estilo | texto».", (const wchar_t *)ctx, line); }
 
 /* Una imagen del CPK con sus textos redibujados: PNG RGBA nuevo, o NULL. */
-static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items, int n, size_t *out_n) {
+static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items, int n, size_t *out_n, int (*texts)[3]) {
     cpk_entry e;
     uint8_t *orig = cpk_find(c, items[0].file, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL, *png = NULL;
     int w = 0, h = 0;
@@ -1021,6 +1021,7 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
         if (!cov) continue;
         lang_image_draw(rgba, w, h, cov, fw, ch, items[i].x, items[i].base - base, base, s);
         free(cov);
+        texts[i][0] = items[i].x; texts[i][1] = items[i].base - 1; texts[i][2] = items[i].x + fw + s->edge_w;   /* para el índice de la hoja */
     }
     *out_n = png_write_rgba(rgba, w, h, &png);
     free(rgba);
@@ -1064,11 +1065,28 @@ static int build_lang_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_
         if (n <= 0 || !png_n[nrep - 1]) goto done;
     }
     /* las imágenes, cada archivo una vez con todos sus textos (las líneas de un archivo, juntas) */
-    for (int i = 0; i < nitems && nrep < NF + MAX_FILES;) {
+    static char log_name[MAX_FILES][72];
+    for (int i = 0; i < nitems && nrep + 1 < NF + MAX_FILES;) {
         int j = i + 1;
         while (j < nitems && !strcmp(items[j].file, items[i].file)) j++;
-        png[nrep] = build_image(f, &c, items + i, j - i, &png_n[nrep]);
-        if (png[nrep]) name[nrep++] = items[i].file;
+        static int texts[MAX_ITEMS][3];
+        memset(texts, 0, sizeof texts);
+        png[nrep] = build_image(f, &c, items + i, j - i, &png_n[nrep], texts);
+        if (png[nrep]) {
+            name[nrep++] = items[i].file;
+            /* su índice (<imagen>_log.txt o <imagen>.txt), con las piezas ensanchadas para el texto nuevo */
+            char *lg = log_name[nrep - NF - 1];
+            cpk_entry e;
+            for (int k = 0; k < 2; k++) {
+                snprintf(lg, 72, "%.*s%s", (int)strlen(items[i].file) - 4, items[i].file, k ? ".txt" : "_log.txt");
+                if (cpk_find(&c, lg, &e)) break;
+                lg[0] = 0;
+            }
+            uint8_t *t = lg[0] && e.size == e.extract ? cpk_read(f, &e) : NULL;
+            if (t) png[nrep] = (uint8_t *)lang_layout_widen((const char *)t, e.size, (const int (*)[3])texts, j - i, &png_n[nrep]);
+            free(t);
+            if (png[nrep]) name[nrep++] = lg;
+        }
         i = j;
     }
     if (nitems) logf_(L"  imágenes: %d archivos con texto redibujado.", nrep - NF);
