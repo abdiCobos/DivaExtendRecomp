@@ -36,6 +36,7 @@
 #include "../lang/lang.h"
 #include "../lang/cpk.h"
 #include "../lang/font.h"
+#include "../lang/image.h"
 #include "../lang/png.h"
 
 #define APP_TITLE L"DivaExtendRecomp Launcher"
@@ -940,15 +941,110 @@ static void lang_problem(void *ctx, int line, uint32_t addr, enum lang_problem p
     }
 }
 
+/* Rasteriza un texto con GDI y la fuente del estilo (fonts\, cargada como privada): cobertura 0–255,
+ * `*cw` × `*ch`, con la línea base en la fila `*base`. NULL si no se pudo.
+ * shortcut: GDI solo existe en Windows; en Android hará falta otro rasterizador (stb_truetype o FreeType). */
+static uint8_t *gdi_text(const lang_image_style *s, const char *utf8, int *cw, int *ch, int *base) {
+    static wchar_t loaded[4][64];
+    int known = 0;
+    wchar_t font_file[64], path[MAX_PATH], text[256];
+    MultiByteToWideChar(CP_UTF8, 0, s->font, -1, font_file, 64);
+    for (int i = 0; i < 4; i++) known |= !wcscmp(loaded[i], font_file);
+    if (!known) {
+        path_join(path, MAX_PATH, g_root, L"fonts");
+        path_join(path, MAX_PATH, path, font_file);
+        if (!AddFontResourceExW(path, FR_PRIVATE, 0)) { logf_(L"ERROR: no se pudo cargar %s.", path); return NULL; }
+        for (int i = 0; i < 4; i++) if (!loaded[i][0]) { wcscpy(loaded[i], font_file); break; }
+    }
+    const int len = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, text, 256) - 1;
+    wchar_t face[64], got[64] = L"";
+    MultiByteToWideChar(CP_UTF8, 0, s->face, -1, face, 64);
+    if (len <= 0) return NULL;
+    HDC dc = CreateCompatibleDC(NULL);
+    HFONT f = CreateFontW(-s->px, 0, 0, 0, s->weight, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS,
+                          ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
+    HGDIOBJ old_f = SelectObject(dc, f);
+    GetTextFaceW(dc, 64, got);
+    if (wcscmp(got, face)) {   /* GDI pone otra fuente sin avisar si el nombre no cuadra */
+        logf_(L"ERROR: la fuente «%s» no está (GDI eligió «%s»).", face, got);
+        SelectObject(dc, old_f); DeleteObject(f); DeleteDC(dc);
+        return NULL;
+    }
+    TEXTMETRICW tm;
+    SIZE sz;
+    GetTextMetricsW(dc, &tm);
+    GetTextExtentPoint32W(dc, text, len, &sz);
+    const int W = sz.cx + 4, H = tm.tmHeight + 2;
+    BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB } };
+    uint32_t *bits = NULL;
+    HBITMAP bm = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+    uint8_t *cov = bm ? malloc((size_t)W * H) : NULL;
+    if (cov) {
+        HGDIOBJ old_b = SelectObject(dc, bm);
+        memset(bits, 0, (size_t)W * H * 4);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        TextOutW(dc, 1, 1, text, len);
+        GdiFlush();
+        for (int i = 0; i < W * H; i++) cov[i] = (uint8_t)(bits[i] >> 8);   /* el verde: gris sin ClearType */
+        SelectObject(dc, old_b);
+        *cw = W; *ch = H; *base = 1 + tm.tmAscent;
+    }
+    if (bm) DeleteObject(bm);
+    SelectObject(dc, old_f);
+    DeleteObject(f);
+    DeleteDC(dc);
+    return cov;
+}
+
+static void image_bad_line(void *ctx, int line) { logf_(L"  %s_imagenes.txt, línea %d: no es «archivo | x,y,ancho,alto | x,base | estilo | texto».", (const wchar_t *)ctx, line); }
+
+/* Una imagen del CPK con sus textos redibujados: PNG RGBA nuevo, o NULL. */
+static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items, int n, size_t *out_n) {
+    cpk_entry e;
+    uint8_t *orig = cpk_find(c, items[0].file, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL, *png = NULL;
+    int w = 0, h = 0;
+    uint8_t *rgba = orig ? png_read_rgba(orig, e.size, &w, &h) : NULL;
+    free(orig);
+    if (!rgba) { logf_(L"  línea %d: no se pudo leer %hs del CPK.", items[0].line, items[0].file); return NULL; }
+    for (int i = 0; i < n; i++) {
+        const lang_image_style *s = lang_image_style_find(items[i].style);
+        int cw, ch, base;
+        lang_image_erase(rgba, w, h, items[i].ex, items[i].ey, items[i].ew, items[i].eh);
+        uint8_t *cov = gdi_text(s, items[i].text, &cw, &ch, &base);
+        if (!cov) continue;
+        int left = cw;   /* la primera columna con tinta va en x */
+        for (int j = 0; j < ch; j++)
+            for (int k = 0; k < left; k++)
+                if (cov[j * cw + k]) { left = k; break; }
+        lang_image_draw(rgba, w, h, cov, cw, ch, items[i].x - (left < cw ? left : 0), items[i].base - base, base, s);
+        free(cov);
+    }
+    *out_n = png_write_rgba(rgba, w, h, &png);
+    free(rgba);
+    return png;
+}
+
 /* Diva2ExData.cpk del idioma: una copia del japonés con la fuente (font01.png y font12dot_01.png)
- * redibujada con las letras de letras.txt, añadida al final y apuntada desde el TOC. Si `out` era un
- * enlace duro al japonés, se borra el enlace, nunca el original. */
-static int build_font_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_letters *letters) {
+ * redibujada con las letras de letras.txt y las imágenes de lang\<código>_imagenes.txt con su texto,
+ * añadidas al final y apuntadas desde el TOC. Si `out` era un enlace duro al japonés, se borra el
+ * enlace, nunca el original. */
+static int build_lang_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_letters *letters, const wchar_t *code) {
     static const struct { const char *name; int cw, ch; } FONTS[] = { { "font01.png", 8, 16 }, { "font12dot_01.png", 6, 12 } };
-    enum { NF = sizeof FONTS / sizeof FONTS[0] };
-    uint8_t *png[NF] = { 0 };
-    size_t png_n[NF] = { 0 };
-    int ok = 0;
+    enum { NF = sizeof FONTS / sizeof FONTS[0], MAX_ITEMS = 512, MAX_FILES = 128 };
+    static lang_image_item items[MAX_ITEMS];
+    const char *name[NF + MAX_FILES];
+    uint8_t *png[NF + MAX_FILES] = { 0 };
+    size_t png_n[NF + MAX_FILES] = { 0 };
+    int nrep = 0, ok = 0, nitems = 0;
+    wchar_t desc[MAX_PATH];
+    path_join(desc, MAX_PATH, g_root, L"lang");
+    path_join(desc, MAX_PATH, desc, code);
+    wcsncat(desc, L"_imagenes.txt", MAX_PATH - wcslen(desc) - 1);
+    char *desc_text = slurp(desc, NULL);
+    if (desc_text) nitems = lang_images_parse(desc_text, items, MAX_ITEMS, image_bad_line, (void *)code);
+    free(desc_text);
+
     FILE *f = _wfopen(jp_cpk, L"rb");
     cpk c = { 0 };
     if (!f || !cpk_open(f, &c)) { logf_(L"ERROR: no se pudo leer %s.", jp_cpk); goto done; }
@@ -959,11 +1055,21 @@ static int build_font_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_
         if (!orig || !png_read(orig, e.size, &p)) { free(orig); logf_(L"ERROR: no se pudo leer %hs del CPK.", FONTS[i].name); goto done; }
         const int n = lang_font_compose(p.px, p.w, p.h, FONTS[i].cw, FONTS[i].ch, p.alpha, p.gray, letters);
         if (n < 0) logf_(L"ERROR: no sé dibujar la letra U+%04X de letras.txt.", letters->cp[-n - 1]);
-        if (n > 0) png_n[i] = png_rewrite(orig, e.size, &p, &png[i]);
+        if (n > 0) png_n[nrep] = png_rewrite(orig, e.size, &p, &png[nrep]);
+        name[nrep++] = FONTS[i].name;
         png_free(&p);
         free(orig);
-        if (n <= 0 || !png_n[i]) goto done;
+        if (n <= 0 || !png_n[nrep - 1]) goto done;
     }
+    /* las imágenes, cada archivo una vez con todos sus textos (las líneas de un archivo, juntas) */
+    for (int i = 0; i < nitems && nrep < NF + MAX_FILES;) {
+        int j = i + 1;
+        while (j < nitems && !strcmp(items[j].file, items[i].file)) j++;
+        png[nrep] = build_image(f, &c, items + i, j - i, &png_n[nrep]);
+        if (png[nrep]) name[nrep++] = items[i].file;
+        i = j;
+    }
+    if (nitems) logf_(L"  imágenes: %d archivos con texto redibujado.", nrep - NF);
     cpk_close(&c);
     fclose(f);
     f = NULL;
@@ -972,13 +1078,13 @@ static int build_font_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_
     if (!CopyFileW(jp_cpk, out, FALSE)) { logf_(L"ERROR: no se pudo copiar %s.", jp_cpk); goto done; }
     f = _wfopen(out, L"r+b");
     if (!f || !cpk_open(f, &c)) goto done;
-    for (int i = 0; i < NF; i++)
-        if (!cpk_replace(f, &c, FONTS[i].name, png[i], (uint32_t)png_n[i])) { logf_(L"ERROR: no se pudo escribir %hs.", FONTS[i].name); goto done; }
+    for (int i = 0; i < nrep; i++)
+        if (!cpk_replace(f, &c, name[i], png[i], (uint32_t)png_n[i])) { logf_(L"ERROR: no se pudo escribir %hs.", name[i]); goto done; }
     ok = cpk_write_toc(f, &c);
 done:
     cpk_close(&c);
     if (f) fclose(f);
-    for (int i = 0; i < NF; i++) free(png[i]);
+    for (int i = 0; i < nrep; i++) free(png[i]);
     if (!ok) DeleteFileW(out);   /* link_tree volverá a enlazar el japonés */
     return ok;
 }
@@ -1034,7 +1140,7 @@ static int build_lang(const wchar_t *code) {
         path_join(out_cpk, MAX_PATH, afs, L"Diva2ExData.cpk");
         mkdirs(afs);
         logf_(L"  fuente: %d letras nuevas en Diva2ExData.cpk...", letters.n);
-        if (!build_font_cpk(jp_cpk, out_cpk, &letters)) logf_(L"  Aviso: sin la fuente nueva, los acentos se verán como kana.");
+        if (!build_lang_cpk(jp_cpk, out_cpk, &letters, code)) logf_(L"  Aviso: sin la fuente nueva, los acentos se verán como kana.");
     }
     link_tree(jp, disc);
     f = _wfopen(ini, L"wb");

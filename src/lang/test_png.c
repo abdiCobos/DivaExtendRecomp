@@ -73,6 +73,16 @@ int main(int argc, char **argv) {
     CHECK(n > 0 && png_read(out, n, &q));
     CHECK(q.w == 9 && q.h == 5 && q.bits == 4 && !memcmp(q.px, p.px, 45) && q.alpha[3] == 48);
     CHECK(png_read(TINY, sizeof TINY - 30, &q) == 0);   /* cortado */
+
+    /* como RGBA: el píxel (1, 0) es el índice 3 → gris 51, alfa 48; y RGBA ida y vuelta */
+    int w, h;
+    uint8_t *rgba = png_read_rgba(TINY, sizeof TINY, &w, &h);
+    CHECK(rgba && w == 9 && h == 5 && rgba[4] == 51 && rgba[7] == 48);
+    uint8_t *png2;
+    const size_t n2 = png_write_rgba(rgba, w, h, &png2);
+    int w2, h2;
+    uint8_t *back = n2 ? png_read_rgba(png2, n2, &w2, &h2) : NULL;
+    CHECK(back && w2 == 9 && h2 == 5 && !memcmp(back, rgba, 9 * 5 * 4));
     printf(fails ? "test_png: %d fallos\n" : "test_png: bien\n", fails);
     return fails != 0;
 }

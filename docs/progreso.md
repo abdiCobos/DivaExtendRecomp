@@ -180,6 +180,26 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: imágenes con texto, primeras 13 (B3.5)
+
+- **Fuente libre:** `fonts/MPLUSRounded1c-Bold.ttf`, de Google Fonts, descargada con permiso del usuario. Su licencia es la OFL 1.1 (`fonts/OFL.txt`, la de «The Rounded M+ Project Authors», copiada de ProjectDivaRecomp).
+  - Su nombre de familia dentro del archivo es **«Rounded Mplus 1c»**, no «M PLUS Rounded 1c». Con el nombre equivocado, GDI ponía otra fuente sin avisar. Ahora el launcher lo comprueba con `GetTextFaceW`.
+  - Se probó el ExtraBold, pero el Bold se parece más al trazo del juego.
+- **El juego acepta un PNG RGBA de color real** en lugar de uno indexado. Probado con `menu_title_home.png` y un rectángulo rojo. Así el texto se escribe suavizado sin pelearse con paletas de 256 colores.
+- **`src/lang/png.c`:**
+  - `png_read_rgba`: lee indexados de 1–8 bits, RGB, RGBA y gris, con los filtros de varios bytes por píxel;
+  - `png_write_rgba`: escribe RGBA sin comprimir;
+  - prueba de ida y vuelta en `test_png`.
+- **`src/lang/image.c` (nuevo, C puro):**
+  - lee `lang/<código>_imagenes.txt` (`archivo | borrar x,y,ancho,alto | x,línea base | estilo | texto`);
+  - tiene los estilos medidos en el juego;
+  - borra un rectángulo (lo deja transparente);
+  - compone el texto con degradado vertical y borde opcional.
+- **Launcher:** rasteriza el texto con GDI y la fuente cargada como privada (`AddFontResourceExW`, suavizado en gris). Mete las imágenes en el mismo `Diva2ExData.cpk` que la fuente. Es un atajo: GDI solo existe en Windows, así que Android necesitará otro rasterizador.
+- **Las 13 cabeceras** (`menu_title_*`), en los dos idiomas. Estilo «cabecera»: de `#DBFEFF` a `#9BB2B3`, sin borde, línea base en y = 39.
+  - **En el juego:** «Inicio» y «Home» en la cabecera del menú principal.
+- **El paquete** incluye `fonts\`.
+
 ## 2026-11-30: pruebas del usuario de la traducción (B3.4)
 
 El usuario jugó en los dos idiomas: «se mira bien». Encontró dos fallos:

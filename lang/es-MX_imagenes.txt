@@ -1,0 +1,17 @@
+# Imágenes con texto, Español de México. Ver src/lang/image.h.
+# archivo | borrar x,y,ancho,alto | x,línea base | estilo | texto
+
+# Cabeceras de pantalla: el texto japonés va de x=57 a ~200, de y=26 a 39.
+menu_title_adhk.png | 54,24,400,20 | 57,39 | cabecera | Ad hoc
+menu_title_crsl.png | 54,24,400,20 | 57,39 | cabecera | Elegir personaje
+menu_title_edit.png | 54,24,400,20 | 57,39 | cabecera | Modo Edición
+menu_title_home.png | 54,24,400,20 | 57,39 | cabecera | Inicio
+menu_title_modl.png | 54,24,400,20 | 57,39 | cabecera | Conversión de módulos
+menu_title_msbx.png | 54,24,400,20 | 57,39 | cabecera | Caja de música
+menu_title_optn.png | 54,24,400,20 | 57,39 | cabecera | Opciones
+menu_title_plys.png | 54,24,400,20 | 57,39 | cabecera | Récords
+menu_title_prvd.png | 54,24,400,20 | 57,39 | cabecera | Galería PV
+menu_title_room.png | 54,24,400,20 | 57,39 | cabecera | Cuarto DIVA
+menu_title_rtmg.png | 54,24,400,20 | 57,39 | cabecera | Juego rítmico
+menu_title_shop.png | 54,24,400,20 | 57,39 | cabecera | Tienda
+menu_title_visl.png | 54,24,400,20 | 57,39 | cabecera | Biblioteca visual

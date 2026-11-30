@@ -1,0 +1,17 @@
+# Imágenes con texto, Inglés de EE. UU.. Ver src/lang/image.h.
+# archivo | borrar x,y,ancho,alto | x,línea base | estilo | texto
+
+# Cabeceras de pantalla: el texto japonés va de x=57 a ~200, de y=26 a 39.
+menu_title_adhk.png | 54,24,400,20 | 57,39 | cabecera | Ad Hoc
+menu_title_crsl.png | 54,24,400,20 | 57,39 | cabecera | Character Select
+menu_title_edit.png | 54,24,400,20 | 57,39 | cabecera | Edit Mode
+menu_title_home.png | 54,24,400,20 | 57,39 | cabecera | Home
+menu_title_modl.png | 54,24,400,20 | 57,39 | cabecera | Module Convert
+menu_title_msbx.png | 54,24,400,20 | 57,39 | cabecera | Music Box
+menu_title_optn.png | 54,24,400,20 | 57,39 | cabecera | Options
+menu_title_plys.png | 54,24,400,20 | 57,39 | cabecera | Play Record
+menu_title_prvd.png | 54,24,400,20 | 57,39 | cabecera | PV Gallery
+menu_title_room.png | 54,24,400,20 | 57,39 | cabecera | DIVA Room
+menu_title_rtmg.png | 54,24,400,20 | 57,39 | cabecera | Rhythm Game
+menu_title_shop.png | 54,24,400,20 | 57,39 | cabecera | Shop
+menu_title_visl.png | 54,24,400,20 | 57,39 | cabecera | Visual Library

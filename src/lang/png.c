@@ -130,53 +130,99 @@ static uint32_t crc32(const uint8_t *p, size_t n, uint32_t c) {
     return ~c;
 }
 
-int png_read(const uint8_t *png, size_t n, png_indexed *out) {
-    memset(out, 0, sizeof *out);
-    memset(out->alpha, 255, sizeof out->alpha);
+/* Un PNG sin entrelazar, descomprimido y sin filtros: `raw` tiene `h` filas de 1 + `stride` bytes. */
+typedef struct {
+    int w, h, bits, type, chans;
+    uint8_t pal[256][3], alpha[256];
+    uint8_t *raw;
+    size_t stride;
+} decoded;
+
+static int png_decode(const uint8_t *png, size_t n, decoded *o) {
+    memset(o, 0, sizeof *o);
+    memset(o->alpha, 255, sizeof o->alpha);
     if (n < 8 || memcmp(png, "\x89PNG\r\n\x1a\n", 8)) return 0;
     uint8_t *z = malloc(n);
     size_t zn = 0;
-    int type = -1, interlace = 1;
+    int interlace = 1;
+    o->type = -1;
     for (size_t i = 8; z && i + 12 <= n;) {
         const uint32_t len = be32(png + i);
         const uint8_t *t = png + i + 4, *d = png + i + 8;
         if (i + 12 + len > n) break;
         if (!memcmp(t, "IHDR", 4) && len >= 13) {
-            out->w = (int)be32(d); out->h = (int)be32(d + 4); out->bits = d[8]; type = d[9]; interlace = d[12];
+            o->w = (int)be32(d); o->h = (int)be32(d + 4); o->bits = d[8]; o->type = d[9]; interlace = d[12];
         } else if (!memcmp(t, "PLTE", 4)) {
-            for (uint32_t k = 0; k * 3 + 2 < len && k < 256; k++) out->gray[k] = (uint8_t)((d[k * 3] + d[k * 3 + 1] + d[k * 3 + 2]) / 3);
-        } else if (!memcmp(t, "tRNS", 4)) {
-            memcpy(out->alpha, d, len < 256 ? len : 256);
+            for (uint32_t k = 0; k * 3 + 2 < len && k < 256; k++) memcpy(o->pal[k], d + k * 3, 3);
+        } else if (!memcmp(t, "tRNS", 4) && o->type == 3) {
+            memcpy(o->alpha, d, len < 256 ? len : 256);
         } else if (!memcmp(t, "IDAT", 4)) {
             memcpy(z + zn, d, len); zn += len;
         } else if (!memcmp(t, "IEND", 4)) break;
         i += 12 + len;
     }
-    const int bits = out->bits;
-    if (!z || type != 3 || interlace || (bits != 1 && bits != 2 && bits != 4 && bits != 8) || out->w <= 0 || out->h <= 0) { free(z); return 0; }
-    const size_t stride = ((size_t)out->w * bits + 7) / 8, raw_n = (stride + 1) * out->h;
-    uint8_t *raw = malloc(raw_n);
-    out->px = malloc((size_t)out->w * out->h);
-    const long got = raw && out->px ? zlib_inflate(z, zn, raw, raw_n) : -1;
+    o->chans = o->type == 3 || o->type == 0 ? 1 : o->type == 2 ? 3 : o->type == 6 ? 4 : o->type == 4 ? 2 : 0;
+    const int bits = o->bits;
+    const int ok_bits = o->type == 3 ? (bits == 1 || bits == 2 || bits == 4 || bits == 8) : bits == 8;
+    if (!z || !o->chans || !ok_bits || interlace || o->w <= 0 || o->h <= 0) { free(z); return 0; }
+    o->stride = ((size_t)o->w * o->chans * bits + 7) / 8;
+    const size_t raw_n = (o->stride + 1) * o->h, bpp = o->chans * bits >= 8 ? (size_t)o->chans * bits / 8 : 1;
+    o->raw = malloc(raw_n);
+    const long got = o->raw ? zlib_inflate(z, zn, o->raw, raw_n) : -1;
     free(z);
-    if (got != (long)raw_n) { free(raw); png_free(out); return 0; }
-    /* filtros por fila (con 1 byte por píxel o menos, el «píxel anterior» es el byte anterior) */
-    for (int y = 0; y < out->h; y++) {
-        uint8_t *row = raw + y * (stride + 1) + 1, *up = y ? row - (stride + 1) : NULL;
+    if (got != (long)raw_n) { free(o->raw); o->raw = NULL; return 0; }
+    for (int y = 0; y < o->h; y++) {   /* filtros por fila; el «píxel anterior» está `bpp` bytes antes */
+        uint8_t *row = o->raw + y * (o->stride + 1) + 1, *up = y ? row - (o->stride + 1) : NULL;
         const int f = row[-1];
-        for (size_t x = 0; x < stride; x++) {
-            const int a = x ? row[x - 1] : 0, b = up ? up[x] : 0, c = x && up ? up[x - 1] : 0;
+        for (size_t x = 0; x < o->stride; x++) {
+            const int a = x >= bpp ? row[x - bpp] : 0, b = up ? up[x] : 0, c = x >= bpp && up ? up[x - bpp] : 0;
             int p = a + b - c, pa = abs(p - a), pb = abs(p - b), pc = abs(p - c);
             const int pred = f == 1 ? a : f == 2 ? b : f == 3 ? (a + b) / 2 : f == 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0;
             row[x] = (uint8_t)(row[x] + pred);
         }
-        for (int x = 0; x < out->w; x++) {
-            const size_t bit = (size_t)x * bits;
-            out->px[(size_t)y * out->w + x] = (uint8_t)(row[bit / 8] >> (8 - bits - bit % 8) & ((1 << bits) - 1));
+    }
+    return 1;
+}
+
+int png_read(const uint8_t *png, size_t n, png_indexed *out) {
+    decoded d;
+    memset(out, 0, sizeof *out);
+    if (!png_decode(png, n, &d)) return 0;
+    if (d.type != 3 || !(out->px = malloc((size_t)d.w * d.h))) { free(d.raw); return 0; }
+    out->w = d.w; out->h = d.h; out->bits = d.bits;
+    memcpy(out->alpha, d.alpha, 256);
+    for (int k = 0; k < 256; k++) out->gray[k] = (uint8_t)((d.pal[k][0] + d.pal[k][1] + d.pal[k][2]) / 3);
+    for (int y = 0; y < d.h; y++) {
+        const uint8_t *row = d.raw + y * (d.stride + 1) + 1;
+        for (int x = 0; x < d.w; x++) {
+            const size_t bit = (size_t)x * d.bits;
+            out->px[(size_t)y * d.w + x] = (uint8_t)(row[bit / 8] >> (8 - d.bits - bit % 8) & ((1 << d.bits) - 1));
         }
     }
-    free(raw);
+    free(d.raw);
     return 1;
+}
+
+uint8_t *png_read_rgba(const uint8_t *png, size_t n, int *w, int *h) {
+    decoded d;
+    if (!png_decode(png, n, &d)) return NULL;
+    uint8_t *o = malloc((size_t)d.w * d.h * 4);
+    for (int y = 0; o && y < d.h; y++) {
+        const uint8_t *row = d.raw + y * (d.stride + 1) + 1;
+        for (int x = 0; x < d.w; x++) {
+            uint8_t *p = o + ((size_t)y * d.w + x) * 4;
+            if (d.type == 3) {
+                const size_t bit = (size_t)x * d.bits;
+                const int i = row[bit / 8] >> (8 - d.bits - bit % 8) & ((1 << d.bits) - 1);
+                memcpy(p, d.pal[i], 3); p[3] = d.alpha[i];
+            } else if (d.type == 2) { memcpy(p, row + x * 3, 3); p[3] = 255; }
+            else if (d.type == 6) memcpy(p, row + x * 4, 4);
+            else { p[0] = p[1] = p[2] = row[x * d.chans]; p[3] = d.chans == 2 ? row[x * 2 + 1] : 255; }
+        }
+    }
+    free(d.raw);
+    if (o) { *w = d.w; *h = d.h; }
+    return o;
 }
 
 void png_free(png_indexed *p) { free(p->px); p->px = NULL; }
@@ -190,20 +236,11 @@ static uint8_t *chunk(uint8_t *o, const char *type, const uint8_t *d, uint32_t l
     return o + 12 + len;
 }
 
-size_t png_rewrite(const uint8_t *orig, size_t n, const png_indexed *p, uint8_t **out) {
-    const int bits = p->bits;
-    const size_t stride = ((size_t)p->w * bits + 7) / 8, raw_n = (stride + 1) * p->h;
-    const size_t blocks = (raw_n + 65534) / 65535, z_n = 2 + raw_n + blocks * 5 + 4;
-    uint8_t *raw = calloc(1, raw_n), *z = malloc(z_n), *o = malloc(n + z_n + 64);
-    *out = o;
-    if (!raw || !z || !o) { free(raw); free(z); free(o); *out = NULL; return 0; }
-    for (int y = 0; y < p->h; y++)   /* filtro 0 en todas las filas */
-        for (int x = 0; x < p->w; x++) {
-            const size_t bit = (size_t)x * bits;
-            raw[y * (stride + 1) + 1 + bit / 8] |= (uint8_t)(p->px[(size_t)y * p->w + x] << (8 - bits - bit % 8));
-        }
-    /* zlib con bloques sin comprimir */
-    uint8_t *q = z;
+/* zlib con bloques sin comprimir. Devuelve un búfer nuevo con `*zn` bytes. */
+static uint8_t *zlib_stored(const uint8_t *raw, size_t raw_n, size_t *zn) {
+    const size_t blocks = (raw_n + 65534) / 65535;
+    uint8_t *z = malloc(2 + raw_n + blocks * 5 + 4), *q = z;
+    if (!z) return NULL;
     *q++ = 0x78; *q++ = 0x01;
     uint32_t s1 = 1, s2 = 0;
     for (size_t i = 0; i < raw_n; i++) { s1 = (s1 + raw[i]) % 65521; s2 = (s2 + s1) % 65521; }
@@ -215,7 +252,49 @@ size_t png_rewrite(const uint8_t *orig, size_t n, const png_indexed *p, uint8_t 
         q += len;
     }
     put32(q, s2 << 16 | s1);
-    q += 4;
+    *zn = (size_t)(q + 4 - z);
+    return z;
+}
+
+size_t png_write_rgba(const uint8_t *rgba, int w, int h, uint8_t **out) {
+    const size_t stride = (size_t)w * 4, raw_n = (stride + 1) * h;
+    uint8_t *raw = calloc(1, raw_n);
+    size_t zn = 0;
+    *out = NULL;
+    if (!raw) return 0;
+    for (int y = 0; y < h; y++) memcpy(raw + y * (stride + 1) + 1, rgba + y * stride, stride);   /* filtro 0 */
+    uint8_t *z = zlib_stored(raw, raw_n, &zn), *o = z ? malloc(zn + 64) : NULL;
+    free(raw);
+    if (!o) { free(z); return 0; }
+    uint8_t ihdr[13] = { 0 };
+    put32(ihdr, (uint32_t)w); put32(ihdr + 4, (uint32_t)h);
+    ihdr[8] = 8; ihdr[9] = 6;   /* 8 bits, RGBA */
+    memcpy(o, "\x89PNG\r\n\x1a\n", 8);
+    uint8_t *p = chunk(o + 8, "IHDR", ihdr, 13);
+    p = chunk(p, "IDAT", z, (uint32_t)zn);
+    p = chunk(p, "IEND", NULL, 0);
+    free(z);
+    *out = o;
+    return (size_t)(p - o);
+}
+
+size_t png_rewrite(const uint8_t *orig, size_t n, const png_indexed *p, uint8_t **out) {
+    const int bits = p->bits;
+    const size_t stride = ((size_t)p->w * bits + 7) / 8, raw_n = (stride + 1) * p->h;
+    size_t zn = 0;
+    uint8_t *raw = calloc(1, raw_n), *z = NULL, *o = NULL;
+    *out = NULL;
+    if (!raw) return 0;
+    for (int y = 0; y < p->h; y++)   /* filtro 0 en todas las filas */
+        for (int x = 0; x < p->w; x++) {
+            const size_t bit = (size_t)x * bits;
+            raw[y * (stride + 1) + 1 + bit / 8] |= (uint8_t)(p->px[(size_t)y * p->w + x] << (8 - bits - bit % 8));
+        }
+    z = zlib_stored(raw, raw_n, &zn);
+    o = z ? malloc(n + zn + 64) : NULL;
+    *out = o;
+    if (!o) { free(raw); free(z); return 0; }
+    uint8_t *q = z + zn;
     /* los fragmentos del original salvo IDAT e IEND, después el IDAT nuevo y IEND */
     memcpy(o, orig, 8);
     uint8_t *w = o + 8;
