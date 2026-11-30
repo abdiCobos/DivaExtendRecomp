@@ -180,6 +180,15 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: inventario para la traducción propia (B3.0)
+
+- **`scripts/textinv.py` (nuevo):** busca cadenas Shift-JIS en la imagen del EBOOT desde `0x08BE8DD0`, mide el hueco de cada una y marca las que cambió una traducción. La tabla completa va a `build/lang_src/` (es texto del juego, fuera de git).
+  - **Resultado:** 5 568 cadenas candidatas. Quitando ruido (kana de medio ancho sueltos, datos), quedan 3 924 textos: unas **2 700 frases distintas de interfaz** (~32 000 caracteres) y ~980 líneas de 50 bytes que son **letras de canciones**.
+  - La traducción 3.0 cambió 3 817 cadenas, y solo 127 llenan su hueco: el español cabe casi siempre en el sitio del japonés.
+- **CPK que tocó la 3.0** (comparando archivo por archivo): en `Diva2ExData.cpk`, 135 de 2 952 archivos: 89 PNG (8 de la fuente: `font01–04` y `font12dot_01–04`; el resto, títulos, ayudas y resultados), 45 `.txt` de coordenadas y 1 IGB. En `Diva2ExStarting.cpk`, `wng_01.png`.
+- **Acentos en la 3.0:** «Juego r\xA9tmico», es decir, cada letra acentuada ocupa un byte de kana de medio ancho (`A0–DF`) redibujado en la fuente. Es el mismo truco que `letters.txt` de ProjectDivaRecomp.
+- **Plan B3 por fases** en `docs/plan.md`.
+
 ## 2026-11-30: Release v0.1 publicado
 
 - **Release `v0.1`** en GitHub, sobre el commit `238fd63`. Lleva `DivaExtendRecomp-0.1.zip` (0,9 MB, SHA256 `6EC97AEB…2FD008`) y notas en inglés y español.

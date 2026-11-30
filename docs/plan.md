@@ -65,9 +65,24 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
 - **B2. Launcher: «Idioma».**
   - Elegir un idioma instalado.
   - Instalar uno desde un parche `.xdelta`/`.ppf` del usuario: aplicarlo a una copia temporal, validar el resultado contra hashes conocidos, quedarse solo con los archivos que cambian y borrar la ISO temporal.
-- **B3. Nuestra traducción es-MX / inglés.** Mismo formato de paquete.
-  - Textos: los del EBOOT japonés y los de los CPK.
-  - Reutilizar textos de la traducción de la comunidad **solo con permiso de sus autores**. Si no, se traduce desde cero. Ver la skill `traduccion`.
+- **B3. Nuestra traducción es-MX / inglés** (plan del 2026-11-30). Mismo formato de paquete que B1: el launcher la arma en el equipo del jugador a partir de su ISO japonesa, así que funciona siempre, sin depender de parches de terceros.
+  - **Qué hay que traducir** (inventario con `scripts/textinv.py` y comparando con la traducción 3.0):
+    - **EBOOT:** unas 2 700 frases distintas de interfaz (~32 000 caracteres japoneses) desde `0x08BE8DD0`. Son menús, opciones, módulos, objetos, ayudas y mensajes. La 3.0 cambió 3 817 cadenas en su sitio, sin mover punteros, y solo 127 llenaron su hueco.
+    - **`Diva2ExData.cpk`:** 8 texturas de la fuente (`font01–04`, `font12dot_01–04`) y unas 80 imágenes con texto, con sus `.txt` de coordenadas. **`Diva2ExStarting.cpk`:** `wng_01.png`.
+    - **Fuera:** las letras de las canciones (~980 líneas) y los títulos de canciones se quedan como están. Traducir o transcribir letras reproduce obras protegidas.
+  - **Método: texto en su sitio,** como la 3.0, en vez de enganchar las funciones de dibujo como ProjectDivaRecomp. Está probado en este juego y no necesita más ingeniería inversa. El límite es el hueco de cada frase, que en japonés es generoso (2 bytes por carácter); donde no quepa, se abrevia.
+  - **Acentos:** á é í ó ú ñ ü ¿ ¡ (y lo que necesite el inglés) se escriben con los bytes de los kana de medio ancho (`A1–DF`), que el juego no muestra, y se dibujan en esas casillas de la fuente. Es el truco de la 3.0 y de ProjectDivaRecomp (`lang/letters.txt`).
+  - **En git** solo va «dirección = traducción» (`lang/es-MX.txt`, `lang/en.txt`), sin una palabra del juego, más la descripción de las imágenes y una fuente libre (OFL). Las imágenes y la fuente traducidas se generan al preparar el juego.
+  - **Fases:**
+    - **B3.0. ✅ Inventario** (2026-11-30): `scripts/textinv.py` (tabla de trabajo en `build/lang_src/`, fuera de git).
+    - **B3.1. Motor de textos** en C (`src/lang/`, con prueba): lee `lang/<código>.txt`, convierte los acentos a sus bytes, escribe cada frase en su hueco de una copia del EBOOT y avisa de las que no caben. El launcher genera `game\lang\<código>\` como en B1.
+    - **B3.2. Fuente:** estudiar el formato de `font*.png` (casillas y tabla de caracteres) y dibujar las letras nuevas en la copia del usuario.
+    - **B3.3. CPK sustitutos:** rehacer `Diva2ExData.cpk` y `Diva2ExStarting.cpk` con los archivos cambiados (añadidos al final y la tabla TOC corregida). Sirve también para los mods (fase D).
+    - **B3.4. Traducción al español de México,** por pantallas, con un glosario (`docs/glosario.md`). El usuario revisa el tono. Después, **inglés**.
+    - **B3.5. Imágenes:** cada imagen con texto se redibuja con la fuente libre según `lang/<código>_imagenes.txt`.
+    - **B3.6. Launcher:** español e inglés aparecen como idiomas incluidos y se arman al preparar el juego, sin parche ni ISO extra.
+    - **B3.7. Pruebas** pantalla por pantalla, y ajuste de lo que no quepa.
+  - **Traducción:** la hace Claude en la sesión, y no se delega a Command Code, porque eso enviaría texto del juego fuera del equipo. La 3.0 de la comunidad sirve solo para comparar: reutilizar sus textos exige el permiso de sus autores.
 
 ## Fase C. Opción 60 FPS
 
