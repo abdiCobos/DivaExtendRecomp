@@ -180,6 +180,24 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: pruebas del usuario de la traducción (B3.4)
+
+El usuario jugó en los dos idiomas: «se mira bien». Encontró dos fallos:
+- **Launcher:** en el selector «Idioma», pasar del último idioma o del primero abría el explorador para instalar otra traducción. **Arreglado:** ahora da la vuelta. Para instalar una traducción de terceros se arrastra a la ventana, como dice el LEEME.
+- **«チュートリアル» en japonés:** está en `0x08BFD16C`, justo después de un byte `01` de otro dato.
+  - **Por qué faltaba:** el inventario la descartaba y el motor exigía un cero delante.
+  - **Arreglo:** `lang.c` acepta frases precedidas por un byte < 0x20, que no se toca (con prueba), y `textinv.py` separa esos bytes.
+  - **Resultado:** solo aparecieron 2 frases reales más, Tutorial y otro Extra. Total: 2 595 direcciones.
+
+**Lo que sigue en japonés o en inglés son imágenes (B3.5).** La 3.0 cambió 81 PNG de `Diva2ExData.cpk`:
+- **44 se dejan como están:** las tarjetas `pv_start_*` con el título de cada canción.
+- **Unas 37 con texto de interfaz:**
+  - `menu_title_*` (las cabeceras «リズムゲーム», «ホーム» y «POINT»);
+  - `menu_base_01` (la barra de botones ○:決定 ×:戻る ○:はい ×:いいえ ○:再試行);
+  - `home_base_*` y `mtit_base_*` (EASY/NORMAL/HARD, ACHIEVEMENT, DEFAULT CHARACTER…);
+  - las ayudas `menu_help_*`, resultados y `title.png`.
+- **Copias** de las de la 3.0 y las japonesas, para comparar, en `build/lang_src/img/` (fuera de git).
+
 ## 2026-11-30: primera traducción completa al español de México y al inglés (B3.4)
 
 **Qué se tradujo:** el texto de interfaz del EBOOT, en dos zonas: `0x08BED000–0x08C08000` y `0x08C38800–0x08C44000` (movimientos, escenarios y accesorios del modo Edición).
