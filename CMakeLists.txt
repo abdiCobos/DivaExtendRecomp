@@ -43,6 +43,8 @@ add_executable(test_dlc src/dlc/test_dlc.c src/dlc/dlc.c)
 add_test(NAME dlc COMMAND test_dlc)
 add_executable(test_lang src/lang/test_lang.c src/lang/lang.c)
 add_test(NAME lang COMMAND test_lang)
+add_executable(test_font src/lang/test_font.c src/lang/font.c src/lang/lang.c)
+add_test(NAME font COMMAND test_font)
 
 # C generado desde tu EBOOT: nunca va a git.
 set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")
