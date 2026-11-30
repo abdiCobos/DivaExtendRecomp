@@ -180,6 +180,32 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: acentos en la fuente y CPK sustitutos (B3.2 y B3.3)
+
+**La fuente** (`Diva2ExData.cpk`):
+- **`font.txt`** lista los caracteres en el orden de las texturas, una línea por fila.
+- **`font01.png`** (8×16 por carácter de medio ancho) y **`font12dot_01.png`** (6×12; la del menú) son PNG indexados de 4 bits, con 16 colores todos blancos o negros y su transparencia: letra blanca con borde oscuro suavizado.
+- Fila 0: `!` a `` ` ``; fila 1: `a` a `~` y ｡｢｣､･; fila 2: los kana de medio ancho `A6–DF`. Ahí dibujó la 3.0 sus letras.
+- **`lang/letras.txt` empieza en `A6`:** `A1–A5` son signos de puntuación en otra fila. Se quitaron « », que no tienen buena composición.
+
+**`src/lang/font.c` (nuevo, prueba `test_font`)** compone cada letra con piezas de la propia fuente, así conserva su estilo:
+- vocal + acento; la «i» pierde antes su punto;
+- n + tilde (la de `~`); u + diéresis (dos `.`);
+- `?` y `!` girados.
+- **Mayúsculas:** se quitan filas repetidas del tramo recto para hacer sitio al acento.
+- **Marcas dibujadas:** `` ` `` y `~` son rayas en estas fuentes, así que el acento (y en `font12dot`, también la tilde y la diéresis) se dibuja con los índices de cuerpo y borde de la paleta.
+- Trabaja con índices de la paleta, sin colores nuevos.
+
+**Cómo llega al juego:** la 3.0 sustituyó cada archivo por otro del mismo tamaño, rellenado al final. Es frágil: zlib al nivel 6 ya no cabe en `font12dot`. **Probado con `scripts/cpkpatch.py`:**
+- El juego encuentra los archivos por la tabla **TOC**. Basta con añadir el sustituto al final del CPK (alineado a 2 048) y corregir su fila (`FileOffset`, `FileSize`, `ExtractSize`); el ITOC no se toca.
+- Acepta PNG **sin comprimir** (bloques *stored* de zlib), así que no hace falta un compresor.
+
+**En C, sin dependencias** (`src/lang/`, pruebas `test_png` y `test_font`):
+- **`cpk.c`:** lee la cabecera y el TOC (con el XOR de CRI si está cifrado), busca por nombre, añade y reescribe el TOC.
+- **`png.c`:** *inflate* propio, filtros PNG y escritor sin comprimir que conserva los fragmentos del original. Saca los dos PNG igual que `cpk.py` y los decodifica igual que PIL.
+- **`--lang-build`** copia `Diva2ExData.cpk` al disco del idioma (borra el enlace duro, nunca el original) y añade las dos fuentes. Tarda 0,4 s y el CPK japonés conserva su SHA1. El CPK copiado ocupa 514 MB por idioma.
+- **Probado en el juego** con un idioma de prueba: «áéíóú ÁÉÍÓÚ», «ñÑüÜ ¿Sí? ¡Ñandú!», «Pingüino» y «Árbol» en el menú principal.
+
 ## 2026-11-30: motor de textos de la traducción propia (B3.1)
 
 - **`src/lang/lang.c` (nuevo, C puro, prueba `test_lang` en ctest):**

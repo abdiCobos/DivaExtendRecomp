@@ -31,7 +31,7 @@ set_source_files_properties(${DIVAEX_ICON_RES} PROPERTIES EXTERNAL_OBJECT TRUE G
 
 # Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
 if(WIN32)
-    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c ${DIVAEX_ICON_RES})
+    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c src/lang/font.c src/lang/png.c src/lang/cpk.c ${DIVAEX_ICON_RES})
     target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE)
     target_link_options(diva_launcher PRIVATE -municode)
     target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid urlmon)
@@ -45,6 +45,8 @@ add_executable(test_lang src/lang/test_lang.c src/lang/lang.c)
 add_test(NAME lang COMMAND test_lang)
 add_executable(test_font src/lang/test_font.c src/lang/font.c src/lang/lang.c)
 add_test(NAME font COMMAND test_font)
+add_executable(test_png src/lang/test_png.c src/lang/png.c src/lang/cpk.c)
+add_test(NAME png COMMAND test_png)
 
 # C generado desde tu EBOOT: nunca va a git.
 set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")

@@ -34,6 +34,9 @@
 #include "../host/settings.h"   /* las mismas opciones que lee el juego */
 #include "dlc_lib.h"
 #include "../lang/lang.h"
+#include "../lang/cpk.h"
+#include "../lang/font.h"
+#include "../lang/png.h"
 
 #define APP_TITLE L"DivaExtendRecomp Launcher"
 #define EXPECTED_SHA1 "1549099B9C2254088B87853B8554AFA840949D9F"
@@ -937,6 +940,49 @@ static void lang_problem(void *ctx, int line, uint32_t addr, enum lang_problem p
     }
 }
 
+/* Diva2ExData.cpk del idioma: una copia del japonés con la fuente (font01.png y font12dot_01.png)
+ * redibujada con las letras de letras.txt, añadida al final y apuntada desde el TOC. Si `out` era un
+ * enlace duro al japonés, se borra el enlace, nunca el original. */
+static int build_font_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_letters *letters) {
+    static const struct { const char *name; int cw, ch; } FONTS[] = { { "font01.png", 8, 16 }, { "font12dot_01.png", 6, 12 } };
+    enum { NF = sizeof FONTS / sizeof FONTS[0] };
+    uint8_t *png[NF] = { 0 };
+    size_t png_n[NF] = { 0 };
+    int ok = 0;
+    FILE *f = _wfopen(jp_cpk, L"rb");
+    cpk c = { 0 };
+    if (!f || !cpk_open(f, &c)) { logf_(L"ERROR: no se pudo leer %s.", jp_cpk); goto done; }
+    for (int i = 0; i < NF; i++) {
+        cpk_entry e;
+        png_indexed p;
+        uint8_t *orig = cpk_find(&c, FONTS[i].name, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL;
+        if (!orig || !png_read(orig, e.size, &p)) { free(orig); logf_(L"ERROR: no se pudo leer %hs del CPK.", FONTS[i].name); goto done; }
+        const int n = lang_font_compose(p.px, p.w, p.h, FONTS[i].cw, FONTS[i].ch, p.alpha, p.gray, letters);
+        if (n < 0) logf_(L"ERROR: no sé dibujar la letra U+%04X de letras.txt.", letters->cp[-n - 1]);
+        if (n > 0) png_n[i] = png_rewrite(orig, e.size, &p, &png[i]);
+        png_free(&p);
+        free(orig);
+        if (n <= 0 || !png_n[i]) goto done;
+    }
+    cpk_close(&c);
+    fclose(f);
+    f = NULL;
+
+    DeleteFileW(out);
+    if (!CopyFileW(jp_cpk, out, FALSE)) { logf_(L"ERROR: no se pudo copiar %s.", jp_cpk); goto done; }
+    f = _wfopen(out, L"r+b");
+    if (!f || !cpk_open(f, &c)) goto done;
+    for (int i = 0; i < NF; i++)
+        if (!cpk_replace(f, &c, FONTS[i].name, png[i], (uint32_t)png_n[i])) { logf_(L"ERROR: no se pudo escribir %hs.", FONTS[i].name); goto done; }
+    ok = cpk_write_toc(f, &c);
+done:
+    cpk_close(&c);
+    if (f) fclose(f);
+    for (int i = 0; i < NF; i++) free(png[i]);
+    if (!ok) DeleteFileW(out);   /* link_tree volverá a enlazar el japonés */
+    return ok;
+}
+
 /* Arma game\lang\<código>\ desde lang\<código>.txt: el EBOOT japonés con las frases traducidas,
  * el disco como enlaces duros y lang.ini. Devuelve 1 si salió bien. Las frases con problemas se
  * informan y se dejan en japonés. */
@@ -981,6 +1027,15 @@ static int build_lang(const wchar_t *code) {
     FILE *f = _wfopen(elf, L"wb");
     if (!f || fwrite(img, 1, elf_size, f) != elf_size) { if (f) fclose(f); logf_(L"ERROR: no se pudo escribir %s.", elf); goto done; }
     fclose(f);
+    {   /* la fuente con las letras nuevas, en una copia de Diva2ExData.cpk */
+        wchar_t jp_cpk[MAX_PATH], out_cpk[MAX_PATH], afs[MAX_PATH];
+        path_join(jp_cpk, MAX_PATH, jp, L"PSP_GAME\\USRDIR\\media\\afs\\Diva2ExData.cpk");
+        path_join(afs, MAX_PATH, disc, L"PSP_GAME\\USRDIR\\media\\afs");
+        path_join(out_cpk, MAX_PATH, afs, L"Diva2ExData.cpk");
+        mkdirs(afs);
+        logf_(L"  fuente: %d letras nuevas en Diva2ExData.cpk...", letters.n);
+        if (!build_font_cpk(jp_cpk, out_cpk, &letters)) logf_(L"  Aviso: sin la fuente nueva, los acentos se verán como kana.");
+    }
     link_tree(jp, disc);
     f = _wfopen(ini, L"wb");
     if (f) {
