@@ -22,6 +22,7 @@ typedef struct {
     uint32_t top, bottom;      /* color (0xRRGGBB) arriba y abajo: degradado vertical sobre la letra */
     uint32_t edge;             /* color del borde */
     int edge_w;                /* grosor del borde en píxeles (0: sin borde) */
+    int sharp;                 /* 1: sin suavizado, para las letras de píxeles diminutas (POINT) */
 } lang_image_style;
 
 typedef struct {
@@ -39,7 +40,12 @@ const lang_image_style *lang_image_style_find(const char *name);
  * `bad(ctx, línea)` y se saltan. */
 int lang_images_parse(const char *text, lang_image_item *out, int max, void (*bad)(void *ctx, int line), void *ctx);
 
-/* Deja transparente un rectángulo de una imagen RGBA. */
+/* El texto rasterizado recortado a su tinta y, si es más ancho que `max_w`, estrechado en horizontal
+ * hasta caber. Devuelve un búfer nuevo de `*out_w` × `ch` (libera con free). */
+uint8_t *lang_image_fit(const uint8_t *cov, int cw, int ch, int max_w, int *out_w);
+
+/* Borra un rectángulo de una imagen RGBA: cada fila toma el píxel de justo a su derecha (transparente
+ * fuera de la imagen), así se conserva un fondo de franjas horizontales. */
 void lang_image_erase(uint8_t *rgba, int w, int h, int x, int y, int ew, int eh);
 
 /* Pone un texto ya rasterizado (`cov`: cobertura 0–255, `cw` × `ch`) con su esquina en (x, y) y

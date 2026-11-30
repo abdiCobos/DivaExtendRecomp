@@ -962,7 +962,7 @@ static uint8_t *gdi_text(const lang_image_style *s, const char *utf8, int *cw, i
     if (len <= 0) return NULL;
     HDC dc = CreateCompatibleDC(NULL);
     HFONT f = CreateFontW(-s->px, 0, 0, 0, s->weight, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS,
-                          ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
+                          s->sharp ? NONANTIALIASED_QUALITY : ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
     HGDIOBJ old_f = SelectObject(dc, f);
     GetTextFaceW(dc, 64, got);
     if (wcscmp(got, face)) {   /* GDI pone otra fuente sin avisar si el nombre no cuadra */
@@ -1011,13 +1011,15 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
         const lang_image_style *s = lang_image_style_find(items[i].style);
         int cw, ch, base;
         lang_image_erase(rgba, w, h, items[i].ex, items[i].ey, items[i].ew, items[i].eh);
-        uint8_t *cov = gdi_text(s, items[i].text, &cw, &ch, &base);
+        uint8_t *raw = gdi_text(s, items[i].text, &cw, &ch, &base);
+        if (!raw) continue;
+        /* recortado a su tinta, que empieza en x, y estrechado si no cabe hasta el borde de lo borrado
+         * (menos el borde del estilo) */
+        int fw;
+        uint8_t *cov = lang_image_fit(raw, cw, ch, items[i].ex + items[i].ew - items[i].x - s->edge_w, &fw);
+        free(raw);
         if (!cov) continue;
-        int left = cw;   /* la primera columna con tinta va en x */
-        for (int j = 0; j < ch; j++)
-            for (int k = 0; k < left; k++)
-                if (cov[j * cw + k]) { left = k; break; }
-        lang_image_draw(rgba, w, h, cov, cw, ch, items[i].x - (left < cw ? left : 0), items[i].base - base, base, s);
+        lang_image_draw(rgba, w, h, cov, fw, ch, items[i].x, items[i].base - base, base, s);
         free(cov);
     }
     *out_n = png_write_rgba(rgba, w, h, &png);

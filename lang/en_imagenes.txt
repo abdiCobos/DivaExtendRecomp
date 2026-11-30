@@ -1,7 +1,8 @@
 # Imágenes con texto, Inglés de EE. UU.. Ver src/lang/image.h.
 # archivo | borrar x,y,ancho,alto | x,línea base | estilo | texto
+# Las líneas de un mismo archivo van juntas.
 
-# Cabeceras de pantalla: el texto japonés va de x=57 a ~200, de y=26 a 39.
+# Cabeceras de pantalla: el texto japonés va de x=57 a ~200, de y=26 a 39; «POINT», de x=413 a 433, de y=7 a 11.
 menu_title_adhk.png | 54,24,400,20 | 57,39 | cabecera | Ad Hoc
 menu_title_crsl.png | 54,24,400,20 | 57,39 | cabecera | Character Select
 menu_title_edit.png | 54,24,400,20 | 57,39 | cabecera | Edit Mode
@@ -15,3 +16,10 @@ menu_title_room.png | 54,24,400,20 | 57,39 | cabecera | DIVA Room
 menu_title_rtmg.png | 54,24,400,20 | 57,39 | cabecera | Rhythm Game
 menu_title_shop.png | 54,24,400,20 | 57,39 | cabecera | Shop
 menu_title_visl.png | 54,24,400,20 | 57,39 | cabecera | Visual Library
+
+# Ayudas de botones (menu_base_01): ○:決定 ×:戻る ○:はい ×:いいえ ○:再試行, a la derecha del «:».
+menu_base_01.png | 214,0,42,14 | 216,12 | boton | OK
+menu_base_01.png | 214,13,42,15 | 216,26 | boton | Back
+menu_base_01.png | 214,27,42,15 | 216,39 | boton | Yes
+menu_base_01.png | 207,41,49,15 | 209,53 | boton | No
+menu_base_01.png | 207,55,49,15 | 209,67 | boton | Retry

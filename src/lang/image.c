@@ -8,7 +8,30 @@
 static const lang_image_style STYLES[] = {
     /* cabeceras de pantalla (menu_title_*): cian claro a gris azulado, sin borde, ~12 px de alto */
     { "cabecera", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 16, 0xDBFEFF, 0x9BB2B3, 0, 0 },
+    /* ayudas de botones (menu_base_01: ○:決定 ×:戻る…): blanco a gris con borde oscuro de 1 px, ~11 px */
+    { "boton", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 12, 0xF2FDFF, 0x909799, 0x3D3C48, 1, 0 },
+    /* etiquetas diminutas de píxeles (POINT en las cabeceras): 5 px de alto, sin suavizado */
+    { "mini", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 400, 8, 0xDBFEFF, 0xDBFEFF, 0, 0, 1 },
 };
+
+uint8_t *lang_image_fit(const uint8_t *cov, int cw, int ch, int max_w, int *out_w) {
+    int x0 = cw, x1 = -1;
+    for (int j = 0; j < ch; j++)
+        for (int k = 0; k < cw; k++)
+            if (cov[j * cw + k]) { if (k < x0) x0 = k; if (k > x1) x1 = k; }
+    const int ink = x1 >= x0 ? x1 - x0 + 1 : 1, w = max_w > 0 && ink > max_w ? max_w : ink;
+    uint8_t *o = calloc((size_t)w * ch, 1);
+    if (!o || x1 < x0) { *out_w = w; return o; }
+    for (int j = 0; j < ch; j++)
+        for (int k = 0; k < w; k++) {   /* cada columna nueva promedia las de la tinta que cubre */
+            const int a = x0 + k * ink / w, b = x0 + ((k + 1) * ink + w - 1) / w;
+            int sum = 0, n = 0;
+            for (int s = a; s < b && s <= x1; s++, n++) sum += cov[j * cw + s];
+            o[j * w + k] = (uint8_t)(n ? sum / n : 0);
+        }
+    *out_w = w;
+    return o;
+}
 
 const lang_image_style *lang_image_style_find(const char *name) {
     for (size_t i = 0; i < sizeof STYLES / sizeof STYLES[0]; i++)
@@ -55,8 +78,13 @@ int lang_images_parse(const char *text, lang_image_item *out, int max, void (*ba
 }
 
 void lang_image_erase(uint8_t *rgba, int w, int h, int x, int y, int ew, int eh) {
-    for (int r = y < 0 ? 0 : y; r < y + eh && r < h; r++)
-        for (int k = x < 0 ? 0 : x; k < x + ew && k < w; k++) memset(rgba + ((size_t)r * w + k) * 4, 0, 4);
+    for (int r = y < 0 ? 0 : y; r < y + eh && r < h; r++) {
+        /* cada fila se rellena con el píxel de justo a la derecha: transparente si el texto estaba sobre
+         * nada, o el fondo (una franja horizontal, como la de «POINT») si no */
+        uint8_t fill[4] = { 0 };
+        if (x + ew < w) memcpy(fill, rgba + ((size_t)r * w + x + ew) * 4, 4);
+        for (int k = x < 0 ? 0 : x; k < x + ew && k < w; k++) memcpy(rgba + ((size_t)r * w + k) * 4, fill, 4);
+    }
 }
 
 /* Mezcla un color con alfa `a` (0–255) sobre el píxel (alfa premultiplicado no: RGBA normal). */

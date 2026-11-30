@@ -1,17 +1,38 @@
 # Imágenes con texto, Español de México. Ver src/lang/image.h.
 # archivo | borrar x,y,ancho,alto | x,línea base | estilo | texto
+# Las líneas de un mismo archivo van juntas.
 
-# Cabeceras de pantalla: el texto japonés va de x=57 a ~200, de y=26 a 39.
+# Cabeceras de pantalla: el texto japonés va de x=57 a ~200, de y=26 a 39; «POINT», de x=413 a 433, de y=7 a 11.
 menu_title_adhk.png | 54,24,400,20 | 57,39 | cabecera | Ad hoc
+menu_title_adhk.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_crsl.png | 54,24,400,20 | 57,39 | cabecera | Elegir personaje
+menu_title_crsl.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_edit.png | 54,24,400,20 | 57,39 | cabecera | Modo Edición
+menu_title_edit.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_home.png | 54,24,400,20 | 57,39 | cabecera | Inicio
+menu_title_home.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_modl.png | 54,24,400,20 | 57,39 | cabecera | Conversión de módulos
+menu_title_modl.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_msbx.png | 54,24,400,20 | 57,39 | cabecera | Caja de música
+menu_title_msbx.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_optn.png | 54,24,400,20 | 57,39 | cabecera | Opciones
+menu_title_optn.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_plys.png | 54,24,400,20 | 57,39 | cabecera | Récords
+menu_title_plys.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_prvd.png | 54,24,400,20 | 57,39 | cabecera | Galería PV
+menu_title_prvd.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_room.png | 54,24,400,20 | 57,39 | cabecera | Cuarto DIVA
+menu_title_room.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_rtmg.png | 54,24,400,20 | 57,39 | cabecera | Juego rítmico
+menu_title_rtmg.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_shop.png | 54,24,400,20 | 57,39 | cabecera | Tienda
+menu_title_shop.png | 412,6,44,7 | 413,11 | mini | PUNTOS
 menu_title_visl.png | 54,24,400,20 | 57,39 | cabecera | Biblioteca visual
+menu_title_visl.png | 412,6,44,7 | 413,11 | mini | PUNTOS
+
+# Ayudas de botones (menu_base_01): ○:決定 ×:戻る ○:はい ×:いいえ ○:再試行, a la derecha del «:».
+menu_base_01.png | 214,0,42,14 | 216,12 | boton | Aceptar
+menu_base_01.png | 214,13,42,15 | 216,26 | boton | Volver
+menu_base_01.png | 214,27,42,15 | 216,39 | boton | Sí
+menu_base_01.png | 207,41,49,15 | 209,53 | boton | No
+menu_base_01.png | 207,55,49,15 | 209,67 | boton | Repetir

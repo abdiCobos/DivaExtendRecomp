@@ -180,6 +180,21 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: ayudas de botones y «POINT» (B3.5, 2.ª vuelta)
+
+- **`menu_base_01`:** las ayudas de botones de los diálogos (○:決定 ×:戻る ○:はい ×:いいえ ○:再試行) pasan a «Aceptar / Volver / Sí / No / Repetir» y «OK / Back / Yes / No / Retry».
+  - Estilo «boton»: degradado de `#F2FDFF` a `#909799` con borde `#3D3C48` de 1 px.
+- **«POINT» → «PUNTOS»** en las 13 cabeceras (solo en español; en inglés ya lo estaba).
+  - Estilo «mini»: letra de 5 px sin suavizado, con un nuevo campo `sharp` en el estilo que hace que GDI rasterice con `NONANTIALIASED_QUALITY`.
+- **Si el texto no cabe en lo borrado**, se estrecha en horizontal (`lang_image_fit`), como «Aceptar».
+- **Borrar** ya no deja transparente: rellena cada fila con el píxel de justo a la derecha del rectángulo. Así se conserva la franja de fondo de «POINT» y, donde no había nada, sigue quedando transparente.
+- **La barra de ayuda del menú principal** («◇:移動 ○:選択 SELECT:キャラ/カメラ位置リセット…») no está como texto (Shift-JIS, UTF-8, UTF-16 ni EUC) en el EBOOT ni en ningún CPK. Tampoco en las hojas `*_base_*` ni en las que tocó la 3.0. Es una imagen sin localizar.
+  - **Siguiente paso:** volcar las texturas en ese menú (`psp_render_gl_set_dump_dir`) y buscarla.
+- **Pendiente, con el inventario ya hecho:**
+  - en `home_base_01/02` y `menu_base_02`: DEFAULT CHARACTER, EASY/NORMAL/HARD/EXTREME, SET, ITEM, CLEAR!!, ACHIEVEMENT, los rangos (PERFECT…), NO IMAGE y «【HELP】…»;
+  - ayudas `menu_help_*`, resultados (`result_win_*`, `menu_result`), `mtit_base_*`, `title.png`, `edit_*`/`system_*`.
+  - **Decisión pendiente:** el usuario quiere las dificultades en español (FÁCIL/NORMAL/DIFÍCIL/EXTREMO). Para que el juego diga lo mismo en todas partes, hay que cambiarlas también en `lang/es-MX.txt`, donde el glosario las dejaba en inglés.
+
 ## 2026-11-30: imágenes con texto, primeras 13 (B3.5)
 
 - **Fuente libre:** `fonts/MPLUSRounded1c-Bold.ttf`, de Google Fonts, descargada con permiso del usuario. Su licencia es la OFL 1.1 (`fonts/OFL.txt`, la de «The Rounded M+ Project Authors», copiada de ProjectDivaRecomp).
