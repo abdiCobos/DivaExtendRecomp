@@ -33,6 +33,7 @@
 
 #include "../host/settings.h"   /* las mismas opciones que lee el juego */
 #include "dlc_lib.h"
+#include "../lang/lang.h"
 
 #define APP_TITLE L"DivaExtendRecomp Launcher"
 #define EXPECTED_SHA1 "1549099B9C2254088B87853B8554AFA840949D9F"
@@ -907,6 +908,90 @@ done:
     g_lang_ok = ok;
     PostMessageW(g_wnd, WM_APP_DONE, ok ? 2 : 3, 0);
     return 0;
+}
+
+/* ---- idiomas propios: lang\<código>.txt aplicado a una copia del EBOOT japonés -------- */
+
+/* Un archivo entero en memoria, terminado en cero (NULL si no se puede leer). */
+static char *slurp(const wchar_t *path, size_t *size) {
+    FILE *f = _wfopen(path, L"rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    const long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *b = n >= 0 ? malloc((size_t)n + 1) : NULL;
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
+    fclose(f);
+    if (b) { b[n] = 0; if (size) *size = (size_t)n; }
+    return b;
+}
+
+static void lang_problem(void *ctx, int line, uint32_t addr, enum lang_problem p, uint32_t a, uint32_t b) {
+    (void)ctx;
+    switch (p) {
+    case LANG_BAD_LINE:    logf_(L"  línea %d: no es «dirección = texto».", line); break;
+    case LANG_BAD_ADDRESS: logf_(L"  línea %d: %08X no es el comienzo de una frase del EBOOT.", line, addr); break;
+    case LANG_REPEATED:    logf_(L"  línea %d: %08X repetida.", line, addr); break;
+    case LANG_BAD_CHAR:    logf_(L"  línea %d: la letra U+%04X no está en letras.txt ni en Shift-JIS.", line, a); break;
+    case LANG_TOO_LONG:    logf_(L"  línea %d: %08X no cabe (%u bytes en un hueco de %u).", line, addr, a, b); break;
+    }
+}
+
+/* Arma game\lang\<código>\ desde lang\<código>.txt: el EBOOT japonés con las frases traducidas,
+ * el disco como enlaces duros y lang.ini. Devuelve 1 si salió bien. Las frases con problemas se
+ * informan y se dejan en japonés. */
+static int build_lang(const wchar_t *code) {
+    wchar_t table_path[MAX_PATH], letters_path[MAX_PATH], jp_elf[MAX_PATH], dir[MAX_PATH], elf[MAX_PATH], disc[MAX_PATH], jp[MAX_PATH], ini[MAX_PATH];
+    path_join(table_path, MAX_PATH, g_root, L"lang");
+    path_join(letters_path, MAX_PATH, table_path, L"letras.txt");
+    path_join(table_path, MAX_PATH, table_path, code);
+    wcsncat(table_path, L".txt", MAX_PATH - wcslen(table_path) - 1);
+    path_join(jp_elf, MAX_PATH, g_root, L"game\\jp\\PSP_GAME\\SYSDIR\\NPJH50465_EBOOT.reloc.elf");
+    path_join(dir, MAX_PATH, g_root, L"game\\lang");
+    path_join(dir, MAX_PATH, dir, code);
+    path_join(elf, MAX_PATH, dir, L"eboot.reloc.elf");
+    path_join(disc, MAX_PATH, dir, L"disc");
+    path_join(jp, MAX_PATH, g_root, L"game\\jp");
+    path_join(ini, MAX_PATH, dir, L"lang.ini");
+
+    int ok = 0;
+    size_t elf_size = 0;
+    char *table = slurp(table_path, NULL), *letters_text = slurp(letters_path, NULL);
+    uint8_t *img = (uint8_t *)slurp(jp_elf, &elf_size);
+    lang_letters letters;
+    if (!table || !letters_text) { logf_(L"ERROR: falta %s o lang\\letras.txt.", table_path); goto done; }
+    if (!img) { logf_(L"ERROR: falta el EBOOT japonés reubicado: prepara el juego primero."); goto done; }
+    if (lang_letters_parse(letters_text, &letters) < 0) { logf_(L"ERROR: lang\\letras.txt está mal escrito."); goto done; }
+
+    /* el segmento cargable del ELF: ahí están las frases, en p_vaddr */
+    uint32_t seg_off = 0, seg_size = 0, seg_addr = 0;
+    if (elf_size >= 52 && !memcmp(img, "\x7f" "ELF", 4)) {
+        const uint32_t phoff = *(uint32_t *)(img + 28);
+        const uint16_t phnum = *(uint16_t *)(img + 44);
+        for (int i = 0; i < phnum && phoff + (i + 1) * 32u <= elf_size; i++) {
+            const uint32_t *ph = (const uint32_t *)(img + phoff + i * 32);
+            if (ph[0] == 1) { seg_off = ph[1]; seg_addr = ph[2]; seg_size = ph[4]; break; }
+        }
+    }
+    if (!seg_size || seg_off + (size_t)seg_size > elf_size) { logf_(L"ERROR: el EBOOT reubicado no es válido."); goto done; }
+
+    char name_u8[128];
+    const int n = lang_apply(table, &letters, img + seg_off, seg_size, seg_addr, name_u8, sizeof name_u8, lang_problem, NULL);
+    mkdirs(dir);
+    FILE *f = _wfopen(elf, L"wb");
+    if (!f || fwrite(img, 1, elf_size, f) != elf_size) { if (f) fclose(f); logf_(L"ERROR: no se pudo escribir %s.", elf); goto done; }
+    fclose(f);
+    link_tree(jp, disc);
+    f = _wfopen(ini, L"wb");
+    if (f) {
+        fprintf(f, "# Generado por el launcher desde lang\\%ls.txt. Se rehace al cambiar la traducción.\nnombre = %s\n", code, name_u8[0] ? name_u8 : "?");
+        fclose(f);
+    }
+    logf_(L"Idioma %s: %d frases traducidas.", code, n);
+    ok = 1;
+done:
+    free(table); free(letters_text); free(img);
+    return ok;
 }
 
 /* ---- arte del juego: buscar un archivo dentro de la ISO --------------------- */
@@ -1921,6 +2006,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         wcsncpy(g_patch_path, argv[2], MAX_PATH - 1);
         lang_thread(NULL);
         return g_lang_ok ? 0 : 1;
+    }
+    /* Modo de prueba: launcher --lang-build <código> arma game\lang\<código>\ desde lang\<código>.txt. */
+    if (args && !wcsncmp(args, L"--lang-build ", 13)) {
+        int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argc != 3) return 1;
+        return build_lang(argv[2]) ? 0 : 1;
     }
     /* Modo de prueba: launcher --shot <archivo.png> dibuja un frame y lo guarda (sin ventana). */
     const int shot = args && !wcsncmp(args, L"--shot ", 7);

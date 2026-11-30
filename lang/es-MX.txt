@@ -1,0 +1,15 @@
+# Español de México para Hatsune Miku: Project DIVA extend. UTF-8.
+# dirección = texto. La dirección es la de la frase japonesa en el EBOOT (NPJH50465 v1.01), así que
+# aquí no hay texto del juego. «\n» es un salto de línea. Ver src/lang/lang.h.
+nombre = Español (México)
+
+# Menú principal
+08BFD308 = Juego rítmico
+08BFD318 = Elegir personaje
+08BFD330 = Cuarto DIVA
+08BFD33C = Tienda
+08BFD348 = Récords
+08BFD358 = Editar
+08BFD364 = Ad hoc
+08BFD370 = Opciones
+08BFD37C = Guardar

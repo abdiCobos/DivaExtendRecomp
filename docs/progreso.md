@@ -180,6 +180,17 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: motor de textos de la traducción propia (B3.1)
+
+- **`src/lang/lang.c` (nuevo, C puro, prueba `test_lang` en ctest):**
+  - Lee `lang/<código>.txt` (`08BFD308 = Juego rítmico`, más `nombre = …`) y `lang/letras.txt`.
+  - Pasa cada frase a los bytes del juego: ASCII tal cual, las letras de `letras.txt` por su byte de kana de medio ancho, y los símbolos (○ × △ □ ★ ♪ 「」…) en Shift-JIS, con una tabla generada con el codec cp932 de Python.
+  - Escribe cada frase en su hueco y borra lo que sobre de la original. Informa y salta las líneas mal escritas, las direcciones que no empiezan una frase, las repetidas, las letras sin byte y las frases que no caben.
+- **El hueco:** los bytes de la frase más los ceros que la siguen. La 3.0 usó ese relleno en 1 422 frases (más largas que el original, incluso pasada la alineación a 4) y el juego funciona con su EBOOT. Por eso aquí también se admite.
+- **`lang/letras.txt`:** 18 letras desde `A1` (á é í ó ú Á É Í Ó Ú ñ Ñ ü Ü ¿ ¡ « »).
+- **Launcher:** `--lang-build <código>` arma `game\lang\<código>\` (EBOOT con las frases, disco con enlaces duros y `lang.ini`), igual que una traducción instalada; el selector «Idioma» ya lo muestra. `package.ps1` incluye `lang\`.
+- **Probado en el juego** con las 9 opciones del menú principal (`lang/es-MX.txt`): salen «Juego rítmico», «Elegir personaje», «Cuarto DIVA», «Tienda»… La «í» se ve como el kana ｨ, porque la fuente aún no tiene la letra en esa casilla (B3.2).
+
 ## 2026-11-30: inventario para la traducción propia (B3.0)
 
 - **`scripts/textinv.py` (nuevo):** busca cadenas Shift-JIS en la imagen del EBOOT desde `0x08BE8DD0`, mide el hueco de cada una y marca las que cambió una traducción. La tabla completa va a `build/lang_src/` (es texto del juego, fuera de git).

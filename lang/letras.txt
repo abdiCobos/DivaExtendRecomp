@@ -1,0 +1,21 @@
+# Letras que la fuente del juego no tiene. Cada una se escribe con el byte de un kana de medio ancho
+# (A1–DF), que el juego no muestra, y se dibuja en la casilla de ese kana de la fuente (fase B3.2).
+# Común a todos los idiomas. Añade letras solo al final: un byte que cambia de letra cambia la fuente.
+A1 á
+A2 é
+A3 í
+A4 ó
+A5 ú
+A6 Á
+A7 É
+A8 Í
+A9 Ó
+AA Ú
+AB ñ
+AC Ñ
+AD ü
+AE Ü
+AF ¿
+B0 ¡
+B1 «
+B2 »

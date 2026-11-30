@@ -75,7 +75,7 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - **En git** solo va «dirección = traducción» (`lang/es-MX.txt`, `lang/en.txt`), sin una palabra del juego, más la descripción de las imágenes y una fuente libre (OFL). Las imágenes y la fuente traducidas se generan al preparar el juego.
   - **Fases:**
     - **B3.0. ✅ Inventario** (2026-11-30): `scripts/textinv.py` (tabla de trabajo en `build/lang_src/`, fuera de git).
-    - **B3.1. Motor de textos** en C (`src/lang/`, con prueba): lee `lang/<código>.txt`, convierte los acentos a sus bytes, escribe cada frase en su hueco de una copia del EBOOT y avisa de las que no caben. El launcher genera `game\lang\<código>\` como en B1.
+    - **B3.1. ✅ Motor de textos** (2026-11-30) en C (`src/lang/`, con prueba): lee `lang/<código>.txt`, convierte los acentos a sus bytes, escribe cada frase en su hueco de una copia del EBOOT y avisa de las que no caben. El launcher genera `game\lang\<código>\` como en B1.
     - **B3.2. Fuente:** estudiar el formato de `font*.png` (casillas y tabla de caracteres) y dibujar las letras nuevas en la copia del usuario.
     - **B3.3. CPK sustitutos:** rehacer `Diva2ExData.cpk` y `Diva2ExStarting.cpk` con los archivos cambiados (añadidos al final y la tabla TOC corregida). Sirve también para los mods (fase D).
     - **B3.4. Traducción al español de México,** por pantallas, con un glosario (`docs/glosario.md`). El usuario revisa el tono. Después, **inglés**.
