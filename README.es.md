@@ -1,6 +1,23 @@
-# DivaExtendRecomp
+<p align="center">
+  <img src="assets/icono.png" width="112" alt="">
+</p>
 
-[![English](https://img.shields.io/badge/lang-English-39C5BB)](README.md) [![Español](https://img.shields.io/badge/idioma-Espa%C3%B1ol-E4007F)](README.es.md)
+<h1 align="center">DivaExtendRecomp</h1>
+
+<p align="center">
+  <b>Hatsune Miku: Project DIVA extend, nativo en Windows.</b><br>
+  Una recompilación estática del juego de PSP. Necesitas tu propia copia.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/estado-jugable-39C5BB" alt="estado: jugable">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 | 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-E4007F" alt="licencia: MIT"></a>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>Español</b>
+</p>
 
 Recompilación estática de *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) a un programa nativo para **Windows**, después **Android** y **Linux**, con traducción al español de México y al inglés.
 
