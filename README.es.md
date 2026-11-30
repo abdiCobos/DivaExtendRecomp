@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/abdiCobos/DivaExtendRecomp/releases/latest"><img src="https://img.shields.io/badge/descarga-v0.1-F39C12" alt="descarga v0.1"></a>
   <img src="https://img.shields.io/badge/estado-jugable-39C5BB" alt="estado: jugable">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 | 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-E4007F" alt="licencia: MIT"></a>

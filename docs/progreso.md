@@ -180,6 +180,11 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: Release v0.1 publicado
+
+- **Release `v0.1`** en GitHub, sobre el commit `238fd63`. Lleva `DivaExtendRecomp-0.1.zip` (0,9 MB, SHA256 `6EC97AEB…2FD008`) y notas en inglés y español.
+- **Insignia de descarga** en los dos README. Es estática (`download-v0.1`), porque shields.io no ve los repositorios privados. En cada versión nueva hay que cambiarla a mano, o pasar a la dinámica (`/github/v/release/...`) cuando el repositorio sea público.
+
 ## 2026-11-30: contador de FPS sin cuadro negro (parche 0021)
 
 A petición del usuario, el contador muestra solo los números.
