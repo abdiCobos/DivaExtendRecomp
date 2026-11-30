@@ -80,7 +80,11 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
     - **B3.3. CPK sustitutos:** rehacer `Diva2ExData.cpk` y `Diva2ExStarting.cpk` con los archivos cambiados (añadidos al final y la tabla TOC corregida). Sirve también para los mods (fase D).
     - **B3.4. Traducción al español de México,** por pantallas, con un glosario (`docs/glosario.md`). El usuario revisa el tono. Después, **inglés**.
     - **B3.5. Imágenes:** cada imagen con texto se redibuja con la fuente libre según `lang/<código>_imagenes.txt`.
-    - **B3.6. Launcher:** español e inglés aparecen como idiomas incluidos y se arman al preparar el juego, sin parche ni ISO extra.
+    - **B3.6. Launcher: elegir el idioma del juego.** Español e inglés aparecen como idiomas incluidos y se arman al preparar el juego, sin parche ni ISO extra.
+      - **Selector «Idioma del juego»** en el launcher (el actual «Idioma», ampliado): Japonés (original), Español (México), English y las traducciones que instale el usuario. Se aplica al pulsar JUGAR.
+      - **Primera vez:** viene elegido el idioma de Windows (español → Español (México); cualquier otro → English) y se puede cambiar.
+      - **El launcher también en inglés:** hoy su interfaz solo está en español. Sus textos pasan a `lang/<código>_launcher.txt` y siguen el idioma elegido, para publicarlo fuera de los países hispanohablantes.
+      - **Por qué en el launcher y no dentro del juego:** con el texto escrito en su sitio, cada idioma es otra imagen del EBOOT con sus CPK, y cambiarlo exige reiniciar el juego. El launcher ya es el paso previo a jugar y ya gestiona idiomas, DLC y opciones. Un menú dentro del juego, como el de ProjectDivaRecomp, necesitaría enganchar las funciones de dibujo de texto; queda como posible mejora.
     - **B3.7. Pruebas** pantalla por pantalla, y ajuste de lo que no quepa.
   - **Traducción:** la hace Claude en la sesión, y no se delega a Command Code, porque eso enviaría texto del juego fuera del equipo. La 3.0 de la comunidad sirve solo para comparar: reutilizar sus textos exige el permiso de sus autores.
 
