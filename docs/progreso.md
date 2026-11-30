@@ -180,6 +180,31 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: primera traducción completa al español de México y al inglés (B3.4)
+
+**Qué se tradujo:** el texto de interfaz del EBOOT, en dos zonas: `0x08BED000–0x08C08000` y `0x08C38800–0x08C44000` (movimientos, escenarios y accesorios del modo Edición).
+- **Fuera de la tabla:**
+  - las letras de canciones (`0x08C54000–0x08C67000`);
+  - las cadenas con kana de medio ancho, que son datos;
+  - las frases cortas o sin texto.
+- **Resultado:** 2 421 frases distintas en 2 668 direcciones, repartidas en 9 lotes de 300 en `build/lang_src/lotes/` (fuera de git; `indice.tsv` guarda id → direcciones).
+
+**Cómo se hizo:**
+- **Traducción:** 9 subagentes de Claude en paralelo, uno por lote. Cada uno hizo español e inglés a la vez con `docs/glosario.md` (nuevo).
+- **`scripts/lotecheck.py` (nuevo):** comprueba cada traducción. Mira que use solo letras de la fuente (ASCII, `letras.txt` y los símbolos Shift-JIS de `lang.c`), que quepa en su hueco y que conserve los `%d`/`%s` y los `\n`. Los 9 lotes dan «bien».
+- **Lo que se queda en japonés (62):** títulos de canciones, créditos de ilustradores y cadenas con basura. La 1138 (`,@『エディットモード』…`) empieza con bytes de otros datos: escribir encima los dañaría, así que se excluyó a mano.
+- **`scripts/langmerge.py` (nuevo):** genera `lang/es-MX.txt` y `lang/en.txt`, con **2 593 direcciones cada uno**. `--lang-build` las aplica todas sin ningún aviso.
+
+**En el juego:**
+- El menú principal y su descripción salen traducidos: «Juego rítmico / Disfruta canciones en el Juego rítmico.» y «Rhythm Game / Play songs in the Rhythm Game.».
+- Siguen en japonés el título de cada pantalla (imágenes, B3.5) y la barra de ayuda inferior («移動 / 選択 / キャラ/カメラ位置リセット»). Esa barra no está en las zonas traducidas: buscar si es imagen u otro archivo.
+
+**Para revisar en pantalla** (señalado por los traductores):
+- frases partidas en varias cadenas: descripciones de títulos y pasos de traspaso;
+- abreviaturas forzadas por huecos de 7–11 bytes: direcciones de cámara, expresiones y objetos;
+- la cadena de Memory Stick con un tabulador y un «1» (¿el ™?);
+- y términos dudosos: ネギ «Puerro» (en México «poro»), nombres de trajes en inglés y juegos de palabras de los títulos.
+
 ## 2026-11-30: acentos en la fuente y CPK sustitutos (B3.2 y B3.3)
 
 **La fuente** (`Diva2ExData.cpk`):

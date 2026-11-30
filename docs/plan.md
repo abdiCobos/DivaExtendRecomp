@@ -78,7 +78,7 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
     - **B3.1. ✅ Motor de textos** (2026-11-30) en C (`src/lang/`, con prueba): lee `lang/<código>.txt`, convierte los acentos a sus bytes, escribe cada frase en su hueco de una copia del EBOOT y avisa de las que no caben. El launcher genera `game\lang\<código>\` como en B1.
     - **B3.2. ✅ Fuente** (2026-11-30): `src/lang/font.c` compone las 16 letras de `letras.txt` en `font01.png` (casillas de 8×16) y `font12dot_01.png` (6×12).
     - **B3.3. ✅ CPK sustitutos** (2026-11-30, para `Diva2ExData.cpk`): `src/lang/cpk.c` añade los archivos al final y corrige su fila del TOC; `src/lang/png.c` lee y reescribe los PNG. Falta `Diva2ExStarting.cpk` (su imagen, en B3.5). Sirve también para los mods (fase D).
-    - **B3.4. Traducción al español de México,** por pantallas, con un glosario (`docs/glosario.md`). El usuario revisa el tono. Después, **inglés**.
+    - **B3.4. ✅ Primera pasada (2026-11-30): español de México e inglés** de las 2 421 frases del EBOOT (2 593 direcciones), con el glosario `docs/glosario.md`. Falta que el usuario revise el tono y ver en pantalla las frases partidas, las abreviadas y las de las cajas de diálogo.
     - **B3.5. Imágenes:** cada imagen con texto se redibuja con la fuente libre según `lang/<código>_imagenes.txt`.
     - **B3.6. Launcher: elegir el idioma del juego.** Español e inglés aparecen como idiomas incluidos y se arman al preparar el juego, sin parche ni ISO extra.
       - **Selector «Idioma del juego»** en el launcher (el actual «Idioma», ampliado): Japonés (original), Español (México), English y las traducciones que instale el usuario. Se aplica al pulsar JUGAR.
