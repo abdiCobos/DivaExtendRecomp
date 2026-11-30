@@ -7,6 +7,10 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 # El código generado depende de la aritmética de MIPS: enteros que desbordan y
 # memoria accedida con cualquier tipo.
 add_compile_options(-fno-sanitize=undefined -fwrapv -fno-strict-aliasing)
+# Sin información de depuración ni rutas absolutas en los objetos: el paquete lleva el runtime y el
+# host compilados, y si no, llevarían las carpetas (y el usuario de Windows) de quien lo arma.
+# DIVAEX_PROFILE vuelve a poner -g en sus objetivos.
+add_compile_options(-g0 "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.")
 
 # psprecomp: de momento la copia parcheada en refs/ (ver patches/). Más adelante,
 # un submódulo en third_party/psprecomp.

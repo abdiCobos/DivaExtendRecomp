@@ -29,6 +29,21 @@ Copy-Item "$R\scripts\paquete\LEEME.txt", "$R\scripts\paquete\AVISOS.txt" $P
 Copy-Item "$R\LICENSE" "$P\LICENSE.txt"
 Copy-Item "$R\docs\licencias\*" "$P\licencias\"
 
+# Zig deja en cada objeto la ruta de su carpeta temporal (C:/Users/<usuario>/AppData/...), aunque se
+# compile sin depuración: se tapa el usuario con «x» del mismo largo (COFF no lleva suma de control y
+# en el .a no se mueve ningún desplazamiento).
+$user = [Text.Encoding]::ASCII.GetBytes($env:USERNAME)
+foreach ($f in Get-ChildItem "$P\sdk" -Recurse -Include *.obj, *.a) {
+    $b = [IO.File]::ReadAllBytes($f.FullName)
+    for ($i = 0; $i -le $b.Length - $user.Length; $i++) {
+        $j = 0; while ($j -lt $user.Length -and $b[$i + $j] -eq $user[$j]) { $j++ }
+        if ($j -eq $user.Length) { for ($k = 0; $k -lt $j; $k++) { $b[$i + $k] = 0x78 } }
+    }
+    [IO.File]::WriteAllBytes($f.FullName, $b)
+}
+$leak = Get-ChildItem $P -Recurse -File | Where-Object { [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains($env:USERNAME) }
+if ($leak) { "ERROR: el paquete lleva el nombre de usuario:"; $leak.FullName; exit 1 }
+
 # Comprobación: que no se cuele nada del juego (EBOOT, CPK, ISO, C generado, claves).
 $bad = Get-ChildItem $P -Recurse -File | Where-Object { $_.Extension -match '^\.(iso|cpk|edat|elf|pmf|xdelta)$' -or $_.Name -match '^divaex_' -or $_.Name -match 'EBOOT' }
 if ($bad) { "ERROR: el paquete lleva archivos que no debe:"; $bad.FullName; exit 1 }

@@ -180,6 +180,13 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-11-30: paquete 0.1 sin rutas personales
+
+Al revisar el zip para el primer Release, los objetos del host y `libpsprecomp.a` llevaban dentro las rutas de quien arma el paquete, con su usuario de Windows: las de la información de depuración y la línea de órdenes del compilador.
+- **`CMakeLists.txt`:** compila todo con `-g0` y `-ffile-prefix-map=<proyecto>=.`. `DIVAEX_PROFILE` sigue añadiendo `-g`.
+- **Lo que queda:** Zig guarda en cada objeto la ruta de su carpeta temporal (`AppData/Local/zig/tmp/...`), aunque se cambie la caché, y su `objcopy` no admite COFF. `package.ps1` tapa el usuario con «x» del mismo largo (COFF no lleva suma de control y en el `.a` no se mueve nada). Además, rechaza el paquete si aún aparece el usuario.
+- **Probado en una carpeta limpia:** `--prepare` en 193 s con las dos descargas; el juego enlaza con esos objetos y va a 30 FPS. El zip mide 0,9 MB.
+
 ## 2026-11-28: compilar desde un clon nuevo (README completo)
 
 Para que el README pueda decir «clona y compila», se probó en una carpeta limpia y aparecieron tres tropiezos, ya resueltos:
