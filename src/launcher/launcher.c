@@ -81,6 +81,87 @@ static int find_root(void) {
     return 0;
 }
 
+/* La interfaz del launcher en inglés . */
+static const wchar_t *const UI_EN[][2] = {
+    { L"¡A cantar! El juego está en marcha.", L"Let's sing! The game is running." },
+    { L"No se pudo iniciar el juego.", L"The game could not be started." },
+    { L"Aquí verás el progreso al preparar el juego.", L"Progress shows up here while the game is prepared." },
+    { L"Después de jugar, aquí aparece lo que escribió el juego.", L"After playing, the game's own log shows up here." },
+    { L"Ventana", L"Window" },
+    { L"Sin bordes", L"Borderless" },
+    { L"Pantalla completa", L"Fullscreen" },
+    { L"Software (sin GPU)", L"Software (no GPU)" },
+    { L"Japonés (original)", L"Japanese (original)" },
+    { L"Gráficos", L"Graphics" },
+    { L"Resolución", L"Resolution" },
+    { L"Idioma", L"Language" },
+    { L"Pantalla", L"Display" },
+    { L"Preparar juego", L"Prepare Game" },
+    { L"Elegir ISO", L"Choose ISO" },
+    { L"Partidas", L"Saves" },
+    { L"Cerrar", L"Close" },
+    { L"Ocultar", L"Hide" },
+    { L"Registro", L"Log" },
+    { L"Suavizado", L"Smoothing" },
+    { L"Mostrar FPS", L"Show FPS" },
+    { L"Volumen", L"Volume" },
+    { L"Port nativo para PC  ·  DivaExtendRecomp", L"Native PC port  ·  DivaExtendRecomp" },
+    { L"Preparada", L"Ready" },
+    { L"Elige tu ISO para empezar", L"Choose your ISO to begin" },
+    { L"Opciones", L"Options" },
+    { L"Al elegir tu ISO se mostrará su arte", L"Your ISO's artwork appears once you choose it" },
+    { L"DLC y contenido extra", L"DLC and extra content" },
+    { L"Arrastra aquí carpetas o .zip con archivos .EDAT. Nada se descarga ni se sube.", L"Drop folders or .zip files with .EDAT files here. Nothing is downloaded or uploaded." },
+    { L"Añadir .zip…", L"Add .zip…" },
+    { L"Añadir carpeta…", L"Add folder…" },
+    { L"Añadiendo el paquete… (copia los archivos a tu biblioteca)", L"Adding the pack… (copying the files to your library)" },
+    { L"Canciones", L"Songs" },
+    { L"Módulos", L"Modules" },
+    { L"Cuarto", L"Room" },
+    { L"Otros", L"Other" },
+    { L"Quitar paquete", L"Remove pack" },
+    { L"Nada aquí todavía.", L"Nothing here yet." },
+    { L"Después de activar o desactivar algo, en el juego: Opciones → 追加データインポート. "
+      L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse.",
+      L"After turning something on or off, in the game: Options → 追加データインポート. "
+      L"Anything the game can't find just sends you back to the list; it won't crash." },
+    { L"No se pudo añadir.", L"Could not add it." },
+    { L"Elige un paquete de DLC", L"Choose a DLC pack" },
+    { L"Elige una carpeta con archivos .EDAT", L"Choose a folder with .EDAT files" },
+    { L"%s %s (%c/%03d). Para que el juego lo note: Opciones → 追加データインポート.", L"%s %s (%c/%03d). For the game to see it: Options → 追加データインポート." },
+    { L"Desactivado:", L"Turned off:" },
+    { L"Activado:", L"Turned on:" },
+    { L"¿Quitar el paquete «%s»? Sus archivos van a la papelera.", L"Remove the pack \"%s\"? Its files go to the Recycle Bin." },
+    { L"Paquete «%s» quitado.", L"Pack \"%s\" removed." },
+    { L"Instalando la traducción... (unos minutos, no cierres el launcher)", L"Installing the translation... (a few minutes, keep the launcher open)" },
+    { L"Elige tu ISO de Project DIVA extend", L"Choose your Project DIVA extend ISO" },
+    { L"ISO elegida. Pulsa «Preparar juego» (unos minutos, solo la primera vez).", L"ISO chosen. Click \"Prepare Game\" (a few minutes, first time only)." },
+    { L"Preparando... no cierres el launcher.", L"Preparing... keep the launcher open." },
+    { L"Traducción instalada y elegida en «Idioma». ¡Pulsa JUGAR!", L"Translation installed and chosen under \"Language\". Click PLAY!" },
+    { L"No se pudo instalar la traducción: mira el registro.", L"The translation could not be installed: check the log." },
+    { L"¡Listo! Tu juego está preparado. Pulsa JUGAR.", L"Done! Your game is ready. Click PLAY." },
+    { L"La preparación falló: mira el registro.", L"Preparing failed: check the log." },
+    { L"Se está preparando el juego. ¿Salir de todos modos?", L"The game is being prepared. Quit anyway?" },
+    { L"Tu juego está preparado. ¡Pulsa JUGAR!", L"Your game is ready. Click PLAY!" },
+    { L"TU COPIA DEL JUEGO", L"YOUR COPY OF THE GAME" },
+    { L"Elige tu ISO para empezar.", L"Choose your ISO to begin." },
+    { L"\x25B6  JUGAR", L"\x25B6  PLAY" },
+};
+
+/* La interfaz va en inglés salvo que el idioma del juego sea español o, con el japonés o una
+ * traducción de terceros, que Windows esté en español. */
+static int g_ui_en;
+static void ui_lang_update(void) {
+    g_ui_en = !strncmp(g_settings.lang, "en", 2) ? 1 : !strncmp(g_settings.lang, "es", 2) ? 0
+            : PRIMARYLANGID(GetUserDefaultUILanguage()) != LANG_SPANISH;
+}
+/* Un texto de la interfaz en su idioma (la clave es el texto en español). */
+static const wchar_t *T(const wchar_t *es) {
+    for (size_t i = 0; g_ui_en && i < sizeof UI_EN / sizeof UI_EN[0]; i++)
+        if (!wcscmp(es, UI_EN[i][0])) return UI_EN[i][1];
+    return es;
+}
+
 /* Envía una línea al registro desde cualquier hilo. */
 static void logf_(const wchar_t *fmt, ...) {
     wchar_t buf[1024];
@@ -506,6 +587,8 @@ static int compile_game(void) {
 
 /* ---- preparar el juego (hilo de trabajo) -------------------------------- */
 
+static int build_builtin_langs(int only_stale);
+
 static DWORD WINAPI prepare_thread(LPVOID arg) {
     (void)arg;
     wchar_t jp[MAX_PATH], sysdir[MAX_PATH], eboot[MAX_PATH], dec[MAX_PATH], rel[MAX_PATH], tool[MAX_PATH], cmd[2048];
@@ -515,6 +598,7 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     path_join(eboot, MAX_PATH, sysdir, L"EBOOT.BIN");
     path_join(dec, MAX_PATH, sysdir, L"NPJH50465_EBOOT.BIN");
     path_join(rel, MAX_PATH, sysdir, L"NPJH50465_EBOOT.reloc.elf");
+    const int first_time = !file_exists(rel);
 
     logf_(L"[1/6] Verificando la ISO (SHA1)...");
     char hex[41] = { 0 };
@@ -569,6 +653,12 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
         if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la compilación."); goto done; }
     }
 
+    logf_(L"Idiomas incluidos (español e inglés)...");
+    build_builtin_langs(0);
+    if (first_time && !g_settings.lang[0]) {   /* la primera vez, el idioma de Windows (el japonés sigue en «Idioma») */
+        const LANGID ui = PRIMARYLANGID(GetUserDefaultUILanguage());
+        if (ui != LANG_JAPANESE) strcpy(g_settings.lang, ui == LANG_SPANISH ? "es-MX" : "en");
+    }
     logf_(L"Listo: el juego está preparado. Pulsa «Jugar».");
     ok = 1;
 done:
@@ -1224,14 +1314,69 @@ static void load_options(void) {
     mkdirs(d);
     WideCharToMultiByte(CP_ACP, 0, d, -1, g_data_dir_a, sizeof g_data_dir_a, NULL, NULL);
     settings_load(g_data_dir_a);
+    ui_lang_update();
 }
 
-static void save_options(void) { settings_save(g_data_dir_a); }
+/* Todo cambio de idioma pasa por aquí: la interfaz lo sigue. */
+static void save_options(void) { settings_save(g_data_dir_a); ui_lang_update(); }
 
 /* ---- jugar ----------------------------------------------------------------- */
 
 static wchar_t g_status_text[256] = L"";
 static void set_status(const wchar_t *s) { wcsncpy(g_status_text, s, 255); g_status_text[255] = 0; InvalidateRect(g_wnd, NULL, FALSE); }
+
+/* ---- idiomas incluidos: lang\<código>.txt, armados en game\lang\<código>\ --------------- */
+
+static uint64_t mtime(const wchar_t *p) {
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    return GetFileAttributesExW(p, GetFileExInfoStandard, &a) ? (uint64_t)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime : 0;
+}
+
+/* Si un idioma incluido no está armado, o algo de lo que sale es más nuevo: sus tablas, letras.txt, la
+ * fuente o el propio launcher (que puede componer distinto tras una actualización). */
+static int lang_stale(const wchar_t *code) {
+    wchar_t p[MAX_PATH], lang[MAX_PATH];
+    path_join(p, MAX_PATH, g_root, L"game\\lang");
+    path_join(p, MAX_PATH, p, code);
+    path_join(p, MAX_PATH, p, L"lang.ini");
+    const uint64_t built = mtime(p);
+    if (!built) return 1;
+    path_join(lang, MAX_PATH, g_root, L"lang");
+    const wchar_t *const deps[] = { L".txt", L"_imagenes.txt" };
+    for (int i = 0; i < 2; i++) {
+        path_join(p, MAX_PATH, lang, code);
+        wcsncat(p, deps[i], MAX_PATH - wcslen(p) - 1);
+        if (mtime(p) > built) return 1;
+    }
+    path_join(p, MAX_PATH, lang, L"letras.txt");
+    if (mtime(p) > built) return 1;
+    path_join(p, MAX_PATH, g_root, L"fonts\\MPLUSRounded1c-Bold.ttf");
+    if (mtime(p) > built) return 1;
+    GetModuleFileNameW(NULL, p, MAX_PATH);
+    return mtime(p) > built;
+}
+
+/* Arma los idiomas incluidos (todos, o solo los desactualizados). Devuelve cuántos armó. */
+static int build_builtin_langs(int only_stale) {
+    wchar_t pat[MAX_PATH];
+    path_join(pat, MAX_PATH, g_root, L"lang\\*.txt");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    int n = 0;
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        wchar_t code[64];
+        wcsncpy(code, fd.cFileName, 63); code[63] = 0;
+        wchar_t *dot = wcsrchr(code, L'.');
+        if (dot) *dot = 0;
+        if (!_wcsicmp(code, L"letras") || wcschr(code, L'_')) continue;   /* letras.txt y <código>_imagenes.txt */
+        if (only_stale && !lang_stale(code)) continue;
+        logf_(L"  idioma %s...", code);
+        n += build_lang(code);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return n;
+}
 
 static int game_ready(void) {
     wchar_t a[MAX_PATH], b[MAX_PATH];
@@ -1241,6 +1386,8 @@ static int game_ready(void) {
 }
 
 static void play(void) {
+    /* una traducción incluida que falte o haya cambiado (actualización del port) se rehace aquí: ~1 s */
+    if (build_builtin_langs(1)) scan_langs();
     save_options();
     wchar_t exe[MAX_PATH], cwd[MAX_PATH], cmd[2048], logp[MAX_PATH];
     path_join(exe, MAX_PATH, g_root, L"build\\game\\diva_extend.exe");
@@ -1269,8 +1416,8 @@ static void play(void) {
     PROCESS_INFORMATION pi;
     if (CreateProcessW(NULL, cmd, NULL, NULL, TRUE, 0, NULL, cwd, &si, &pi)) {
         CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
-        set_status(L"¡A cantar! El juego está en marcha.");
-    } else set_status(L"No se pudo iniciar el juego.");
+        set_status(T(L"¡A cantar! El juego está en marcha."));
+    } else set_status(T(L"No se pudo iniciar el juego."));
     if (lf != INVALID_HANDLE_VALUE) CloseHandle(lf);
 }
 
@@ -1567,8 +1714,8 @@ static void log_fill_idle(void) {
             return;
         }
     }
-    log_push(_wcsdup(L"Aquí verás el progreso al preparar el juego."));
-    log_push(_wcsdup(L"Después de jugar, aquí aparece lo que escribió el juego."));
+    log_push(_wcsdup(T(L"Aquí verás el progreso al preparar el juego.")));
+    log_push(_wcsdup(T(L"Después de jugar, aquí aparece lo que escribió el juego.")));
 }
 
 static void add_widget(int kind, int id, int x, int y, int w, int h) {
@@ -1604,27 +1751,27 @@ static int enabled(int id) {
 }
 
 static void select_text(int id, wchar_t *out) {
-    static const wchar_t *const WIN[] = { L"Ventana", L"Sin bordes", L"Pantalla completa" };
+    const wchar_t *const WIN[] = { T(L"Ventana"), T(L"Sin bordes"), T(L"Pantalla completa") };
     switch (id) {
-    case A_RENDER: wcscpy(out, g_settings.software ? L"Software (sin GPU)" : L"OpenGL 3.3"); break;
+    case A_RENDER: wcscpy(out, g_settings.software ? T(L"Software (sin GPU)") : L"OpenGL 3.3"); break;
     case A_SCALE: _snwprintf(out, 64, L"%dx  ·  %d×%d", g_settings.scale, 480 * g_settings.scale, 272 * g_settings.scale); break;
     case A_WINDOW: wcscpy(out, WIN[g_settings.window_mode]); break;
-    case A_LANG: { const int li = lang_index(); wcsncpy(out, li ? g_lang_name[li - 1] : L"Japonés (original)", 63); out[63] = 0; break; }
+    case A_LANG: { const int li = lang_index(); wcsncpy(out, li ? g_lang_name[li - 1] : T(L"Japonés (original)"), 63); out[63] = 0; break; }
     default: out[0] = 0;
     }
 }
 
 static const wchar_t *select_label(int id) {
-    return id == A_RENDER ? L"Gráficos" : id == A_SCALE ? L"Resolución" : id == A_LANG ? L"Idioma" : L"Pantalla";
+    return id == A_RENDER ? T(L"Gráficos") : id == A_SCALE ? T(L"Resolución") : id == A_LANG ? T(L"Idioma") : T(L"Pantalla");
 }
 
 static void draw_button(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
     const int on = enabled(w->id), hov = on && g_hover == i, prs = on && g_press == i;
-    const wchar_t *label = w->id == A_PLAY ? L"\x25B6  JUGAR" : w->id == A_PREPARE ? L"Preparar juego"
-                         : w->id == A_PICK ? L"Elegir ISO" : w->id == A_SAVES ? L"Partidas"
-                         : w->id == A_DLC ? (g_show_dlc ? L"Cerrar" : L"DLC")
-                         : g_show_log ? L"Ocultar" : L"Registro";
+    const wchar_t *label = w->id == A_PLAY ? T(L"\x25B6  JUGAR") : w->id == A_PREPARE ? T(L"Preparar juego")
+                         : w->id == A_PICK ? T(L"Elegir ISO") : w->id == A_SAVES ? T(L"Partidas")
+                         : w->id == A_DLC ? (g_show_dlc ? T(L"Cerrar") : L"DLC")
+                         : g_show_log ? T(L"Ocultar") : T(L"Registro");
     if (w->id == A_PLAY) {
         /* botón principal: turquesa con brillo que late */
         const float pulse = 0.5f + 0.5f * sinf(g_time * 2.6f);
@@ -1669,12 +1816,12 @@ static void draw_toggle(surf *s, const widget *w, int i) {
     fill_rrect(s, px, py, pw, ph, ph / 2, on ? C_TEAL : 0x3A4558u, g_hover == i ? 255 : 220);
     fill_rrect(s, px + (on ? pw - ph + 2 : 2), py + 2, ph - 4, ph - 4, (ph - 4) / 2, C_WHITE, 255);
     text(s, g_f_txt, C_WHITE, x + pw + 10, y, 110, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-         w->id == A_SMOOTH ? L"Suavizado" : w->id == A_FPS ? L"Mostrar FPS" : w->id == A_FPS60 ? L"60 FPS" : L"VSync");
+         w->id == A_SMOOTH ? T(L"Suavizado") : w->id == A_FPS ? T(L"Mostrar FPS") : w->id == A_FPS60 ? L"60 FPS" : L"VSync");
 }
 
 static void draw_slider(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
-    text(s, g_f_txt, C_GREY, x, y, 96, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, L"Volumen");
+    text(s, g_f_txt, C_GREY, x, y, 96, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, T(L"Volumen"));
     const int tx = x + 100, tw = bw - 100 - 50, ty = y + bh / 2 - 3;
     fill_rrect(s, tx, ty, tw, 6, 3, 0x3A4558u, 255);
     const int fill = tw * g_settings.volume / 100;
@@ -1701,7 +1848,7 @@ static void paint(HDC out) {
     text(s, g_f_small, C_TEAL, 52, 44, 330, 18, DT_LEFT | DT_SINGLELINE, L"HATSUNE MIKU");
     text(s, g_f_title, C_WHITE, 52, 60, 340, 44, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"Project DIVA");
     text(s, g_f_title, C_PINK, 52, 100, 340, 44, DT_LEFT | DT_SINGLELINE, L"extend");
-    text(s, g_f_sub, C_GREY, 52, 148, 340, 20, DT_LEFT | DT_SINGLELINE, L"Port nativo para PC  ·  DivaExtendRecomp");
+    text(s, g_f_sub, C_GREY, 52, 148, 340, 20, DT_LEFT | DT_SINGLELINE, T(L"Port nativo para PC  ·  DivaExtendRecomp"));
     if (g_icon) {   /* ICON0.PNG de tu copia, en una tarjeta */
         const int iw = 144, ih = 80, ix = 52, iy = 176;
         fill_rrect(s, ix - 4, iy - 4, iw + 8, ih + 8, 10, C_TEAL, 120);
@@ -1714,9 +1861,9 @@ static void paint(HDC out) {
     }
     {
         const wchar_t *fn = g_iso_path[0] ? wcsrchr(g_iso_path, L'\\') : NULL;
-        text(s, g_f_small, C_GREY, g_icon ? 210 : 52, 186, g_icon ? 180 : 330, 18, DT_LEFT | DT_SINGLELINE, L"TU COPIA DEL JUEGO");
+        text(s, g_f_small, C_GREY, g_icon ? 210 : 52, 186, g_icon ? 180 : 330, 18, DT_LEFT | DT_SINGLELINE, T(L"TU COPIA DEL JUEGO"));
         text(s, g_f_txt, fn ? C_WHITE : C_GREY, g_icon ? 210 : 52, 206, g_icon ? 180 : 330, 38,
-             DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, fn ? fn + 1 : game_ready() ? L"Preparada" : L"Elige tu ISO para empezar");
+             DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, fn ? fn + 1 : game_ready() ? T(L"Preparada") : T(L"Elige tu ISO para empezar"));
     }
 
     for (int i = 0; i < g_nw; i++) {
@@ -1736,7 +1883,7 @@ static void paint(HDC out) {
     /* panel de opciones */
     fill_rrect(s, 580, 218, 356, 298, 22, C_NAVY, 175);
     stroke_rrect(s, 580, 218, 356, 298, 22, C_TEAL, 70, 1);
-    text(s, g_f_btn, C_WHITE, 600, 226, 300, 26, DT_LEFT | DT_SINGLELINE, L"Opciones");
+    text(s, g_f_btn, C_WHITE, 600, 226, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"Opciones"));
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
         if (w->kind == W_SELECT) draw_select(s, w, i);
@@ -1753,7 +1900,7 @@ static void paint(HDC out) {
             text(s, g_f_small, C_GREY, 594, 74 + row * 17, 330, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
     }
     if (!g_has_art && !g_show_dlc)
-        text(s, g_f_small, C_GREY, 580, 196, 356, 18, DT_RIGHT | DT_SINGLELINE, L"Al elegir tu ISO se mostrará su arte");
+        text(s, g_f_small, C_GREY, 580, 196, 356, 18, DT_RIGHT | DT_SINGLELINE, T(L"Al elegir tu ISO se mostrará su arte"));
     if (g_show_dlc) draw_dlc(s);
 
     BitBlt(out, 0, 0, WIN_W, WIN_H, s->dc, 0, 0, SRCCOPY);
@@ -1771,18 +1918,18 @@ static void draw_dlc(surf *s) {
     g_ndh = 0;
     fill_rrect(s, 28, 64, 904, 452, 22, 0x05080Fu, 252);
     stroke_rrect(s, 28, 64, 904, 452, 22, C_TEAL, 110, 1);
-    text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, L"DLC y contenido extra");
+    text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"DLC y contenido extra"));
     text(s, g_f_small, C_GREY, 52, 100, 480, 16, DT_LEFT | DT_SINGLELINE,
-         L"Arrastra aquí carpetas o .zip con archivos .EDAT. Nada se descarga ni se sube.");
-    dlc_button(s, 584, 76, 150, 32, L"Añadir .zip…", DH_ADD_ZIP);
-    dlc_button(s, 744, 76, 164, 32, L"Añadir carpeta…", DH_ADD_DIR);
+         T(L"Arrastra aquí carpetas o .zip con archivos .EDAT. Nada se descarga ni se sube."));
+    dlc_button(s, 584, 76, 150, 32, T(L"Añadir .zip…"), DH_ADD_ZIP);
+    dlc_button(s, 744, 76, 164, 32, T(L"Añadir carpeta…"), DH_ADD_DIR);
     if (g_dlc_busy) {
-        text(s, g_f_txt, C_WHITE, 52, 260, 856, 30, DT_CENTER | DT_SINGLELINE, L"Añadiendo el paquete… (copia los archivos a tu biblioteca)");
+        text(s, g_f_txt, C_WHITE, 52, 260, 856, 30, DT_CENTER | DT_SINGLELINE, T(L"Añadiendo el paquete… (copia los archivos a tu biblioteca)"));
         return;
     }
     int n;
     const dlc_item *it = dlc_lib_items(&n);
-    static const wchar_t *const TABS[4] = { L"Canciones", L"Módulos", L"Cuarto", L"Otros" };
+    const wchar_t *const TABS[4] = { T(L"Canciones"), T(L"Módulos"), T(L"Cuarto"), T(L"Otros") };
     for (int t = 0; t < 4; t++) {
         int on = 0, all = 0;
         for (int i = 0; i < n; i++)
@@ -1807,7 +1954,7 @@ static void draw_dlc(surf *s) {
                 const int y = top + r * rh;
                 text(s, g_f_small, C_PINK, 52, y + 6, 700, 18, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, pack);
                 const int hov = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_REMOVE && g_dh[g_dlc_hover].arg == i;
-                text(s, g_f_small, hov ? C_WHITE : C_GREY, 808, y + 6, 100, 18, DT_RIGHT | DT_SINGLELINE, L"Quitar paquete");
+                text(s, g_f_small, hov ? C_WHITE : C_GREY, 808, y + 6, 100, 18, DT_RIGHT | DT_SINGLELINE, T(L"Quitar paquete"));
                 dlc_hit_add(808, y + 4, 100, 20, DH_REMOVE, i);
             }
         }
@@ -1825,14 +1972,14 @@ static void draw_dlc(surf *s) {
         dlc_hit_add(52, y, 720, rh, DH_TOGGLE, i);
     }
     if (!shown)
-        text(s, g_f_txt, C_GREY, 52, top + 40, 856, 30, DT_CENTER | DT_SINGLELINE, L"Nada aquí todavía.");
+        text(s, g_f_txt, C_GREY, 52, top + 40, 856, 30, DT_CENTER | DT_SINGLELINE, T(L"Nada aquí todavía."));
     if (row > rows) {   /* barra de desplazamiento */
         const int track = rows * rh, bar = track * rows / row, pos = (track - bar) * g_dlc_scroll / (row - rows);
         fill_rrect(s, 916, top + pos, 6, bar, 3, C_TEAL, 160);
     }
     text(s, g_f_small, g_dlc_msg[0] ? C_WHITE : C_GREY, 52, 454, 856, 50, DT_LEFT | DT_WORDBREAK,
-         g_dlc_msg[0] ? g_dlc_msg : L"Después de activar o desactivar algo, en el juego: Opciones → 追加データインポート. "
-                                   L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse.");
+         g_dlc_msg[0] ? g_dlc_msg : T(L"Después de activar o desactivar algo, en el juego: Opciones → 追加データインポート. "
+                                      L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse."));
 }
 
 static int dlc_rows_total(void) {
@@ -1850,7 +1997,7 @@ static int dlc_rows_total(void) {
 static DWORD WINAPI dlc_add_thread(LPVOID arg) {
     wchar_t *src = (wchar_t *)arg;
     wchar_t *msg = (wchar_t *)calloc(320, sizeof *msg);
-    if (msg && dlc_lib_add(src, msg, 320) < 0 && !msg[0]) wcscpy(msg, L"No se pudo añadir.");
+    if (msg && dlc_lib_add(src, msg, 320) < 0 && !msg[0]) wcscpy(msg, T(L"No se pudo añadir."));
     free(src);
     PostMessageW(g_wnd, WM_APP_DLC, 0, (LPARAM)msg);
     return 0;
@@ -1868,7 +2015,7 @@ static void dlc_pick(int folder) {
         OPENFILENAMEW of = { sizeof of };
         of.hwndOwner = g_wnd; of.lpstrFilter = L"Paquete de DLC (*.zip)\0*.zip\0";
         of.lpstrFile = path; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-        of.lpstrTitle = L"Elige un paquete de DLC";
+        of.lpstrTitle = T(L"Elige un paquete de DLC");
         if (!GetOpenFileNameW(&of)) return;
     } else {
         IFileOpenDialog *d = NULL;
@@ -1876,7 +2023,7 @@ static void dlc_pick(int folder) {
         PWSTR got = NULL;
         if (SUCCEEDED(CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileOpenDialog, (void **)&d))) {
             IFileOpenDialog_SetOptions(d, FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-            IFileOpenDialog_SetTitle(d, L"Elige una carpeta con archivos .EDAT");
+            IFileOpenDialog_SetTitle(d, T(L"Elige una carpeta con archivos .EDAT"));
             if (SUCCEEDED(IFileOpenDialog_Show(d, g_wnd)) && SUCCEEDED(IFileOpenDialog_GetResult(d, &item)) &&
                 SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &got))) {
                 wcsncpy(path, got, MAX_PATH - 1);
@@ -1904,18 +2051,18 @@ static void dlc_click(int x, int y) {
         case DH_TOGGLE: {
             const int was = it[a].enabled;
             if (dlc_lib_enable(a, !was, g_dlc_msg, 320) == 0)
-                _snwprintf(g_dlc_msg, 320, L"%s %s (%c/%03d). Para que el juego lo note: Opciones → 追加データインポート.",
-                           was ? L"Desactivado:" : L"Activado:", it[a].name, it[a].category, it[a].number);
+                _snwprintf(g_dlc_msg, 320, T(L"%s %s (%c/%03d). Para que el juego lo note: Opciones → 追加データインポート."),
+                           was ? T(L"Desactivado:") : T(L"Activado:"), it[a].name, it[a].category, it[a].number);
             break;
         }
         case DH_REMOVE: {
             wchar_t q[200];
-            _snwprintf(q, 200, L"¿Quitar el paquete «%s»? Sus archivos van a la papelera.", it[a].pack);
+            _snwprintf(q, 200, T(L"¿Quitar el paquete «%s»? Sus archivos van a la papelera."), it[a].pack);
             if (MessageBoxW(g_wnd, q, APP_TITLE, MB_YESNO | MB_ICONQUESTION) == IDYES) {
                 wchar_t pack[80];
                 wcscpy(pack, it[a].pack);
                 dlc_lib_remove_pack(pack);
-                _snwprintf(g_dlc_msg, 320, L"Paquete «%s» quitado.", pack);
+                _snwprintf(g_dlc_msg, 320, T(L"Paquete «%s» quitado."), pack);
                 g_dlc_scroll = 0;
             }
             break;
@@ -1942,7 +2089,7 @@ static void install_lang(const wchar_t *patch) {
     wcsncpy(g_patch_path, patch, MAX_PATH - 1);
     for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
     g_nlines = 0; g_step = 0; g_show_log = 1; g_show_dlc = 0;
-    set_status(L"Instalando la traducción... (unos minutos, no cierres el launcher)");
+    set_status(T(L"Instalando la traducción... (unos minutos, no cierres el launcher)"));
     CloseHandle(CreateThread(NULL, 0, lang_thread, NULL, 0, NULL));
 }
 
@@ -1951,12 +2098,12 @@ static void pick_iso(void) {
     wchar_t file[MAX_PATH] = L"";
     of.hwndOwner = g_wnd; of.lpstrFilter = L"Imagen ISO de PSP (*.iso)\0*.iso\0Todos\0*.*\0";
     of.lpstrFile = file; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    of.lpstrTitle = L"Elige tu ISO de Project DIVA extend";
+    of.lpstrTitle = T(L"Elige tu ISO de Project DIVA extend");
     if (!GetOpenFileNameW(&of)) return;
     wcscpy(g_iso_path, file);
     remember_iso();
     load_art_from_iso();
-    set_status(L"ISO elegida. Pulsa «Preparar juego» (unos minutos, solo la primera vez).");
+    set_status(T(L"ISO elegida. Pulsa «Preparar juego» (unos minutos, solo la primera vez)."));
 }
 
 static void click(int i, int mx) {
@@ -1981,7 +2128,7 @@ static void click(int i, int mx) {
         if (InterlockedCompareExchange(&g_busy, 1, 0) == 0) {
             for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
             g_nlines = 0; g_step = 1; g_show_log = 1;
-            set_status(L"Preparando... no cierres el launcher.");
+            set_status(T(L"Preparando... no cierres el launcher."));
             CloseHandle(CreateThread(NULL, 0, prepare_thread, NULL, 0, NULL));
         }
         break;
@@ -2098,14 +2245,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             g_busy = 0;
             scan_langs();
             save_options();
-            set_status(w == 2 ? L"Traducción instalada y elegida en «Idioma». ¡Pulsa JUGAR!" : L"No se pudo instalar la traducción: mira el registro.");
+            set_status(w == 2 ? T(L"Traducción instalada y elegida en «Idioma». ¡Pulsa JUGAR!") : T(L"No se pudo instalar la traducción: mira el registro."));
             return 0;
         }
         g_busy = 0; g_step = w ? 6 : 0;
-        set_status(w ? L"¡Listo! Tu juego está preparado. Pulsa JUGAR." : L"La preparación falló: mira el registro.");
+        scan_langs();   /* los idiomas incluidos recién armados */
+        save_options();
+        set_status(w ? T(L"¡Listo! Tu juego está preparado. Pulsa JUGAR.") : T(L"La preparación falló: mira el registro."));
         return 0;
     case WM_CLOSE:
-        if (g_busy && MessageBoxW(h, L"Se está preparando el juego. ¿Salir de todos modos?", APP_TITLE, MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
+        if (g_busy && MessageBoxW(h, T(L"Se está preparando el juego. ¿Salir de todos modos?"), APP_TITLE, MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
         break;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
@@ -2179,6 +2328,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         lang_thread(NULL);
         return g_lang_ok ? 0 : 1;
     }
+    /* Modo de prueba: launcher --lang-update rehace los idiomas incluidos desactualizados (lo que hace JUGAR). */
+    if (args && !wcscmp(args, L"--lang-update")) { logf_(L"%d idiomas rehechos.", build_builtin_langs(1)); return 0; }
     /* Modo de prueba: launcher --lang-build <código> arma game\lang\<código>\ desde lang\<código>.txt. */
     if (args && !wcsncmp(args, L"--lang-build ", 13)) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -2205,7 +2356,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     scan_langs();
     layout();
     build_background();
-    set_status(game_ready() ? L"Tu juego está preparado. ¡Pulsa JUGAR!" : L"Elige tu ISO para empezar.");
+    set_status(game_ready() ? T(L"Tu juego está preparado. ¡Pulsa JUGAR!") : T(L"Elige tu ISO para empezar."));
 
     if (shot) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);

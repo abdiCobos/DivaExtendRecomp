@@ -180,6 +180,22 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-02: idiomas incluidos en el launcher (B3.6)
+
+**Armado automático:**
+- **Al preparar el juego,** el launcher arma todos los idiomas de `lang\` (cada `<código>.txt`; se saltan `letras.txt` y `*_imagenes.txt`) con `build_lang`.
+- **Al pulsar JUGAR,** `build_builtin_langs(1)` rehace los que falten o estén desactualizados: si su `lang.ini` es más viejo que sus tablas, `letras.txt`, la fuente o el propio launcher. Así una actualización del port llega sola y las instalaciones preparadas con un launcher anterior también los reciben.
+- **Probado con `--lang-update`** (nuevo, hace lo mismo que JUGAR): con el launcher recién compilado rehace los 2, sin cambios 0, y tras tocar `lang/en.txt` solo el inglés.
+
+**El idioma de Windows por defecto:** en la primera preparación, y si no hay idioma elegido, se usa Español (México) si Windows está en español, English en cualquier otro, y japonés si Windows está en japonés.
+
+**El launcher en inglés:**
+- **Cómo:** `T(L"texto en español")` busca su traducción en la tabla `UI_EN` (62 textos: botones, opciones, estados, diálogos y el panel de DLC).
+- **Qué idioma usa:** el del juego si es incluido (`en` o `es-*`); con el japonés o una traducción de terceros, el de Windows.
+- **Cuándo cambia:** `load_options` y `save_options` la actualizan, así que cambia al momento con el selector.
+- **Probado con `--shot`:** la ventana principal y el panel de DLC en inglés. Para la prueba se cambió y luego se restauró `settings.ini` del usuario.
+- **El registro técnico** de la preparación sigue en español: es un atajo.
+
 ## 2026-11-30: imágenes restantes, índices de hojas y barra de ayuda (B3.5, 3.ª vuelta)
 
 **Imágenes:** un subagente redibujó 18 imágenes más (32 en español y 27 en inglés), con 26 estilos nuevos en `image.c`.
