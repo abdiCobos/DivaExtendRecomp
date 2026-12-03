@@ -234,7 +234,6 @@ rtmg_thum_02.png | 4,149,108,15 | 17,160 | gis | con Hachune
 result_win_nm.png | 38,98,150,12 | 39,108 | res_blanco | NOTAS TOTALES
 result_win_nm.png | 38,116,86,12 | 39,126 | res_blanco | TASA DE ÉXITO
 result_win_nm.png | 218,97,212,13 | 219,108 | res_blanco | PUNTUACIÓN DE ETAPA
-result_win_nm.png | 218,115,212,13 | 219,126 | res_blanco | BONO DE COMBO
 result_win_nm.png | 218,133,212,13 | 219,144 | res_blanco | PUNTUACIÓN CHANCE TIME
 result_win_nm.png | 218,152,212,13 | 222,163 | res_rosa | PUNTUACIÓN TOTAL
 result_win_nm.png | 218,173,212,13 | 220,184 | res_blanco | PUNTOS
@@ -242,11 +241,10 @@ result_win_nm.png | 218,195,212,12 | 223,205 | res_naranja | PUNTOS TOTALES
 result_win_nm.png | 297,227,42,5 | 299,231 | mini_blanco | OBJ. AYUDA
 result_win_nm.png | 349,227,42,5 | 354,231 | mini_blanco | REPETIR
 result_win_nm.png | 400,227,42,5 | 405,231 | mini_blanco | VOLVER
-result_win_edit.png | 186,71,108,14 | 188,83 | res_titulo | JUGAR EDICIÓN
+result_win_edit.png | 151,71,180,14 | 154,83 | res_titulo | EDICIÓN PERSONALIZADA
 result_win_edit.png | 38,98,150,12 | 39,108 | res_blanco | NOTAS TOTALES
 result_win_edit.png | 38,116,86,12 | 39,126 | res_blanco | TASA DE ÉXITO
 result_win_edit.png | 218,97,212,13 | 219,108 | res_blanco | PUNTUACIÓN DE ETAPA
-result_win_edit.png | 218,115,212,13 | 219,126 | res_blanco | BONO DE COMBO
 result_win_edit.png | 218,133,212,13 | 219,144 | res_blanco | PUNTUACIÓN CHANCE TIME
 result_win_edit.png | 218,152,212,13 | 222,163 | res_rosa | PUNTUACIÓN TOTAL
 result_win_edit.png | 349,227,42,5 | 354,231 | mini_blanco | REPETIR

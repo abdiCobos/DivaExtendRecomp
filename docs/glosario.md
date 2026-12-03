@@ -46,7 +46,7 @@ Términos fijos para que todo el juego diga lo mismo. Si una frase usa uno de es
 | ショップ | Tienda | Shop |
 | エディット | Modo Edición (menú: Editar) | Edit Mode (menú: Edit) |
 | エディットデータ | Datos de edición | Edit Data |
-| エディットプレイ | Jugar edición | Edit Play |
+| エディットプレイ | Edición personalizada | Edit Play |
 | プレイレコード | Récords | Play Record |
 | オプション | Opciones | Options |
 | アドホック | Ad hoc | Ad Hoc |
