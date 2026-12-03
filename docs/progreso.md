@@ -180,6 +180,23 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-03: pendientes pequeños revisados
+
+- **Ventanas de resultados en español** (`result_win_nm`, `result_win_edit`), hechas por un subagente. Según el criterio del glosario, sus etiquetas son interfaz:
+  - NOTAS TOTALES, TASA DE ÉXITO, PUNTUACIÓN DE ETAPA, BONO DE COMBO y PUNTUACIÓN CHANCE TIME;
+  - PUNTUACIÓN TOTAL, PUNTOS y PUNTOS TOTALES;
+  - en los botones, OBJ. AYUDA, REPETIR y VOLVER;
+  - en el título, JUGAR EDICIÓN;
+  - siguen igual COMBO y los juicios;
+  - 4 estilos nuevos (`res_*`).
+- **El registro del launcher en inglés:** `logf_` pasa su formato por `T()`, y la tabla `UI_EN` tiene los 74 mensajes del registro. Probado con `--lang-update`, que ahora carga las opciones: «language es-MX… / font: 16 new letters… / 2 languages rebuilt.».
+
+- **Miniatura gris del contenido extra:** es de diseño. Los `.EDAT` de canciones de DIVA 2nd (p. ej. `B/B010.EDAT`, 36 archivos) traen chart (`*.dsc`), audio (`*.aix`), modelos y animaciones (`*.igb`), letra y la tarjeta de inicio `901_start.png`, pero ninguna miniatura para la lista de canciones. El juego pone la predeterminada.
+- **A3 (importar sin el menú del juego):** sigue en espera. Es un proyecto aparte, no un pendiente pequeño: la única vía segura es llamar a la rutina del juego (`0x0896291C`) sin su pantalla.
+- **514 MB por idioma** (la copia de `Diva2ExData.cpk`): se podría evitar con un CPK «virtual».
+  - **Diseño:** el runtime, al leer ese archivo, serviría el japonés original salvo dos tramos: la tabla TOC, tomada de un archivo pequeño del idioma, y lo que pase del final original, los sustitutos.
+  - **Coste:** son unos pocos MB en vez de 514. Exige tocar `sceIo*` de psprecomp para archivos del disco, así que queda para cuando el espacio importe (Android).
+
 ## 2026-12-02: idiomas incluidos en el launcher (B3.6)
 
 **Armado automático:**

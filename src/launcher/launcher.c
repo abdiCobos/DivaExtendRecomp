@@ -146,6 +146,81 @@ static const wchar_t *const UI_EN[][2] = {
     { L"TU COPIA DEL JUEGO", L"YOUR COPY OF THE GAME" },
     { L"Elige tu ISO para empezar.", L"Choose your ISO to begin." },
     { L"\x25B6  JUGAR", L"\x25B6  PLAY" },
+    /* el registro (logf_ traduce su formato) */
+    { L"  verificando... %d%%", L"  verifying... %d%%" },
+    { L"  %u reubicaciones aplicadas, imagen de %u bytes", L"  %u relocations applied, %u-byte image" },
+    { L"  no se pudo ejecutar: %s", L"  could not run: %s" },
+    { L"  descargando %s ...", L"  downloading %s ..." },
+    { L"ERROR: no se pudo descargar (¿hay internet?).", L"ERROR: the download failed (is there an internet connection?)." },
+    { L"ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa.", L"ERROR: the downloaded file is not the expected one (different SHA256); it is not used." },
+    { L"ERROR: falta sdk\\hooks.txt.", L"ERROR: sdk\\hooks.txt is missing." },
+    { L"ERROR: no hay C generado en build\\generated.", L"ERROR: there is no generated C in build\\generated." },
+    { L"ERROR: no se pudo ejecutar Zig.", L"ERROR: Zig could not be run." },
+    { L"  compilando... %d%% (%d de %d)", L"  compiling... %d%% (%d of %d)" },
+    { L"ERROR: falló la compilación de %s.", L"ERROR: compiling %s failed." },
+    { L"  enlazando...", L"  linking..." },
+    { L"[1/6] Verificando la ISO (SHA1)...", L"[1/6] Checking the ISO (SHA1)..." },
+    { L"ERROR: no se pudo leer la ISO.", L"ERROR: the ISO could not be read." },
+    { L"ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.", L"ERROR: this ISO is not NPJH50465 v1.01 (SHA1 %s). The port only supports that version." },
+    { L"  ISO correcta (NPJH50465 v1.01).", L"  ISO OK (NPJH50465 v1.01)." },
+    { L"[2/6] Extrayendo la ISO en game\\jp...", L"[2/6] Extracting the ISO into game\\jp..." },
+    { L"ERROR: falló la extracción.", L"ERROR: extraction failed." },
+    { L"[3/6] Descifrando el EBOOT...", L"[3/6] Decrypting the EBOOT..." },
+    { L"ERROR: no se pudo descifrar el EBOOT.", L"ERROR: the EBOOT could not be decrypted." },
+    { L"[4/6] Reubicando el EBOOT en 0x08804000...", L"[4/6] Relocating the EBOOT to 0x08804000..." },
+    { L"ERROR: falló la reubicación.", L"ERROR: relocation failed." },
+    { L"[5/6] Generando el C del juego...", L"[5/6] Generating the game's C code..." },
+    { L"ERROR: falló la generación de C.", L"ERROR: generating the C code failed." },
+    { L"[6/6] Compilando el port (varios minutos la primera vez)...", L"[6/6] Compiling the port (several minutes the first time)..." },
+    { L"  primera vez: el compilador Zig (100 MB) se descarga de ziglang.org.", L"  first time: the Zig compiler (100 MB) is downloaded from ziglang.org." },
+    { L"ERROR: falló la compilación.", L"ERROR: compiling failed." },
+    { L"Idiomas incluidos (español e inglés)...", L"Built-in languages (English and Spanish)..." },
+    { L"Listo: el juego está preparado. Pulsa «Jugar».", L"Done: the game is ready. Click \"Play\"." },
+    { L"  dudoso (se deja el original): %s", L"  doubtful (the original is kept): %s" },
+    { L"  cambia: %s", L"  changes: %s" },
+    { L"[1/4] Usando la ISO traducida %s...", L"[1/4] Using the translated ISO %s..." },
+    { L"[1/4] Aplicando el parche %s a tu ISO japonesa...", L"[1/4] Applying the patch %s to your Japanese ISO..." },
+    { L"ERROR: falta xdelta3 en tools\\xdelta3.", L"ERROR: xdelta3 is missing from tools\\xdelta3." },
+    { L"ERROR: elige primero tu ISO japonesa («Elegir ISO»).", L"ERROR: choose your Japanese ISO first (\"Choose ISO\")." },
+    { L"ERROR: xdelta3 no pudo aplicar el parche.", L"ERROR: xdelta3 could not apply the patch." },
+    { L"ERROR: no se pudo verificar el resultado del parche.", L"ERROR: the patched result could not be verified." },
+    { L"  Aviso: %d bloques no cuadran: tu ISO no es exactamente la del autor del parche.", L"  Warning: %d blocks do not match: your ISO is not exactly the patch author's." },
+    { L"[2/4] Buscando qué archivos cambia la traducción...", L"[2/4] Finding which files the translation changes..." },
+    { L"ERROR: no se pudo leer la ISO parcheada.", L"ERROR: the patched ISO could not be read." },
+    { L"ERROR: el resultado no es una ISO válida o no cambia nada.", L"ERROR: the result is not a valid ISO or changes nothing." },
+    { L"ERROR: el EBOOT de la traducción sale dañado con tu ISO (el parche se hizo sobre otra copia).", L"ERROR: the translation's EBOOT comes out damaged with your ISO (the patch was made for another copy)." },
+    { L"  Usa la ISO traducida completa (arrástrala aquí) o el parche hecho para tu versión.", L"  Use the complete translated ISO (drop it here) or a patch made for your version." },
+    { L"[3/4] Preparando su EBOOT...", L"[3/4] Preparing its EBOOT..." },
+    { L"ERROR: falta el EBOOT japonés reubicado.", L"ERROR: the relocated Japanese EBOOT is missing." },
+    { L"ERROR: el EBOOT de la traducción va cifrado; todavía no se admite.", L"ERROR: the translation's EBOOT is encrypted; that is not supported yet." },
+    { L"ERROR: no se pudo reubicar el EBOOT de la traducción.", L"ERROR: the translation's EBOOT could not be relocated." },
+    { L"[4/4] Enlazando el resto del disco (sin copiar)...", L"[4/4] Linking the rest of the disc (no copies)..." },
+    { L"Listo: %d archivos traducidos. Idioma elegido: %s.", L"Done: %d translated files. Language chosen: %s." },
+    { L"  línea %d: no es «dirección = texto».", L"  line %d: not \"address = text\"." },
+    { L"  línea %d: %08X no es el comienzo de una frase del EBOOT.", L"  line %d: %08X is not the start of a sentence in the EBOOT." },
+    { L"  línea %d: %08X repetida.", L"  line %d: %08X repeated." },
+    { L"  línea %d: la letra U+%04X no está en letras.txt ni en Shift-JIS.", L"  line %d: the letter U+%04X is neither in letras.txt nor in Shift-JIS." },
+    { L"  línea %d: %08X no cabe (%u bytes en un hueco de %u).", L"  line %d: %08X does not fit (%u bytes in a %u-byte slot)." },
+    { L"ERROR: no se pudo cargar %s.", L"ERROR: %s could not be loaded." },
+    { L"ERROR: la fuente «%s» no está (GDI eligió «%s»).", L"ERROR: the font \"%s\" is missing (GDI chose \"%s\")." },
+    { L"  %s_imagenes.txt, línea %d: no es «archivo | x,y,ancho,alto | x,base | estilo | texto».", L"  %s_imagenes.txt, line %d: not \"file | x,y,width,height | x,base | style | text\"." },
+    { L"  línea %d: no se pudo leer %hs del CPK.", L"  line %d: %hs could not be read from the CPK." },
+    { L"ERROR: no se pudo leer %s.", L"ERROR: %s could not be read." },
+    { L"ERROR: no se pudo leer %hs del CPK.", L"ERROR: %hs could not be read from the CPK." },
+    { L"ERROR: no sé dibujar la letra U+%04X de letras.txt.", L"ERROR: cannot draw the letter U+%04X from letras.txt." },
+    { L"  imágenes: %d archivos con texto redibujado.", L"  pictures: %d files with redrawn text." },
+    { L"ERROR: no se pudo copiar %s.", L"ERROR: %s could not be copied." },
+    { L"ERROR: no se pudo escribir %hs.", L"ERROR: %hs could not be written." },
+    { L"ERROR: falta %s o lang\\letras.txt.", L"ERROR: %s or lang\\letras.txt is missing." },
+    { L"ERROR: falta el EBOOT japonés reubicado: prepara el juego primero.", L"ERROR: the relocated Japanese EBOOT is missing: prepare the game first." },
+    { L"ERROR: lang\\letras.txt está mal escrito.", L"ERROR: lang\\letras.txt is malformed." },
+    { L"ERROR: el EBOOT reubicado no es válido.", L"ERROR: the relocated EBOOT is not valid." },
+    { L"ERROR: no se pudo escribir %s.", L"ERROR: %s could not be written." },
+    { L"  fuente: %d letras nuevas en Diva2ExData.cpk...", L"  font: %d new letters in Diva2ExData.cpk..." },
+    { L"  Aviso: sin la fuente nueva, los acentos se verán como kana.", L"  Warning: without the new font, accents will show as kana." },
+    { L"Idioma %s: %d frases traducidas.", L"Language %s: %d translated sentences." },
+    { L"  idioma %s...", L"  language %s..." },
+    { L"%d idiomas rehechos.", L"%d languages rebuilt." },
 };
 
 /* La interfaz va en inglés salvo que el idioma del juego sea español o, con el japonés o una
@@ -167,7 +242,7 @@ static void logf_(const wchar_t *fmt, ...) {
     wchar_t buf[1024];
     va_list ap;
     va_start(ap, fmt);
-    _vsnwprintf(buf, 1023, fmt, ap);
+    _vsnwprintf(buf, 1023, T(fmt), ap);   /* el registro también sigue el idioma de la interfaz */
     va_end(ap);
     buf[1023] = 0;
     if (g_wnd) PostMessageW(g_wnd, WM_APP_LOG, 0, (LPARAM)_wcsdup(buf));
@@ -2330,7 +2405,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         return g_lang_ok ? 0 : 1;
     }
     /* Modo de prueba: launcher --lang-update rehace los idiomas incluidos desactualizados (lo que hace JUGAR). */
-    if (args && !wcscmp(args, L"--lang-update")) { logf_(L"%d idiomas rehechos.", build_builtin_langs(1)); return 0; }
+    if (args && !wcscmp(args, L"--lang-update")) { load_options(); logf_(L"%d idiomas rehechos.", build_builtin_langs(1)); return 0; }
     /* Modo de prueba: launcher --lang-build <código> arma game\lang\<código>\ desde lang\<código>.txt. */
     if (args && !wcsncmp(args, L"--lang-build ", 13)) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);

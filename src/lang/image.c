@@ -54,6 +54,11 @@ static const lang_image_style STYLES[] = {
     { "ayuda_menu", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xDDDDDD, 0xDDDDDD, 0, 0, 0 },
     /* gis sobre el pizarrón de rtmg_thum_02 (はちゅねのリズムゲーム講座) */
     { "gis", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 14, 0xB8C7BE, 0xB8C7BE, 0, 0, 0 },
+    /* ventanas de resultados (result_win_*): etiquetas blancas, TOTAL SCORE rosa, TOTAL POINT naranja (~8 px) y el título EDIT PLAY */
+    { "res_blanco", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xFFFFFF, 0xE0E0E0, 0, 0, 0 },
+    { "res_rosa", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xE03D93, 0xFF8EC3, 0, 0, 0 },
+    { "res_naranja", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xFFB709, 0xFFDE6E, 0, 0, 0 },
+    { "res_titulo", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 400, 14, 0xFFFFFF, 0xFFFFFF, 0, 0, 0 },
 };
 
 uint8_t *lang_image_fit(const uint8_t *cov, int cw, int ch, int max_w, int *out_w) {
