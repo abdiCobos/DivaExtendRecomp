@@ -196,6 +196,11 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - **Probado con `--shot`:** la ventana principal y el panel de DLC en inglés. Para la prueba se cambió y luego se restauró `settings.ini` del usuario.
 - **El registro técnico** de la preparación sigue en español: es un atajo.
 
+**Probado desde cero con el paquete 0.2** (2,6 MB, ahora con `lang\` y `fonts\`), descomprimido en una carpeta limpia:
+- `--prepare` tardó 268 s, con las descargas de pspdecrypt y Zig, y armó `en` y `es-MX` (2 595 frases, la fuente y 54/64 archivos de imagen e índice).
+- El juego arranca en español a 30 FPS.
+- **Sin probar:** la elección del idioma de Windows. En modo `--prepare` no hay ventana que guarde `settings.ini`; en la ventana lo guarda `WM_APP_DONE`.
+
 ## 2026-11-30: imágenes restantes, índices de hojas y barra de ayuda (B3.5, 3.ª vuelta)
 
 **Imágenes:** un subagente redibujó 18 imágenes más (32 en español y 27 en inglés), con 26 estilos nuevos en `image.c`.
