@@ -1414,7 +1414,8 @@ static void play(void) {
     SetEnvironmentVariableW(L"DIVAEX_MUTE", L"0");
     SetEnvironmentVariableW(L"DIVAEX_AUTO", L"0");
     PROCESS_INFORMATION pi;
-    if (CreateProcessW(NULL, cmd, NULL, NULL, TRUE, 0, NULL, cwd, &si, &pi)) {
+    /* el juego es de consola (escribe su registro en run.txt): sin CREATE_NO_WINDOW abriría una terminal */
+    if (CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, cwd, &si, &pi)) {
         CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
         set_status(T(L"¡A cantar! El juego está en marcha."));
     } else set_status(T(L"No se pudo iniciar el juego."));
