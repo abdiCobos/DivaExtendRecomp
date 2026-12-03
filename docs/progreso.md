@@ -351,7 +351,7 @@ El usuario jugó en los dos idiomas: «se mira bien». Encontró dos fallos:
 ## 2026-11-30: Release v0.1 publicado
 
 - **Release `v0.1`** en GitHub, sobre el commit `238fd63`. Lleva `DivaExtendRecomp-0.1.zip` (0,9 MB, SHA256 `6EC97AEB…2FD008`) y notas en inglés y español.
-- **Insignia de descarga** en los dos README. Es estática (`download-v0.1`), porque shields.io no ve los repositorios privados. En cada versión nueva hay que cambiarla a mano, o pasar a la dinámica (`/github/v/release/...`) cuando el repositorio sea público.
+- **Insignia de descarga** en los dos README. Fue estática mientras el repositorio era privado (shields.io no ve los privados). Desde el 2026-12-02 el repositorio es **público** y la insignia es la dinámica (`/github/v/release/...`): sigue sola al último Release.
 
 ## 2026-11-30: contador de FPS sin cuadro negro (parche 0021)
 
