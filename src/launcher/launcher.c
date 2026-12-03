@@ -121,14 +121,14 @@ static const wchar_t *const UI_EN[][2] = {
     { L"Otros", L"Other" },
     { L"Quitar paquete", L"Remove pack" },
     { L"Nada aquí todavía.", L"Nothing here yet." },
-    { L"Después de activar o desactivar algo, en el juego: Opciones → 追加データインポート. "
+    { L"Después de activar o desactivar algo, en el juego: Opciones → Importar cont. adic. (en japonés, 追加データインポート). "
       L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse.",
-      L"After turning something on or off, in the game: Options → 追加データインポート. "
+      L"After turning something on or off, in the game: Options → Import Additional Data (in Japanese, 追加データインポート). "
       L"Anything the game can't find just sends you back to the list; it won't crash." },
     { L"No se pudo añadir.", L"Could not add it." },
     { L"Elige un paquete de DLC", L"Choose a DLC pack" },
     { L"Elige una carpeta con archivos .EDAT", L"Choose a folder with .EDAT files" },
-    { L"%s %s (%c/%03d). Para que el juego lo note: Opciones → 追加データインポート.", L"%s %s (%c/%03d). For the game to see it: Options → 追加データインポート." },
+    { L"%s %s (%c/%03d). Para que el juego lo note: Opciones → Importar cont. adic. (en japonés, 追加データインポート).", L"%s %s (%c/%03d). For the game to see it: Options → Import Additional Data (in Japanese, 追加データインポート)." },
     { L"Desactivado:", L"Turned off:" },
     { L"Activado:", L"Turned on:" },
     { L"¿Quitar el paquete «%s»? Sus archivos van a la papelera.", L"Remove the pack \"%s\"? Its files go to the Recycle Bin." },
@@ -1978,7 +1978,7 @@ static void draw_dlc(surf *s) {
         fill_rrect(s, 916, top + pos, 6, bar, 3, C_TEAL, 160);
     }
     text(s, g_f_small, g_dlc_msg[0] ? C_WHITE : C_GREY, 52, 454, 856, 50, DT_LEFT | DT_WORDBREAK,
-         g_dlc_msg[0] ? g_dlc_msg : T(L"Después de activar o desactivar algo, en el juego: Opciones → 追加データインポート. "
+         g_dlc_msg[0] ? g_dlc_msg : T(L"Después de activar o desactivar algo, en el juego: Opciones → Importar cont. adic. (en japonés, 追加データインポート). "
                                       L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse."));
 }
 
@@ -2051,7 +2051,7 @@ static void dlc_click(int x, int y) {
         case DH_TOGGLE: {
             const int was = it[a].enabled;
             if (dlc_lib_enable(a, !was, g_dlc_msg, 320) == 0)
-                _snwprintf(g_dlc_msg, 320, T(L"%s %s (%c/%03d). Para que el juego lo note: Opciones → 追加データインポート."),
+                _snwprintf(g_dlc_msg, 320, T(L"%s %s (%c/%03d). Para que el juego lo note: Opciones → Importar cont. adic. (en japonés, 追加データインポート)."),
                            was ? T(L"Desactivado:") : T(L"Activado:"), it[a].name, it[a].category, it[a].number);
             break;
         }

@@ -27,7 +27,7 @@ Copy-Item "$R\build\game\icono.res" "$P\sdk\host\"
 Copy-Item "$R\src\host\hooks.txt" "$P\sdk\"
 Copy-Item -Recurse "$R\lang" "$P\lang"   # traducciones propias: solo «dirección = texto», sin texto del juego
 Copy-Item -Recurse "$R\fonts" "$P\fonts" # M PLUS Rounded 1c (OFL) para las imágenes traducidas
-Copy-Item "$R\scripts\paquete\LEEME.txt", "$R\scripts\paquete\AVISOS.txt" $P
+Copy-Item "$R\scripts\paquete\LEEME.txt", "$R\scripts\paquete\README.txt", "$R\scripts\paquete\AVISOS.txt" $P
 Copy-Item "$R\LICENSE" "$P\LICENSE.txt"
 Copy-Item "$R\docs\licencias\*" "$P\licencias\"
 

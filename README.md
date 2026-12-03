@@ -20,9 +20,9 @@
   <b>English</b> · <a href="README.es.md">Español</a>
 </p>
 
-Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native program for **Windows**, then **Android** and **Linux**, with Mexican Spanish and English translations.
+Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native **Windows** program, playable in **Japanese, English or Mexican Spanish**. Android and Linux are planned.
 
-> **Status: playable on Windows, in testing.** Songs, menus, saves, DIVA Room, the shop and Edit mode work, at the original 30 FPS or an optional 60, even on an integrated GPU. `scripts/package.ps1` builds a 1 MB package for other PCs: its launcher takes your ISO, downloads pspdecrypt and the Zig compiler from their official sites, and builds the game on your machine. Progress is logged in [`docs/progreso.md`](docs/progreso.md), in Spanish.
+> **Status: playable on Windows, in testing.** Songs, menus, saves, DIVA Room, the shop, Edit mode and DLC work, at the original 30 FPS or an optional 60, even on an integrated GPU. The interface, the font and the pictures with text are translated into English and Mexican Spanish. The launcher takes your ISO, downloads pspdecrypt and the Zig compiler from their official sites, and builds the game on your machine. Progress is logged in [`docs/progreso.md`](docs/progreso.md), in Spanish.
 
 ## You need your own copy of the game
 
@@ -34,19 +34,26 @@ The only supported dump is the Japanese PSN release **NPJH50465 v1.01** (ISO SHA
 
 Requirements: Windows 10 or 11 (64-bit), a GPU with OpenGL 3.3 (an integrated one is enough), about 3 GB free, and internet the first time you prepare the game.
 
-1. Get the package (`DivaExtendRecomp-<version>.zip`, about 1 MB) from [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases), or build it yourself (see below). Unzip it anywhere.
-2. Open `DivaExtendRecomp.exe`, click **Elegir ISO** and pick your ISO.
-3. Click **Preparar juego**. It runs once and takes a few minutes. It extracts the ISO, decrypts the executable with [pspdecrypt](https://github.com/John-K/pspdecrypt), translates the game code to C and compiles it with [Zig](https://ziglang.org). Both tools are downloaded from their official sites and checked against a SHA256 hash.
-4. Click **JUGAR**.
+1. Get the package (`DivaExtendRecomp-<version>.zip`, about 3 MB) from [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases), or build it yourself (see below). Unzip it anywhere.
+2. Open `DivaExtendRecomp.exe`, click **Choose ISO** and pick your ISO.
+3. Click **Prepare Game**. It runs once and takes about 5 minutes. It extracts the ISO, decrypts the executable with [pspdecrypt](https://github.com/John-K/pspdecrypt), translates the game code to C, compiles it with [Zig](https://ziglang.org) and builds the English and Spanish versions. Both tools are downloaded from their official sites and checked against a SHA256 hash.
+4. Click **PLAY**.
 
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Backspace = SELECT. Xbox-compatible controllers work out of the box. Hold Tab to skip logos and loading faster. F11 or Alt+Enter toggles fullscreen.
 
 The launcher also has:
-- **Language:** the original Japanese, or a translation you provide (drag its `.xdelta` patch or translated ISO onto the window).
-- **DLC:** add `.EDAT` packs (folders or `.zip`), then import them in the game under Options → 追加データインポート.
+- **Language:** English, Español (México) or the original Japanese. The first time it picks your Windows language, and the launcher itself follows it. A translation made by others can be added too: drag its `.xdelta` patch or translated ISO onto the window.
+- **DLC:** add `.EDAT` packs (folders or `.zip`), then import them in the game under Options → Import Additional Data.
 - Experimental 60 FPS, VSync, 1x–8x resolution, fullscreen and volume.
 
-Saves are in `game\data\ms\PSP\SAVEDATA` (the **Partidas** button opens it).
+Saves are in `game\data\ms\PSP\SAVEDATA` (the **Saves** button opens it).
+
+## Translations
+
+The game was only released in Japan. This port translates it on your machine from your own Japanese copy, so the translations work for everyone with the supported ISO:
+- **Translated:** about 2,600 interface texts (menus, descriptions, modules, items, titles, Edit mode, options), the in-game font (adding á é í ó ú ñ ü ¿ ¡) and about 30 pictures with text, redrawn with [M PLUS Rounded 1c](https://fonts.google.com/specimen/M+PLUS+Rounded+1c).
+- **Kept as in the original:** song titles and lyrics stay in Japanese. Difficulty names, judgments and ranks (EASY, COOL, PERFECT…) stay in English, as the Japanese game shows them.
+- **Files:** [`lang/`](lang). Each line is `address = text`, where the address is that of the Japanese sentence in the game's executable, so the repository holds none of the game's text. Corrections are welcome: see [`docs/glosario.md`](docs/glosario.md) for the terms and style.
 
 ## Building from source
 
@@ -59,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 .\Launcher.bat
 ```
 
-`setup.ps1` clones the [`diva-recomp` fork of psprecomp](https://github.com/Rhalekey/psprecomp) at the tested commit, applies the patches in `patches/`, and builds the launcher and `allegrexrecomp`. Then pick your ISO in the launcher and click **Preparar juego**: it writes the game into `game/jp`, the generated C into `build/generated` and the game into `build\game\diva_extend.exe`.
+`setup.ps1` clones the [`diva-recomp` fork of psprecomp](https://github.com/Rhalekey/psprecomp) at the tested commit, applies the patches in `patches/`, and builds the launcher and `allegrexrecomp`. Then pick your ISO in the launcher and click **Prepare Game**: it writes the game into `game/jp`, the generated C into `build/generated` and the game into `build\game\diva_extend.exe`.
 
 After changing code:
 - `scripts\build.ps1` rebuilds the game.
@@ -74,7 +81,8 @@ The game's MIPS (Allegrex) code is translated ahead of time into C with [pspreco
 |---|---|---|
 | `scripts/` | Project tools: CPK reader, PRX inspector, NID coverage, decryptor front-end | Yes |
 | `docs/` | Reverse-engineering notes (no game data) | Yes |
-| `src/` | Port host (window, sound, options) and the launcher | Yes |
+| `src/` | Port host (window, sound, options), the launcher and the translation engine (`src/lang/`) | Yes |
+| `lang/`, `fonts/` | Translations (`address = text`, no game text) and the free font for the pictures | Yes |
 | `game/`, `build/`, `refs/`, `tools/` | Your dump, generated code, cloned references, downloaded tools | **No** |
 
 ## Credits
@@ -83,6 +91,9 @@ The game's MIPS (Allegrex) code is translated ahead of time into C with [pspreco
 - [ProjectDivaRecomp](https://github.com/Rhalekey/ProjectDivaRecomp) (MIT)
 - [pspdecrypt](https://github.com/John-K/pspdecrypt) (GPL-3.0), used as a separate local tool
 - [ghidra-allegrex](https://github.com/kotcrab/ghidra-allegrex) and [psp-ghidra-scripts](https://github.com/pspdev/psp-ghidra-scripts)
+- [M PLUS Rounded 1c](https://github.com/google/fonts/tree/main/ofl/mplusrounded1c) by The Rounded M+ Project Authors (SIL OFL 1.1, [`fonts/OFL.txt`](fonts/OFL.txt))
+- [xdelta3](https://github.com/jmacd/xdelta) (Apache-2.0), shipped in the package to install third-party translation patches
+- The community Spanish translation 3.0 by Diva Fan Project, used only as a reference for where the game keeps its text. This project's translations are written from scratch.
 
 This project is made with help from AI (Claude, by Anthropic), directed and tested by its author. It is not affiliated with or endorsed by SEGA or Crypton Future Media. If any rights holder has concerns, please open an issue.
 
