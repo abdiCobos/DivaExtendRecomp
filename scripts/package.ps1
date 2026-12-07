@@ -11,7 +11,10 @@ $R = Split-Path -Parent $PSScriptRoot
 $env:PATH = "$env:LOCALAPPDATA\DivaExtendRecomp\toolchain\Scripts;$env:PATH"
 
 # el launcher lleva su versión (la compara con los Releases de GitHub para avisar de las nuevas)
-cmake -S $R -B "$R\build\game" "-DDIVAEX_VERSION=$Version" | Out-Null
+# El runtime se compila con las cabeceras de FFmpeg (vídeos); sus DLL las descarga el launcher.
+$Ff = "$R\tools\ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1\include"
+if (-not (Test-Path "$Ff\libavcodec\avcodec.h")) { "ERROR: faltan las cabeceras de FFmpeg en $Ff"; exit 1 }
+cmake -S $R -B "$R\build\game" "-DDIVAEX_VERSION=$Version" "-DPSPRECOMP_FFMPEG_INCLUDE=$($Ff -replace '\\', '/')" | Out-Null
 cmake --build "$R\build\game" --target diva_extend diva_launcher allegrexrecomp | Select-String " error"
 if ($LASTEXITCODE -ne 0) { "ERROR: la compilación falló"; exit 1 }
 

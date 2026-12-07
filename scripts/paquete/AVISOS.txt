@@ -23,5 +23,10 @@ Descargados al preparar el juego (no incluidos)
   tu copia del juego. Se guarda en tools\pspdecrypt.
 - Zig 0.17.1 (MIT), desde https://ziglang.org/download/ (SHA256 B03F477A…562E). Compila el C
   generado a partir de tu EBOOT. Se guarda en tools\zig.
+- FFmpeg n8.1.3 (LGPL 2.1 o posterior; build «lgpl-shared» de BtbN, solo con partes LGPL), desde
+  https://github.com/BtbN/FFmpeg-Builds/releases (SHA256 3E47BDA1…811A). Decodifica los vídeos
+  del juego. Se guardan sin cambios avcodec, avutil, swresample y avformat en build\game, con su
+  licencia en build\game\FFmpeg-LICENSE.txt; se pueden sustituir por otra build de la misma
+  versión. Código fuente: https://github.com/FFmpeg/FFmpeg/tree/n8.1.3
 
 Ni el paquete ni el repositorio incluyen archivos del juego, claves de PSP ni código generado.

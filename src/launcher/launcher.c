@@ -229,6 +229,9 @@ static const wchar_t *const UI_EN[][2] = {
     { L"%d idiomas rehechos.", L"%d languages rebuilt." },
     { L"El runtime cambió con la actualización: volviendo a enlazar el juego...", L"The runtime changed with the update: relinking the game..." },
     { L"Actualizando el juego al runtime nuevo (unos segundos)...", L"Updating the game to the new runtime (a few seconds)..." },
+    { L"Descargando FFmpeg para los vídeos del juego (77 MB, una sola vez)...", L"Downloading FFmpeg for the game's movies (77 MB, only once)..." },
+    { L"  FFmpeg para los vídeos (77 MB, LGPL) se descarga de GitHub (BtbN/FFmpeg-Builds).", L"  FFmpeg for the movies (77 MB, LGPL) is downloaded from GitHub (BtbN/FFmpeg-Builds)." },
+    { L"  Aviso: sin FFmpeg, los vídeos del juego se verán en negro. Se intentará otra vez al pulsar JUGAR.", L"  Warning: without FFmpeg the game's movies will be black. It will be tried again when you click PLAY." },
     { L"No se pudo actualizar el juego: mira el registro o pulsa «Preparar juego».", L"The game could not be updated: check the log or click \"Prepare Game\"." },
     { L"Hay una versión nueva (%s). ¿Descargarla e instalarla?\n\nEl launcher se reinicia al terminar. Tu juego, tus partidas y tus opciones se conservan.",
       L"A new version is available (%s). Download and install it?\n\nThe launcher restarts when done. Your game, saves and options are kept." },
@@ -563,16 +566,23 @@ static DWORD run_logged(const wchar_t *cmdline, const wchar_t *cwd) {
 #define ZIG_URL           L"https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip"
 #define ZIG_SHA256        "B03F477A1943673E02ACA0F570E8030DFFD536CE1F45CBC4D3326EC31159562E"
 #define ZIG_DIR           L"tools\\zig\\zig-x86_64-windows-0.17.1"
+/* FFmpeg (LGPL, solo partes LGPL) para los vídeos: la misma build que usa ProjectDivaRecomp. */
+#define FFMPEG_NAME       L"ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1"
+#define FFMPEG_URL        L"https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/" FFMPEG_NAME L".zip"
+#define FFMPEG_SHA256     "3E47BDA1607740550141E37C0E49D1E5182B34699F15ADFD137EE266D346811A"
+static const wchar_t *const FFMPEG_DLLS[] = { L"avcodec-62.dll", L"avutil-60.dll", L"swresample-6.dll", L"avformat-62.dll" };
 
+static void delete_tree(const wchar_t *dir);
 static int package_mode(void) {
     wchar_t p[MAX_PATH];
     path_join(p, MAX_PATH, g_root, L"sdk\\lib\\libpsprecomp.a");
     return file_exists(p);
 }
 
-/* Descarga url a zip (si no está ya, con el hash correcto) y la descomprime en dir. */
-static int fetch_tool(const wchar_t *url, const char *sha256, const wchar_t *dir, const wchar_t *zip_name) {
-    wchar_t zip[MAX_PATH], sys[MAX_PATH], cmd[3 * MAX_PATH];
+/* Descarga url a zip (si no está ya, con el hash correcto) y la descomprime en dir: entera, o solo
+ * `members` (rutas dentro del zip entre comillas, separadas por espacios). */
+static int fetch_tool(const wchar_t *url, const char *sha256, const wchar_t *dir, const wchar_t *zip_name, const wchar_t *members) {
+    wchar_t zip[MAX_PATH], sys[MAX_PATH], cmd[5 * MAX_PATH];
     char hex[65] = { 0 };
     mkdirs(dir);
     path_join(zip, MAX_PATH, dir, zip_name);
@@ -586,8 +596,47 @@ static int fetch_tool(const wchar_t *url, const char *sha256, const wchar_t *dir
         }
     }
     GetSystemDirectoryW(sys, MAX_PATH);
-    _snwprintf(cmd, 3 * MAX_PATH, L"\"%s\\tar.exe\" -xf \"%s\" -C \"%s\"", sys, zip, dir);
+    _snwprintf(cmd, 5 * MAX_PATH, L"\"%s\\tar.exe\" -xf \"%s\" -C \"%s\" %s", sys, zip, dir, members ? members : L"");
     return run_logged(cmd, dir) == 0;
+}
+
+static int ffmpeg_ready(void) {
+    wchar_t p[MAX_PATH];
+    for (size_t i = 0; i < sizeof FFMPEG_DLLS / sizeof FFMPEG_DLLS[0]; i++) {
+        path_join(p, MAX_PATH, g_root, L"build\\game");
+        path_join(p, MAX_PATH, p, FFMPEG_DLLS[i]);
+        if (!file_exists(p)) return 0;
+    }
+    return 1;
+}
+
+/* Las 4 DLL de FFmpeg y su licencia, junto a diva_extend.exe, que las carga para los vídeos. Sin ellas
+ * el juego funciona, pero los vídeos (apertura y demos del título) se ven en negro. No es un error. */
+static volatile LONG g_ffmpeg_tried;
+static int fetch_ffmpeg(void) {
+    InterlockedExchange(&g_ffmpeg_tried, 1);
+    if (ffmpeg_ready()) return 1;
+    wchar_t dir[MAX_PATH], members[4 * MAX_PATH] = L"", a[MAX_PATH], b[MAX_PATH], game[MAX_PATH];
+    path_join(dir, MAX_PATH, g_root, L"tools\\ffmpeg");
+    path_join(game, MAX_PATH, g_root, L"build\\game");
+    for (size_t i = 0; i < sizeof FFMPEG_DLLS / sizeof FFMPEG_DLLS[0]; i++)
+        _snwprintf(members + wcslen(members), 4 * MAX_PATH - wcslen(members), L"\"%s/bin/%s\" ", FFMPEG_NAME, FFMPEG_DLLS[i]);
+    wcsncat(members, L"\"" FFMPEG_NAME L"/LICENSE.txt\"", 4 * MAX_PATH - wcslen(members) - 1);
+    logf_(L"  FFmpeg para los vídeos (77 MB, LGPL) se descarga de GitHub (BtbN/FFmpeg-Builds).");
+    int ok = fetch_tool(FFMPEG_URL, FFMPEG_SHA256, dir, FFMPEG_NAME L".zip", members);
+    mkdirs(game);
+    for (size_t i = 0; ok && i < sizeof FFMPEG_DLLS / sizeof FFMPEG_DLLS[0]; i++) {
+        path_join(a, MAX_PATH, dir, FFMPEG_NAME L"\\bin");
+        path_join(a, MAX_PATH, a, FFMPEG_DLLS[i]);
+        path_join(b, MAX_PATH, game, FFMPEG_DLLS[i]);
+        ok = MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
+    }
+    path_join(a, MAX_PATH, dir, FFMPEG_NAME L"\\LICENSE.txt");
+    path_join(b, MAX_PATH, game, L"FFmpeg-LICENSE.txt");
+    if (ok) MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
+    delete_tree(dir);   /* el zip (77 MB) y lo extraído: las DLL ya están en build\game */
+    if (!ok) logf_(L"  Aviso: sin FFmpeg, los vídeos del juego se verán en negro. Se intentará otra vez al pulsar JUGAR.");
+    return ok;
 }
 
 /* ---- actualizaciones (Releases de GitHub) ------------------------------------ */
@@ -669,7 +718,9 @@ static DWORD WINAPI update_check_thread(LPVOID arg) {
     return 0;
 }
 
-/* Copia from encima de to, carpetas incluidas. */
+/* Copia from encima de to, carpetas incluidas. Un archivo en uso (el exe del launcher, o SDL3.dll, que
+ * carga para el mando) no se puede sobrescribir, pero sí renombrar: queda como .old y delete_old lo
+ * borra al volver a abrir. */
 static int copy_tree(const wchar_t *from, const wchar_t *to) {
     wchar_t pat[MAX_PATH], a[MAX_PATH], b[MAX_PATH];
     WIN32_FIND_DATAW fd;
@@ -683,10 +734,33 @@ static int copy_tree(const wchar_t *from, const wchar_t *to) {
         path_join(a, MAX_PATH, from, fd.cFileName);
         path_join(b, MAX_PATH, to, fd.cFileName);
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ok &= copy_tree(a, b);
-        else if (!CopyFileW(a, b, FALSE)) { logf_(L"ERROR: no se pudo copiar %s.", b); ok = 0; }
+        else if (!CopyFileW(a, b, FALSE)) {
+            wchar_t old[MAX_PATH + 8];
+            _snwprintf(old, MAX_PATH + 8, L"%s.old", b);
+            if (!MoveFileExW(b, old, MOVEFILE_REPLACE_EXISTING) || !CopyFileW(a, b, FALSE)) { logf_(L"ERROR: no se pudo copiar %s.", b); ok = 0; }
+        }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
     return ok;
+}
+
+/* Borra los .old que dejó una actualización en `dir` y sus carpetas. El launcher viejo puede tardar
+ * un poco en cerrar y soltar su exe. */
+static void delete_old(const wchar_t *dir) {
+    wchar_t pat[MAX_PATH], p[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    path_join(pat, MAX_PATH, dir, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.cFileName[0] == L'.') continue;
+        path_join(p, MAX_PATH, dir, fd.cFileName);
+        const size_t n = wcslen(fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (dir != g_root || _wcsicmp(fd.cFileName, L"game")) delete_old(p); }   /* <raíz>\game\: datos del juego, nunca .old nuestros */
+        else if (n > 4 && !_wcsicmp(fd.cFileName + n - 4, L".old"))
+            for (int k = 0; k < 20 && !DeleteFileW(p); k++) Sleep(100);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
 }
 
 static void delete_tree(const wchar_t *dir) {
@@ -971,7 +1045,7 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
         wchar_t dir[MAX_PATH];
         path_join(dir, MAX_PATH, g_root, L"tools\\pspdecrypt");
         path_join(tool, MAX_PATH, dir, L"pspdecrypt.exe");
-        if (!file_exists(tool) && !fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, L"pspdecrypt-1.0-windows.zip")) goto done;
+        if (!file_exists(tool) && !fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, L"pspdecrypt-1.0-windows.zip", NULL)) goto done;
         _snwprintf(cmd, 2048, L"\"%s\" \"%s\" -o \"%s\"", tool, eboot, dec);
     }
     if (run_logged(cmd, g_root) != 0 || !file_exists(dec)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
@@ -993,10 +1067,11 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
         path_join(zexe, MAX_PATH, g_root, ZIG_DIR L"\\zig.exe");
         if (!file_exists(zexe)) {
             logf_(L"  primera vez: el compilador Zig (100 MB) se descarga de ziglang.org.");
-            if (!fetch_tool(ZIG_URL, ZIG_SHA256, zdir, L"zig-x86_64-windows-0.17.1.zip")) goto done;
+            if (!fetch_tool(ZIG_URL, ZIG_SHA256, zdir, L"zig-x86_64-windows-0.17.1.zip", NULL)) goto done;
             wchar_t zzip[MAX_PATH]; path_join(zzip, MAX_PATH, zdir, L"zig-x86_64-windows-0.17.1.zip"); DeleteFileW(zzip);
         }
         if (!compile_game()) goto done;
+        fetch_ffmpeg();
     } else {
         _snwprintf(cmd, 2048, L"powershell -NoProfile -ExecutionPolicy Bypass -File \"%s\\scripts\\build.ps1\"", g_root);
         if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la compilación."); goto done; }
@@ -1742,15 +1817,20 @@ static int game_ready(void) {
 
 static DWORD WINAPI relink_thread(LPVOID arg) {
     (void)arg;
+    if (!ffmpeg_ready()) fetch_ffmpeg();
+    if (!sdk_changed()) { PostMessageW(g_wnd, WM_APP_DONE, 4, 0); return 0; }
     logf_(L"El runtime cambió con la actualización: volviendo a enlazar el juego...");
     PostMessageW(g_wnd, WM_APP_DONE, compile_game() ? 4 : 5, 0);
     return 0;
 }
 
 static void play(void) {
-    if (sdk_changed()) {   /* una actualización trajo otro runtime: el exe viejo podría no arrancar */
+    /* una actualización trajo otro runtime (el exe viejo podría no arrancar) o faltan las DLL de los
+     * vídeos (instalaciones anteriores a la 0.8; se intenta una vez por sesión) */
+    if (sdk_changed() || (package_mode() && !g_ffmpeg_tried && !ffmpeg_ready())) {
         if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
-        set_status(T(L"Actualizando el juego al runtime nuevo (unos segundos)..."));
+        set_status(sdk_changed() ? T(L"Actualizando el juego al runtime nuevo (unos segundos)...")
+                                 : T(L"Descargando FFmpeg para los vídeos del juego (77 MB, una sola vez)..."));
         CloseHandle(CreateThread(NULL, 0, relink_thread, NULL, 0, NULL));
         return;
     }
@@ -3316,10 +3396,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
                             r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     DragAcceptFiles(g_wnd, TRUE);
     if (package_mode()) {
-        wchar_t self[MAX_PATH], old[MAX_PATH + 8];
-        GetModuleFileNameW(NULL, self, MAX_PATH);
-        _snwprintf(old, MAX_PATH + 8, L"%s.old", self);
-        for (int k = 0; k < 20 && file_exists(old) && !DeleteFileW(old); k++) Sleep(100);   /* el viejo puede tardar en cerrar */
+        delete_old(g_root);
         CloseHandle(CreateThread(NULL, 0, update_check_thread, NULL, 0, NULL));
     }
     ShowWindow(g_wnd, show);

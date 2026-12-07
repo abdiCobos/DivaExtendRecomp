@@ -180,6 +180,34 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: los vídeos del juego se ven (FFmpeg), issue #3
+
+- **Issue #3:** «pantalla negra en la intro» al dejar el juego quieto en el título. Es el vídeo de demostración (`media/movie/*.pmf`: `Opening`, `Bonus01` y `Bonus02`).
+- **Causa:** el reproductor de psprecomp (`mpeg.c`, igual que el del port del primer DIVA) decodifica con FFmpeg, cuyas DLL carga al vuelo. Nuestra build se compilaba sin `PSPRECOMP_FFMPEG_INCLUDE`, así que `sceMpegInit` fallaba y el juego se quedaba en negro.
+- **Con FFmpeg:** el vídeo de apertura se reproduce entero, con 3182 imágenes de 480×272 y sonido ATRAC3plus. Extend usa el camino RGB (`sceMpegAvcDecode`, ya implementado), así que las 5 funciones YCbCr que faltaban no hacen falta.
+- **Qué FFmpeg:** la misma build que ProjectDivaRecomp: BtbN `ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1` (LGPL, 77 MB, SHA256 `3E47BDA1…811A`).
+  - **Las cabeceras** están en `tools\` (fuera de git), y `package.ps1` compila el runtime con ellas.
+  - **Las DLL no van en el paquete.** El launcher descarga el zip al preparar el juego (`fetch_ffmpeg`), comprueba su huella y extrae solo `avcodec`, `avutil`, `swresample`, `avformat` y la licencia en `build\game`. Después borra el zip.
+  - **Instalaciones anteriores:** JUGAR las descarga una vez por sesión si faltan.
+  - **Si falla la descarga:** no es un error. El juego funciona igual, con los vídeos en negro como antes.
+- **Probado desde cero con el paquete 0.8:**
+  - «Preparar juego» tardó 525 s, con las descargas de Zig y FFmpeg, y dejó las 4 DLL y `FFmpeg-LICENSE.txt`.
+  - El juego en español, quieto en el título, reproduce el vídeo («movie opened», 3182 imágenes) y se ve en las capturas.
+- **Sin probar:** la descarga desde JUGAR en una instalación ya preparada, y los vídeos `Bonus01/02`, que usan el mismo camino.
+- **Riesgo:** BtbN borra sus autobuilds con el tiempo. Si esa URL desaparece, habrá que apuntar a otra build LGPL de la misma versión de las DLL (`avcodec-62`) y actualizar la huella.
+
+## 2026-12-07: el actualizador ya no falla con SDL3.dll en uso
+
+- **Síntoma:** al pulsar «Actualizar», el registro decía «ERROR: no se pudo copiar …» y «No se pudo actualizar». Al cerrar y abrir, el launcher ya era la versión nueva. Le pasó al usuario de la 0.5 a la 0.6 y de la 0.6 a la 0.7.
+- **Causa:** desde la 0.5, el launcher carga `build\game\SDL3.dll` para leer el mando, y Windows no deja sobrescribir una DLL en uso. El exe ya se apartaba como `.old` antes de copiar; la DLL no.
+- **Arreglo:**
+  - `copy_tree`: si un archivo no se puede sobrescribir, lo renombra a `.old` y vuelve a copiar.
+  - `delete_old`: al abrir el launcher, borra los `.old` de la carpeta del paquete y sus subcarpetas, salvo `game\`.
+- **Probado** con un servidor local y `SDL3.dll` cargada por otro proceso:
+  - `--update-install` termina con 0 y deja `DivaExtendRecomp.exe.old` y `build\game\SDL3.dll.old`.
+  - Al abrir el launcher, se borran los dos.
+- **Quien actualice desde la 0.7** aún verá el error una vez, porque lo que instala es el launcher viejo. Desde la versión que lleve este arreglo, ya no.
+
 ## 2026-12-07: CPK virtual: un idioma ocupa unos MB en vez de 514
 
 - **Antes:** cada idioma incluido (`en`, `es-MX`) tenía su copia de `Diva2ExData.cpk` (514 MB, más los sustitutos) solo para cambiar la fuente y unas 60 imágenes.
