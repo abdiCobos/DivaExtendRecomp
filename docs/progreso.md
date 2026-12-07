@@ -236,7 +236,7 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 - **Pruebas:** `--update-check` y `--update-install` (sin reiniciar). `DIVAEX_UPDATE_API` cambia la dirección y quita la restricción al repositorio, para probar con un servidor local.
   - Contra GitHub real: una 0.2 ve la v0.3, y una 0.4 no ve nada.
   - Con un servidor local: la 0.2 se actualizó a 0.4. Con la huella alterada no instala y el exe queda igual.
-- **Sin probar:** el reinicio desde la ventana. La 0.3 no tiene actualizador: quien la tenga debe bajar la 0.4 a mano una vez.
+- **Probado por el usuario (v0.6):** el botón «Actualizar» desde la ventana descarga, instala y reinicia en la versión nueva. La 0.3 no tiene actualizador: quien la tenga debe bajar la 0.4 a mano una vez.
 
 ## 2026-12-07: el launcher vuelve a enlazar solo tras una actualización
 
