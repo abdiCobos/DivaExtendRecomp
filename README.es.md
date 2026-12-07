@@ -41,6 +41,8 @@ Requisitos: Windows 10 u 11 de 64 bits, una gráfica con OpenGL 3.3 (vale una in
 
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation (DS4/DualSense), Nintendo y otros funcionan solos. Teclas y botones se cambian en el panel **Controles** del launcher. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
 
+**Actualizaciones:** desde la 0.4, el launcher consulta GitHub al abrirse. Si hay una versión nueva, muestra el botón **Actualizar a …**, que la descarga, comprueba su SHA256, la instala y reinicia el launcher. Tu juego, tus partidas y tus opciones se conservan.
+
 En el launcher también hay:
 - **Idioma:** Español (México), English o el japonés original. La primera vez elige el idioma de Windows, y el propio launcher lo sigue. También se puede añadir una traducción hecha por otros: arrastra su parche `.xdelta` o su ISO traducida a la ventana.
 - **DLC:** añade paquetes `.EDAT` (carpetas o `.zip`) y luego impórtalos en el juego: Opciones → Importar cont. adic.

@@ -37,7 +37,9 @@ set_source_files_properties(${DIVAEX_ICON_RES} PROPERTIES EXTERNAL_OBJECT TRUE G
 # Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
 if(WIN32)
     add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c src/lang/font.c src/lang/png.c src/lang/cpk.c src/lang/image.c ${DIVAEX_ICON_RES})
-    target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE)
+    # La versión que muestra el launcher y compara con los Releases; scripts\package.ps1 la fija.
+    set(DIVAEX_VERSION "dev" CACHE STRING "Versión del paquete (dev: sin buscar actualizaciones)")
+    target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE "DIVAEX_VERSION=\"${DIVAEX_VERSION}\"")
     # zig cc ignora el -mwindows que pone WIN32: sin el subsistema explícito sale una terminal al abrirlo
     target_link_options(diva_launcher PRIVATE -municode -Wl,--subsystem,windows)
     target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid urlmon)

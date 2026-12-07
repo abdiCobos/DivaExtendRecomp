@@ -180,6 +180,34 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: versión y actualizador en el launcher
+
+- **Versión:** `DIVAEX_VERSION` (caché de CMake, «dev» por defecto). `package.ps1 -Version X` la fija antes de compilar. Se ve arriba a la derecha del panel izquierdo («v0.4»).
+- **Comprobación al abrir:**
+  - Solo en el paquete y con versión distinta de «dev».
+  - Un hilo pide `api.github.com/repos/abdiCobos/DivaExtendRecomp/releases/latest`, con `?t=` para saltarse la caché de WinINet.
+  - Compara `tag_name` por números con la versión propia.
+  - Solo ofrece la actualización si el Release trae un `.zip` de este repositorio con `digest` SHA256: la huella que GitHub calcula de cada asset.
+  - Si hay una versión nueva, aparece el botón rosa **Actualizar a vX** y un aviso en el estado.
+- **Instalación:**
+  1. Confirmación. Si el juego está abierto, pide cerrarlo primero.
+  2. Descarga a `build\update`, comprueba el SHA256 y descomprime con `tar.exe`.
+  3. Renombra el exe en uso a `.old` (no se puede sobrescribir) y copia el paquete encima de la carpeta. El zip no trae `game\`, `build\obj` ni `settings.ini`, así que no se tocan.
+  4. Abre el launcher nuevo y se cierra. El nuevo borra el `.old` al abrir.
+  5. Al pulsar JUGAR, el reenlace por la huella de `sdk\` (abajo) y `lang_stale` rehacen lo que haga falta.
+- **Pruebas:** `--update-check` y `--update-install` (sin reiniciar). `DIVAEX_UPDATE_API` cambia la dirección y quita la restricción al repositorio, para probar con un servidor local.
+  - Contra GitHub real: una 0.2 ve la v0.3, y una 0.4 no ve nada.
+  - Con un servidor local: la 0.2 se actualizó a 0.4. Con la huella alterada no instala y el exe queda igual.
+- **Sin probar:** el reinicio desde la ventana. La 0.3 no tiene actualizador: quien la tenga debe bajar la 0.4 a mano una vez.
+
+## 2026-12-07: el launcher vuelve a enlazar solo tras una actualización
+
+- Al enlazar, el launcher guarda en `build\game\sdk.txt` la huella SHA256 de `sdk\lib\libpsprecomp.a` y de cada archivo de `sdk\host`.
+- Si al pulsar JUGAR la huella no coincide, o falta (paquetes 0.1 a 0.3), vuelve a enlazar en un hilo y luego lanza el juego. Solo se enlaza: los `.o` del juego siguen al día.
+- No se usa la fecha de los archivos, porque al descomprimir el zip conservan la del paquete, que puede ser anterior a la del exe.
+- Modo de prueba: `--relink`. Devuelve 2 si no hacía falta, 0 si enlazó bien y 1 si falló.
+- Con esto, quien actualice ya no necesita pulsar «Preparar juego».
+
 ## 2026-12-06: issues de GitHub (cierre en Coffee Lake, mandos Sony, reasignar controles)
 
 - **Issue 1, «se abre una ventana y se cierra» (Intel UHD 630):** `run.txt` muestra la excepción `0xC000001D` (instrucción ilegal) dentro del exe.

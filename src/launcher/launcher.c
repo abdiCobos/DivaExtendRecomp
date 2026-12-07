@@ -46,6 +46,10 @@
 #define WM_APP_LOG  (WM_APP + 1)
 #define WM_APP_DONE (WM_APP + 2)
 #define WM_APP_DLC  (WM_APP + 3)
+#define WM_APP_UPDATE (WM_APP + 4)   /* hay una versión nueva (g_update_tag) */
+#ifndef DIVAEX_VERSION
+#define DIVAEX_VERSION "dev"          /* lo pone CMake; scripts\package.ps1 lo fija a la del paquete */
+#endif
 
 static HWND g_wnd;
 static wchar_t g_root[MAX_PATH];      /* carpeta del proyecto */
@@ -221,6 +225,21 @@ static const wchar_t *const UI_EN[][2] = {
     { L"Idioma %s: %d frases traducidas.", L"Language %s: %d translated sentences." },
     { L"  idioma %s...", L"  language %s..." },
     { L"%d idiomas rehechos.", L"%d languages rebuilt." },
+    { L"El runtime cambió con la actualización: volviendo a enlazar el juego...", L"The runtime changed with the update: relinking the game..." },
+    { L"Actualizando el juego al runtime nuevo (unos segundos)...", L"Updating the game to the new runtime (a few seconds)..." },
+    { L"No se pudo actualizar el juego: mira el registro o pulsa «Preparar juego».", L"The game could not be updated: check the log or click \"Prepare Game\"." },
+    { L"Hay una versión nueva (%s). ¿Descargarla e instalarla?\n\nEl launcher se reinicia al terminar. Tu juego, tus partidas y tus opciones se conservan.",
+      L"A new version is available (%s). Download and install it?\n\nThe launcher restarts when done. Your game, saves and options are kept." },
+    { L"Actualizar a %s", L"Update to %s" },
+    { L"Hay una versión nueva: pulsa «Actualizar».", L"A new version is available: click \"Update\"." },
+    { L"Actualizando el launcher... no lo cierres.", L"Updating the launcher... do not close it." },
+    { L"No se pudo actualizar: mira el registro.", L"The update failed: check the log." },
+    { L"Descargando %s...", L"Downloading %s..." },
+    { L"ERROR: la descarga no coincide con la huella de GitHub; no se instala.", L"ERROR: the download does not match GitHub's hash; it is not installed." },
+    { L"ERROR: el zip no trae DivaExtendRecomp.exe.", L"ERROR: the zip has no DivaExtendRecomp.exe." },
+    { L"ERROR: no se pudo apartar el launcher en uso.", L"ERROR: the running launcher could not be moved aside." },
+    { L"Instalada la versión %s. Reiniciando...", L"Version %s installed. Restarting..." },
+    { L"Cierra el juego antes de actualizar.", L"Close the game before updating." },
     /* controles */
     { L"Controles", L"Controls" },
     { L"Restablecer", L"Reset" },
@@ -561,6 +580,155 @@ static int fetch_tool(const wchar_t *url, const char *sha256, const wchar_t *dir
     return run_logged(cmd, dir) == 0;
 }
 
+/* ---- actualizaciones (Releases de GitHub) ------------------------------------ */
+
+#define UPDATE_API    L"https://api.github.com/repos/abdiCobos/DivaExtendRecomp/releases/latest"
+#define UPDATE_PREFIX "https://github.com/abdiCobos/DivaExtendRecomp/releases/download/"
+static char *slurp(const wchar_t *path, size_t *size);
+static wchar_t g_update_tag[32];        /* la versión nueva ("v0.5"), vacía si no hay */
+static wchar_t g_update_url[512];
+static char g_update_sha[65];
+
+/* El texto de "key" a partir de from. Basta para la respuesta de la API: en estos campos no hay escapes.
+ * Devuelve dónde sigue, o NULL (falta, o no es texto: un "digest": null corta la búsqueda). */
+static const char *json_str(const char *from, const char *key, char *out, size_t n) {
+    char pat[48];
+    snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *q = strstr(from, pat);
+    if (!q) return NULL;
+    q += strlen(pat);
+    while (*q == ':' || *q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+    if (*q != '"') return NULL;
+    const char *e = strchr(++q, '"');
+    if (!e || (size_t)(e - q) >= n) return NULL;
+    memcpy(out, q, (size_t)(e - q));
+    out[e - q] = 0;
+    return e + 1;
+}
+
+/* "v0.10.1" contra "0.9": por números, no como texto. */
+static int version_cmp(const char *a, const char *b) {
+    if (*a == 'v') a++;
+    if (*b == 'v') b++;
+    for (int i = 0; i < 3; i++) {
+        char *ea, *eb;
+        const long x = strtol(a, &ea, 10), y = strtol(b, &eb, 10);
+        if (x != y) return x < y ? -1 : 1;
+        a = *ea == '.' ? ea + 1 : ea;
+        b = *eb == '.' ? eb + 1 : eb;
+    }
+    return 0;
+}
+
+/* Pregunta a GitHub por el último Release. 1 si es más nuevo que este launcher y trae un .zip con su
+ * SHA256 (sin huella no se ofrece). DIVAEX_UPDATE_API cambia la dirección (pruebas con un servidor local). */
+static int update_check(void) {
+    if (!strcmp(DIVAEX_VERSION, "dev")) return 0;
+    wchar_t api[600], dir[MAX_PATH], json_path[MAX_PATH];
+    const DWORD custom = GetEnvironmentVariableW(L"DIVAEX_UPDATE_API", api, 512);
+    if (!custom || custom >= 512) wcscpy(api, UPDATE_API);
+    _snwprintf(api + wcslen(api), 600 - wcslen(api), L"?t=%llu", GetTickCount64());   /* sin la caché de Windows */
+    path_join(dir, MAX_PATH, g_root, L"build\\update");
+    mkdirs(dir);
+    path_join(json_path, MAX_PATH, dir, L"latest.json");
+    if (FAILED(URLDownloadToFileW(NULL, api, json_path, 0, NULL))) return 0;
+    size_t n;
+    char *json = slurp(json_path, &n);
+    DeleteFileW(json_path);
+    if (!json) return 0;
+    char tag[32], digest[80], url[512];
+    int ok = json_str(json, "tag_name", tag, sizeof tag) && version_cmp(tag, DIVAEX_VERSION) > 0;
+    const char *at = json;
+    int found = 0;
+    while (ok && (at = json_str(at, "digest", digest, sizeof digest)) && (at = json_str(at, "browser_download_url", url, sizeof url))) {
+        const size_t ul = strlen(url);
+        if (ul > 4 && !_stricmp(url + ul - 4, ".zip") && !strncmp(digest, "sha256:", 7) && strlen(digest) == 71) { found = 1; break; }
+    }
+    free(json);
+    /* solo de los Releases de este repositorio, salvo en pruebas */
+    if (!ok || !found || (!custom && strncmp(url, UPDATE_PREFIX, strlen(UPDATE_PREFIX)))) return 0;
+    MultiByteToWideChar(CP_UTF8, 0, tag, -1, g_update_tag, 32);
+    MultiByteToWideChar(CP_UTF8, 0, url, -1, g_update_url, 512);
+    strcpy(g_update_sha, digest + 7);
+    return 1;
+}
+
+static DWORD WINAPI update_check_thread(LPVOID arg) {
+    (void)arg;
+    if (update_check()) PostMessageW(g_wnd, WM_APP_UPDATE, 0, 0);
+    return 0;
+}
+
+/* Copia from encima de to, carpetas incluidas. */
+static int copy_tree(const wchar_t *from, const wchar_t *to) {
+    wchar_t pat[MAX_PATH], a[MAX_PATH], b[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    mkdirs(to);
+    path_join(pat, MAX_PATH, from, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int ok = 1;
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        path_join(a, MAX_PATH, from, fd.cFileName);
+        path_join(b, MAX_PATH, to, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ok &= copy_tree(a, b);
+        else if (!CopyFileW(a, b, FALSE)) { logf_(L"ERROR: no se pudo copiar %s.", b); ok = 0; }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return ok;
+}
+
+static void delete_tree(const wchar_t *dir) {
+    wchar_t from[MAX_PATH + 1] = { 0 };   /* SHFileOperation quiere dos ceros al final */
+    wcsncpy(from, dir, MAX_PATH - 1);
+    SHFILEOPSTRUCTW op = { 0 };
+    op.wFunc = FO_DELETE; op.pFrom = from; op.fFlags = FOF_NO_UI;
+    SHFileOperationW(&op);
+}
+
+/* Descarga el zip de g_update_url, lo comprueba con su SHA256 y lo copia encima de la carpeta del
+ * launcher. El exe en uso no se puede sobrescribir, pero sí renombrar: queda como .old y se borra al
+ * volver a abrir. Lo demás (game\, build\obj, settings.ini, partidas) no viene en el zip y no se toca. */
+static int update_install(void) {
+    wchar_t dir[MAX_PATH], zip[MAX_PATH], unz[MAX_PATH], src[MAX_PATH], self[MAX_PATH], old[MAX_PATH + 8], sys[MAX_PATH], cmd[3 * MAX_PATH];
+    char hex[65];
+    path_join(dir, MAX_PATH, g_root, L"build\\update");
+    delete_tree(dir);
+    path_join(unz, MAX_PATH, dir, L"nuevo");
+    mkdirs(unz);
+    path_join(zip, MAX_PATH, dir, L"paquete.zip");
+    logf_(L"Descargando %s...", g_update_url);
+    if (FAILED(URLDownloadToFileW(NULL, g_update_url, zip, 0, NULL))) { logf_(L"ERROR: no se pudo descargar (¿hay internet?)."); return 0; }
+    if (!hash_file(zip, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) || _stricmp(hex, g_update_sha)) {
+        logf_(L"ERROR: la descarga no coincide con la huella de GitHub; no se instala.");
+        return 0;
+    }
+    GetSystemDirectoryW(sys, MAX_PATH);
+    _snwprintf(cmd, 3 * MAX_PATH, L"\"%s\\tar.exe\" -xf \"%s\" -C \"%s\"", sys, zip, unz);
+    if (run_logged(cmd, dir) != 0) { logf_(L"ERROR: falló la extracción."); return 0; }
+    path_join(src, MAX_PATH, unz, L"DivaExtendRecomp");
+    path_join(cmd, MAX_PATH, src, L"DivaExtendRecomp.exe");
+    if (!file_exists(cmd)) { logf_(L"ERROR: el zip no trae DivaExtendRecomp.exe."); return 0; }
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    _snwprintf(old, MAX_PATH + 8, L"%s.old", self);
+    if (!MoveFileExW(self, old, MOVEFILE_REPLACE_EXISTING)) { logf_(L"ERROR: no se pudo apartar el launcher en uso."); return 0; }
+    if (!copy_tree(src, g_root)) {
+        path_join(cmd, MAX_PATH, g_root, L"DivaExtendRecomp.exe");
+        if (!file_exists(cmd)) MoveFileExW(old, self, 0);   /* sin exe nuevo, vuelve el viejo */
+        return 0;
+    }
+    delete_tree(dir);
+    logf_(L"Instalada la versión %s. Reiniciando...", g_update_tag);
+    return 1;
+}
+
+static DWORD WINAPI update_thread(LPVOID arg) {
+    (void)arg;
+    PostMessageW(g_wnd, WM_APP_DONE, update_install() ? 6 : 7, 0);
+    return 0;
+}
+
 /* allegrexrecomp emit con los hooks de sdk\hooks.txt (los mismos que usa scripts\regen.ps1). */
 static int emit_c(const wchar_t *elf) {
     wchar_t hooks[MAX_PATH], tool[MAX_PATH], out[MAX_PATH];
@@ -584,6 +752,46 @@ static int emit_c(const wchar_t *elf) {
 
 /* Compila cada build\generated\*.c a build\obj\*.o con Zig, en paralelo (uno por núcleo), y
  * enlaza build\game\diva_extend.exe con el runtime y los objetos del host del paquete. */
+/* Huella del runtime y del host que trae el paquete (sdk\lib, sdk\host). Va en build\game\sdk.txt al
+ * enlazar: si una actualización la cambia, JUGAR vuelve a enlazar. No sirve la fecha, porque al
+ * descomprimir el zip los archivos conservan la del paquete, que puede ser anterior a la del exe. */
+static int sdk_stamp(char *out, size_t n) {
+    wchar_t p[MAX_PATH], pat[MAX_PATH];
+    char hex[65];
+    out[0] = 0;
+    path_join(p, MAX_PATH, g_root, L"sdk\\lib\\libpsprecomp.a");
+    if (!hash_file(p, BCRYPT_SHA256_ALGORITHM, 32, hex, 0)) return 0;
+    strncat(out, hex, n - strlen(out) - 1);
+    path_join(pat, MAX_PATH, g_root, L"sdk\\host\\*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        path_join(p, MAX_PATH, g_root, L"sdk\\host");
+        path_join(p, MAX_PATH, p, fd.cFileName);
+        if (!hash_file(p, BCRYPT_SHA256_ALGORITHM, 32, hex, 0)) { FindClose(h); return 0; }
+        hex[16] = 0;   /* 64 bits por archivo bastan para notar un cambio */
+        strncat(out, " ", n - strlen(out) - 1);
+        strncat(out, hex, n - strlen(out) - 1);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return 1;
+}
+
+static void sdk_stamp_path(wchar_t *out) { path_join(out, MAX_PATH, g_root, L"build\\game\\sdk.txt"); }
+
+/* 1 si el exe se enlazó con otro runtime (o antes de que existiera sdk.txt: paquetes 0.1 a 0.3). */
+static int sdk_changed(void) {
+    char now[1024], was[1024] = "";
+    wchar_t p[MAX_PATH];
+    if (!package_mode() || !sdk_stamp(now, sizeof now)) return 0;
+    sdk_stamp_path(p);
+    FILE *f = _wfopen(p, L"rb");
+    if (f) { was[fread(was, 1, sizeof was - 1, f)] = 0; fclose(f); }
+    return strcmp(now, was) != 0;
+}
+
 static int compile_game(void) {
     wchar_t zig[MAX_PATH], gen[MAX_PATH], obj[MAX_PATH], inc[MAX_PATH], pat[MAX_PATH], exe_dir[MAX_PATH];
     path_join(zig, MAX_PATH, g_root, ZIG_DIR L"\\zig.exe");
@@ -674,7 +882,14 @@ static int compile_game(void) {
     fclose(r);
     logf_(L"  enlazando...");
     _snwprintf(cmd, 4 * MAX_PATH, L"\"%s\" cc -O2 -Wl,--stack,67108864 @\"%s\" -o \"%s\"", zig, rsp, exe);
-    return run_logged(cmd, g_root) == 0 && file_exists(exe);
+    if (run_logged(cmd, g_root) != 0 || !file_exists(exe)) return 0;
+    char stamp[1024];
+    if (sdk_stamp(stamp, sizeof stamp)) {
+        sdk_stamp_path(rsp);
+        FILE *sf = _wfopen(rsp, L"wb");
+        if (sf) { fputs(stamp, sf); fclose(sf); }
+    }
+    return 1;
 }
 
 /* ---- preparar el juego (hilo de trabajo) -------------------------------- */
@@ -1477,7 +1692,20 @@ static int game_ready(void) {
     return file_exists(a) && file_exists(b);
 }
 
+static DWORD WINAPI relink_thread(LPVOID arg) {
+    (void)arg;
+    logf_(L"El runtime cambió con la actualización: volviendo a enlazar el juego...");
+    PostMessageW(g_wnd, WM_APP_DONE, compile_game() ? 4 : 5, 0);
+    return 0;
+}
+
 static void play(void) {
+    if (sdk_changed()) {   /* una actualización trajo otro runtime: el exe viejo podría no arrancar */
+        if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
+        set_status(T(L"Actualizando el juego al runtime nuevo (unos segundos)..."));
+        CloseHandle(CreateThread(NULL, 0, relink_thread, NULL, 0, NULL));
+        return;
+    }
     /* una traducción incluida que falte o haya cambiado (actualización del port) se rehace aquí: ~1 s */
     if (build_builtin_langs(1)) scan_langs();
     save_options();
@@ -1731,7 +1959,7 @@ static void draw_glyph(surf *s, int cx, int cy, int glyph, float size, uint32_t 
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[20]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
@@ -1837,10 +2065,12 @@ static void layout(void) {
     add_widget(W_BUTTON, A_LOG, 846, 24, 90, 30);
     add_widget(W_BUTTON, A_DLC, 748, 24, 90, 30);
     add_widget(W_BUTTON, A_CTL, 650, 24, 90, 30);
+    if (g_update_tag[0]) add_widget(W_BUTTON, A_UPDATE, 452, 24, 190, 30);
 }
 
 static int enabled(int id) {
     if (g_busy && (id == A_PLAY || id == A_PREPARE || id == A_PICK)) return 0;
+    if (g_busy && id == A_UPDATE) return 0;
     if (id == A_PLAY) return game_ready();
     if (id == A_PREPARE) return g_iso_path[0] != 0;
     return 1;
@@ -1862,12 +2092,15 @@ static const wchar_t *select_label(int id) {
 }
 
 static void draw_button(surf *s, const widget *w, int i) {
+    wchar_t update_label[64];
+    _snwprintf(update_label, 64, T(L"Actualizar a %s"), g_update_tag);
     const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
     const int on = enabled(w->id), hov = on && g_hover == i, prs = on && g_press == i;
     const wchar_t *label = w->id == A_PLAY ? T(L"\x25B6  JUGAR") : w->id == A_PREPARE ? T(L"Preparar juego")
                          : w->id == A_PICK ? T(L"Elegir ISO") : w->id == A_SAVES ? T(L"Partidas")
                          : w->id == A_DLC ? (g_show_dlc ? T(L"Cerrar") : L"DLC")
                          : w->id == A_CTL ? (g_show_ctl ? T(L"Cerrar") : T(L"Controles"))
+                         : w->id == A_UPDATE ? update_label
                          : g_show_log ? T(L"Ocultar") : T(L"Registro");
     if (w->id == A_PLAY) {
         /* botón principal: turquesa con brillo que late */
@@ -1878,7 +2111,7 @@ static void draw_button(surf *s, const widget *w, int i) {
         text(s, g_f_big, on ? C_NAVY : C_GREY, x, y + (prs ? 2 : 0), bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
         return;
     }
-    const uint32_t accent = w->id == A_PREPARE ? C_PINK : C_TEAL;
+    const uint32_t accent = w->id == A_PREPARE || w->id == A_UPDATE ? C_PINK : C_TEAL;
     fill_rrect(s, x, y + (prs ? 1 : 0), bw, bh, 12, hov ? accent : C_NAVY, hov ? 200 : 150);
     stroke_rrect(s, x, y + (prs ? 1 : 0), bw, bh, 12, on ? accent : 0x3A4558u, on ? 230 : 160, 2);
     text(s, g_f_btn, on ? C_WHITE : C_GREY, x, y + (prs ? 1 : 0), bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
@@ -1943,6 +2176,7 @@ static void paint(HDC out) {
     fill_rrect(s, 28, 24, 380, 492, 22, C_NAVY, 165);
     stroke_rrect(s, 28, 24, 380, 492, 22, C_TEAL, 70, 1);
     text(s, g_f_small, C_TEAL, 52, 44, 330, 18, DT_LEFT | DT_SINGLELINE, L"HATSUNE MIKU");
+    text(s, g_f_small, C_GREY, 52, 44, 332, 18, DT_RIGHT | DT_SINGLELINE, L"v" DIVAEX_VERSION);
     text(s, g_f_title, C_WHITE, 52, 60, 340, 44, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"Project DIVA");
     text(s, g_f_title, C_PINK, 52, 100, 340, 44, DT_LEFT | DT_SINGLELINE, L"extend");
     text(s, g_f_sub, C_GREY, 52, 148, 340, 20, DT_LEFT | DT_SINGLELINE, T(L"Port nativo para PC  ·  DivaExtendRecomp"));
@@ -2302,6 +2536,18 @@ static void click(int i, int mx) {
     const int left_half = mx < w->r.left + 100 + (w->r.right - w->r.left - 100) / 2;
     switch (w->id) {
     case A_PLAY: play(); break;
+    case A_UPDATE: {
+        wchar_t q[400];
+        _snwprintf(q, 400, T(L"Hay una versión nueva (%s). ¿Descargarla e instalarla?\n\nEl launcher se reinicia al terminar. Tu juego, tus partidas y tus opciones se conservan."), g_update_tag);
+        if (MessageBoxW(g_wnd, q, APP_TITLE, MB_YESNO | MB_ICONQUESTION) != IDYES) break;
+        if (FindWindowW(L"psprecomp_window", NULL)) { set_status(T(L"Cierra el juego antes de actualizar.")); break; }
+        if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) break;
+        for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
+        g_nlines = 0; g_step = 0; g_show_log = 1; g_show_dlc = g_show_ctl = 0;
+        set_status(T(L"Actualizando el launcher... no lo cierres."));
+        CloseHandle(CreateThread(NULL, 0, update_thread, NULL, 0, NULL));
+        break;
+    }
     case A_PICK: pick_iso(); break;
     case A_SAVES: {
         wchar_t p[MAX_PATH]; path_join(p, MAX_PATH, g_root, L"game\\data\\ms\\PSP\\SAVEDATA"); mkdirs(p);
@@ -2424,6 +2670,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         DragFinish(d);
         return 0;
     }
+    case WM_APP_UPDATE:
+        layout();   /* aparece el botón «Actualizar a …» */
+        if (!g_busy) set_status(T(L"Hay una versión nueva: pulsa «Actualizar»."));
+        return 0;
     case WM_APP_DLC: {
         wchar_t *msg = (wchar_t *)l;
         if (msg) { wcsncpy(g_dlc_msg, msg, 319); free(msg); }
@@ -2440,6 +2690,26 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_APP_DONE:
+        if (w == 6) {   /* actualización instalada: abrir el launcher nuevo y cerrar este */
+            wchar_t exe[MAX_PATH];
+            path_join(exe, MAX_PATH, g_root, L"DivaExtendRecomp.exe");
+            STARTUPINFOW si = { sizeof si };
+            PROCESS_INFORMATION pi;
+            if (CreateProcessW(exe, NULL, NULL, NULL, FALSE, 0, NULL, g_root, &si, &pi)) {
+                CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+                g_busy = 0;
+                DestroyWindow(h);
+                return 0;
+            }
+            w = 7;
+        }
+        if (w == 7) { g_busy = 0; set_status(T(L"No se pudo actualizar: mira el registro.")); return 0; }
+        if (w == 4 || w == 5) {   /* reenlace al pulsar JUGAR: 4 bien (y se lanza), 5 falló */
+            g_busy = 0;
+            if (w == 4 && !sdk_changed()) play();   /* sin sdk.txt escrito, play() volvería a enlazar sin fin */
+            else { g_show_log = 1; set_status(T(L"No se pudo actualizar el juego: mira el registro o pulsa «Preparar juego».")); }
+            return 0;
+        }
         if (w >= 2) {   /* instalación de una traducción: 2 bien, 3 falló */
             g_busy = 0;
             scan_langs();
@@ -2527,6 +2797,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         lang_thread(NULL);
         return g_lang_ok ? 0 : 1;
     }
+    /* Modo de prueba: launcher --update-check | --update-install (sin reiniciar). DIVAEX_UPDATE_API cambia la dirección.
+     * Código: 0 instalada (o hay versión nueva con --update-check), 2 no hay nada nuevo, 1 falló. */
+    if (args && !wcsncmp(args, L"--update-", 9)) {
+        if (!update_check()) return 2;
+        logf_(L"%s %s %hs", g_update_tag, g_update_url, g_update_sha);
+        return !wcsncmp(args, L"--update-check", 14) ? 0 : update_install() ? 0 : 1;
+    }
+    /* Modo de prueba: launcher --relink vuelve a enlazar si el runtime cambió (lo que hace JUGAR). Código 2 = no hacía falta. */
+    if (args && !wcsncmp(args, L"--relink", 8)) return !sdk_changed() ? 2 : compile_game() && !sdk_changed() ? 0 : 1;
     /* Modo de prueba: launcher --lang-update rehace los idiomas incluidos desactualizados (lo que hace JUGAR). */
     if (args && !wcscmp(args, L"--lang-update")) { load_options(); logf_(L"%d idiomas rehechos.", build_builtin_langs(1)); return 0; }
     /* Modo de prueba: launcher --lang-build <código> arma game\lang\<código>\ desde lang\<código>.txt. */
@@ -2563,6 +2842,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         if (argc == 4 && !wcscmp(argv[3], L"registro")) { g_show_log = 1; log_fill_idle(); }
         if (argc == 4 && !wcscmp(argv[3], L"dlc")) { g_show_dlc = 1; dlc_lib_scan(); }
         if (argc == 4 && !wcscmp(argv[3], L"controles")) { g_show_ctl = 1; g_ctl_wait = 4; }
+        if (argc == 4 && !wcscmp(argv[3], L"actualizar")) { wcscpy(g_update_tag, L"v9.9"); layout(); }
         HDC scr = GetDC(NULL); paint(scr); ReleaseDC(NULL, scr);   /* dibuja en g_back */
         /* guardar g_back como PNG con WIC */
         IWICStream *st = NULL; IWICBitmapEncoder *enc = NULL; IWICBitmapFrameEncode *fe = NULL;
@@ -2594,6 +2874,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     g_wnd = CreateWindowExW(0, wc.lpszClassName, APP_TITLE, style, CW_USEDEFAULT, CW_USEDEFAULT,
                             r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     DragAcceptFiles(g_wnd, TRUE);
+    if (package_mode()) {
+        wchar_t self[MAX_PATH], old[MAX_PATH + 8];
+        GetModuleFileNameW(NULL, self, MAX_PATH);
+        _snwprintf(old, MAX_PATH + 8, L"%s.old", self);
+        for (int k = 0; k < 20 && file_exists(old) && !DeleteFileW(old); k++) Sleep(100);   /* el viejo puede tardar en cerrar */
+        CloseHandle(CreateThread(NULL, 0, update_check_thread, NULL, 0, NULL));
+    }
     ShowWindow(g_wnd, show);
     SetTimer(g_wnd, 1, 33, NULL);
     MSG msg;

@@ -41,6 +41,8 @@ Requirements: Windows 10 or 11 (64-bit), a GPU with OpenGL 3.3 (an integrated on
 
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Backspace = SELECT. Xbox, PlayStation (DS4/DualSense), Nintendo and other controllers work out of the box. Keys and buttons can be remapped in the launcher's **Controls** panel. Hold Tab to skip logos and loading faster. F11 or Alt+Enter toggles fullscreen.
 
+**Updates:** from 0.4 on, the launcher checks GitHub when it opens. If there is a new version it shows an **Update to …** button that downloads it, checks its SHA256, installs it and restarts. Your game, saves and options are kept.
+
 The launcher also has:
 - **Language:** English, Español (México) or the original Japanese. The first time it picks your Windows language, and the launcher itself follows it. A translation made by others can be added too: drag its `.xdelta` patch or translated ISO onto the window.
 - **DLC:** add `.EDAT` packs (folders or `.zip`), then import them in the game under Options → Import Additional Data.

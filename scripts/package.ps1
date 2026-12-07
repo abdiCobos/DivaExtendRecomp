@@ -10,6 +10,8 @@ $ErrorActionPreference = "Stop"
 $R = Split-Path -Parent $PSScriptRoot
 $env:PATH = "$env:LOCALAPPDATA\DivaExtendRecomp\toolchain\Scripts;$env:PATH"
 
+# el launcher lleva su versión (la compara con los Releases de GitHub para avisar de las nuevas)
+cmake -S $R -B "$R\build\game" "-DDIVAEX_VERSION=$Version" | Out-Null
 cmake --build "$R\build\game" --target diva_extend diva_launcher allegrexrecomp | Select-String " error"
 if ($LASTEXITCODE -ne 0) { "ERROR: la compilación falló"; exit 1 }
 

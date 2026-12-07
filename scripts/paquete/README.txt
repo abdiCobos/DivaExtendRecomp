@@ -22,6 +22,10 @@ Getting started
 Requirements: Windows 10 or 11 (64-bit) and a GPU with OpenGL 3.3 (without one there is a slower
 software mode). Internet only the first time you prepare the game.
 
+Updates: when a new version is out, the launcher shows an "Update to ..." button. It downloads
+the package from this project's GitHub Releases, checks its SHA256, installs it and restarts.
+Your game, saves and options are kept.
+
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R ·
 Enter = START · Backspace = SELECT. Xbox, PlayStation, Nintendo
 and other controllers work out of the box. Remap keys and buttons in the launcher's "Controls".
