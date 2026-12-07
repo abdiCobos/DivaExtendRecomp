@@ -6,7 +6,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-divaex_settings g_settings = { 0, 2, 0, 1, 0, 100, 1, 0 };
+#define PAD(n) (1u << (n))
+static const int DEFAULT_KEYS[DIVAEX_BUTTONS] = { 0x26, 0x27, 0x28, 0x25, 'Z', 'X', 'A', 'S', 'Q', 'W', 0x0D, 0x08 };
+static const unsigned DEFAULT_PADS[DIVAEX_BUTTONS] = {
+    PAD(11), PAD(14), PAD(12), PAD(13), PAD(0), PAD(1), PAD(2), PAD(3), PAD(9) | PAD(21), PAD(10) | PAD(22), PAD(6), PAD(4) };
+
+divaex_settings g_settings = { 0, 2, 0, 1, 0, 100, 1, 0 };   /* los controles, en settings_load */
+
+void settings_reset_controls(void) {
+    memcpy(g_settings.keys, DEFAULT_KEYS, sizeof DEFAULT_KEYS);
+    memcpy(g_settings.pads, DEFAULT_PADS, sizeof DEFAULT_PADS);
+}
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -14,6 +24,11 @@ void settings_save(const char *data_dir) {
     static const char *const WIN[] = { "ventana", "sin_bordes", "completa" };
     char path[1100];
     snprintf(path, sizeof path, "%s/settings.ini", data_dir);
+    char keys[DIVAEX_BUTTONS * 12] = "", pads[DIVAEX_BUTTONS * 12] = "";
+    for (int i = 0; i < DIVAEX_BUTTONS; i++) {
+        snprintf(keys + strlen(keys), sizeof keys - strlen(keys), i ? ",%d" : "%d", g_settings.keys[i]);
+        snprintf(pads + strlen(pads), sizeof pads - strlen(pads), i ? ",%u" : "%u", g_settings.pads[i]);
+    }
     FILE *f = fopen(path, "w");
     if (!f) { fprintf(stderr, "[ajustes] no se pudo escribir %s\n", path); return; }
     fprintf(f,
@@ -36,9 +51,14 @@ void settings_save(const char *data_dir) {
         "# 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la gráfica): 1 sí, 0 no.\n"
         "60fps = %d\n"
         "# Idioma: vacío para el japonés original, o el nombre de una traducción instalada (game\\lang).\n"
-        "idioma = %s\n",
+        "idioma = %s\n"
+        "# Controles (los edita el launcher), en este orden: arriba, derecha, abajo, izquierda, cruz, círculo,\n"
+        "# cuadrado, triángulo, L, R, START, SELECT. Teclas: código virtual de Windows. Mando: bits de los\n"
+        "# botones con la numeración de SDL3 (21 y 22 son los gatillos). 0 = ninguno.\n"
+        "teclas = %s\n"
+        "mando = %s\n",
         g_settings.software ? "software" : "gl", g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
-        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.lang);
+        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.lang, keys, pads);
     fclose(f);
 }
 
@@ -59,11 +79,30 @@ static void apply(const char *key, const char *val) {
     else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
     else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
     else if (!strcmp(key, "60fps")) g_settings.fps60 = atoi(val) != 0;
+    else if (!strcmp(key, "teclas") || !strcmp(key, "mando")) {
+        /* una lista incompleta o con basura no cambia nada: mejor los controles de siempre que unos rotos */
+        unsigned v[DIVAEX_BUTTONS];
+        char *end = (char *)val;
+        int n = 0;
+        while (n < DIVAEX_BUTTONS) {
+            char *p = end;
+            v[n++] = (unsigned)strtoul(p, &end, 10);
+            if (end == p) return;
+            while (isspace((unsigned char)*end)) end++;
+            if (*end != ',') break;
+            end++;
+        }
+        if (n != DIVAEX_BUTTONS || *end) { fprintf(stderr, "[ajustes] %s: se esperaban %d números\n", key, DIVAEX_BUTTONS); return; }
+        for (int i = 0; i < DIVAEX_BUTTONS; i++)
+            if (key[0] == 't') g_settings.keys[i] = (int)(v[i] & 0xFF);
+            else g_settings.pads[i] = v[i] & 0x7FFFFFu;   /* 23 bits: los 21 botones de SDL y los gatillos */
+    }
     else if (!strcmp(key, "idioma")) snprintf(g_settings.lang, sizeof g_settings.lang, "%s", val);
     else fprintf(stderr, "[ajustes] clave desconocida: %s\n", key);
 }
 
 void settings_load(const char *data_dir) {
+    settings_reset_controls();   /* un settings.ini de antes no los trae */
     char path[1100];
     snprintf(path, sizeof path, "%s/settings.ini", data_dir);
     FILE *f = fopen(path, "r");

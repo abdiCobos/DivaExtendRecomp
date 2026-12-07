@@ -3,6 +3,8 @@
 #ifndef DIVAEX_SETTINGS_H
 #define DIVAEX_SETTINGS_H
 
+#define DIVAEX_BUTTONS 12   /* = PSP_BIND_COUNT */
+
 typedef struct {
     int software;      /* renderizador: 0 = OpenGL 3.3, 1 = software (CPU) */
     int scale;         /* resolución interna: 1..8 veces la de la PSP */
@@ -13,7 +15,15 @@ typedef struct {
     int vsync;         /* presentar al ritmo del monitor (sin cortes en pantalla completa) */
     int fps60;         /* 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la GPU) */
     char lang[32];     /* idioma: "" = japonés original; si no, una carpeta de game\lang (lo usa el launcher) */
+    /* Controles, en el orden de PSP_BIND_* (arriba, derecha, abajo, izquierda, cruz, círculo, cuadrado,
+     * triángulo, L, R, START, SELECT): tecla virtual de Windows y botones del mando (bits con la
+     * numeración de SDL3; 21 = gatillo izquierdo, 22 = derecho). 0 = ninguno. */
+    int keys[DIVAEX_BUTTONS];
+    unsigned pads[DIVAEX_BUTTONS];
 } divaex_settings;
+
+/* Los controles de siempre (teclado Z X A S, cruceta, L1/L2, R1/R2...). */
+void settings_reset_controls(void);
 
 extern divaex_settings g_settings;
 

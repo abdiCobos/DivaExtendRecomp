@@ -30,6 +30,12 @@ Copy-Item -Recurse "$R\fonts" "$P\fonts" # M PLUS Rounded 1c (OFL) para las imá
 Copy-Item "$R\scripts\paquete\LEEME.txt", "$R\scripts\paquete\README.txt", "$R\scripts\paquete\AVISOS.txt" $P
 Copy-Item "$R\LICENSE" "$P\LICENSE.txt"
 Copy-Item "$R\docs\licencias\*" "$P\licencias\"
+# SDL3 (zlib) junto a donde el launcher deja diva_extend.exe: sin él solo funcionan los mandos XInput.
+New-Item -ItemType Directory "$P\build\game" | Out-Null
+Expand-Archive "$R\tools\SDL3-3.4.18-win32-x64.zip" "$P\sdl-tmp"
+Move-Item "$P\sdl-tmp\SDL3.dll" "$P\build\game\"
+Move-Item "$P\sdl-tmp\LICENSE.txt" "$P\licencias\SDL3-LICENSE.txt"
+Remove-Item -Recurse "$P\sdl-tmp"
 
 # Zig deja en cada objeto la ruta de su carpeta temporal (C:/Users/<usuario>/AppData/...), aunque se
 # compile sin depuración: se tapa el usuario con «x» del mismo largo (COFF no lleva suma de control y

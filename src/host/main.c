@@ -557,6 +557,11 @@ int main(int argc, char **argv) {
         else fprintf(stderr, "[host] OpenGL no disponible, se usa el renderizador por software\n");
     }
     psp_window_set_mode(g_settings.window_mode);
+    _Static_assert(DIVAEX_BUTTONS == PSP_BIND_COUNT, "settings.h y window.h numeran igual los botones");
+    for (int i = 0; i < PSP_BIND_COUNT; i++) {
+        psp_window_set_key(i, g_settings.keys[i]);
+        psp_window_set_pad(i, g_settings.pads[i]);
+    }
     fprintf(stderr, "[host] renderizador %s\n", psp_render_current()->name);
     psp_ge_set_async(1);
 

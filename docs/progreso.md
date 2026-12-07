@@ -180,6 +180,22 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-06: issues de GitHub (cierre en Coffee Lake, mandos Sony, reasignar controles)
+
+- **Issue 1, «se abre una ventana y se cierra» (Intel UHD 630):** `run.txt` muestra la excepción `0xC000001D` (instrucción ilegal) dentro del exe.
+  - **Causa:** Zig compila por defecto para la CPU de quien compila. El runtime (`libpsprecomp.a`), los objetos del host y el launcher del paquete salieron de un Alder Lake, con GFNI, VAES, AVX-VNNI, MOVDIRI y SERIALIZE. Un Coffee Lake no tiene esas instrucciones.
+  - **Arreglo:** `-mcpu=x86_64_v2` (SSE4.2, CPUs desde 2009) al compilar y enlazar en CMake. El C del juego lo sigue compilando el launcher en cada PC, para su CPU.
+  - Quien ya tenga el juego preparado debe pulsar «Preparar juego» otra vez con el paquete nuevo, para volver a enlazar el exe.
+- **Issue 2, mandos de PlayStation:**
+  - El runtime ya lee cualquier mando con SDL3 si `SDL3.dll` está junto al exe, pero el paquete no la traía y solo funcionaba XInput.
+  - Ahora `package.ps1` deja `build\game\SDL3.dll` (SDL 3.4.18 oficial, zlib) y su licencia en `licencias/`.
+- **Reasignar controles:**
+  - `settings.ini` tiene `teclas` y `mando`: 12 números cada uno, en el orden de `PSP_BIND_*`. El host los aplica con `psp_window_set_key` y `psp_window_set_pad`. Los valores por defecto están en `settings_reset_controls()`.
+  - El launcher tiene un panel **Controles**:
+    - **Teclado:** se hace clic y se pulsa la tecla.
+    - **Mando:** se elige entre los botones físicos por posición (Cruz / A, L1 o L2…).
+    - Si el botón elegido ya lo usaba otro, se intercambian. «Restablecer» vuelve a los de siempre.
+
 ## 2026-12-03: pendientes pequeños revisados
 
 - **Ventanas de resultados en español** (`result_win_nm`, `result_win_edit`), hechas por un subagente. Según el criterio del glosario, sus etiquetas son interfaz:

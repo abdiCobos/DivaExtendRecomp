@@ -39,7 +39,7 @@ Requisitos: Windows 10 u 11 de 64 bits, una gráfica con OpenGL 3.3 (vale una in
 3. Pulsa **Preparar juego**. Se hace una sola vez y tarda unos 5 minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C, lo compila con [Zig](https://ziglang.org) y arma las versiones en español y en inglés. Las dos herramientas se descargan de sus sitios oficiales y se comprueban con su huella SHA256.
 4. Pulsa **JUGAR**.
 
-Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox y compatibles funcionan solos. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
+Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation (DS4/DualSense), Nintendo y otros funcionan solos. Teclas y botones se cambian en el panel **Controles** del launcher. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
 
 En el launcher también hay:
 - **Idioma:** Español (México), English o el japonés original. La primera vez elige el idioma de Windows, y el propio launcher lo sigue. También se puede añadir una traducción hecha por otros: arrastra su parche `.xdelta` o su ISO traducida a la ventana.

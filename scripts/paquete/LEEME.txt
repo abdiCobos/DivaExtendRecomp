@@ -23,7 +23,8 @@ Requisitos: Windows 10 u 11 de 64 bits y una gráfica con OpenGL 3.3 (sin ella h
 software, más lento). Internet solo la primera vez que preparas el juego.
 
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R ·
-Enter = START · Retroceso = SELECT. Los mandos de Xbox y compatibles funcionan solos.
+Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation,
+Nintendo y otros funcionan solos. Teclas y botones se cambian en «Controles» del launcher.
 Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
 
 Opciones del launcher

@@ -8,6 +8,9 @@ Incluidos en este paquete
   https://github.com/sp00nznet/psprecomp · https://github.com/Rhalekey/psprecomp
 - xdelta3 3.2.2 (bin/xdelta3.exe), de Joshua MacDonald. Licencia Apache 2.0:
   licencias/xdelta3-LICENSE.txt. https://github.com/jmacd/xdelta
+- SDL 3.4.18 (build/game/SDL3.dll, la versión oficial win32-x64), de Sam Lantinga y
+  colaboradores, para los mandos que no son de Xbox (PlayStation, Nintendo y otros). Licencia
+  zlib: licencias/SDL3-LICENSE.txt. https://github.com/libsdl-org/SDL
 - M PLUS Rounded 1c Bold (fonts/), de The Rounded M+ Project Authors, para las imágenes
   traducidas. Licencia SIL Open Font License 1.1: fonts/OFL.txt.
   https://github.com/google/fonts/tree/main/ofl/mplusrounded1c

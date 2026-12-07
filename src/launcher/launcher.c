@@ -221,6 +221,23 @@ static const wchar_t *const UI_EN[][2] = {
     { L"Idioma %s: %d frases traducidas.", L"Language %s: %d translated sentences." },
     { L"  idioma %s...", L"  language %s..." },
     { L"%d idiomas rehechos.", L"%d languages rebuilt." },
+    /* controles */
+    { L"Controles", L"Controls" },
+    { L"Restablecer", L"Reset" },
+    { L"Teclado: haz clic en una casilla y pulsa la tecla. Mando: las flechas cambian el botón. Se guarda al momento.",
+      L"Keyboard: click a box and press the key. Controller: the arrows change the button. Saved right away." },
+    { L"Botón de la PSP", L"PSP button" },
+    { L"Teclado", L"Keyboard" },
+    { L"Mando", L"Controller" },
+    { L"Pulsa una tecla… (Esc cancela)", L"Press a key… (Esc cancels)" },
+    { L"Mandos de Xbox, PlayStation, Nintendo y otros. Los botones van por su posición: Cruz / A es siempre el de abajo.",
+      L"Xbox, PlayStation, Nintendo and other controllers. Buttons go by position: Cross / A is always the bottom one." },
+    { L"Arriba", L"Up" }, { L"Derecha", L"Right" }, { L"Abajo", L"Down" }, { L"Izquierda", L"Left" },
+    { L"Cruz", L"Cross" }, { L"Círculo", L"Circle" }, { L"Cuadrado", L"Square" }, { L"Triángulo", L"Triangle" },
+    { L"Cruz / A", L"Cross / A" }, { L"Círculo / B", L"Circle / B" }, { L"Cuadrado / X", L"Square / X" }, { L"Triángulo / Y", L"Triangle / Y" },
+    { L"Cruceta arriba", L"D-pad up" }, { L"Cruceta derecha", L"D-pad right" }, { L"Cruceta abajo", L"D-pad down" }, { L"Cruceta izquierda", L"D-pad left" },
+    { L"L1 o L2 / LB o LT", L"L1 or L2 / LB or LT" }, { L"R1 o R2 / RB o RT", L"R1 or R2 / RB or RT" },
+    { L"Panel táctil", L"Touchpad" }, { L"Ninguno", L"None" }, { L"Personalizado", L"Custom" },
 };
 
 /* La interfaz va en inglés salvo que el idioma del juego sea español o, con el japonés o una
@@ -1714,9 +1731,9 @@ static void draw_glyph(surf *s, int cx, int cy, int glyph, float size, uint32_t 
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL };
 typedef struct { int kind, id; RECT r; } widget;
-static widget g_w[16]; static int g_nw;
+static widget g_w[20]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
 static int g_show_log;
 
@@ -1725,11 +1742,13 @@ static int g_show_log;
 static int g_show_dlc, g_dlc_tab, g_dlc_scroll, g_dlc_hover = -1;
 static volatile LONG g_dlc_busy;
 static wchar_t g_dlc_msg[320];
-enum { DH_TAB = 1, DH_TOGGLE, DH_REMOVE, DH_ADD_ZIP, DH_ADD_DIR };
+enum { DH_TAB = 1, DH_TOGGLE, DH_REMOVE, DH_ADD_ZIP, DH_ADD_DIR, DH_KEY, DH_PAD, DH_RESET };   /* g_dh: DLC o controles */
+static int g_show_ctl, g_ctl_wait = -1;   /* panel de controles; botón que espera su tecla */
 typedef struct { RECT r; int action, arg; } dlc_hit;
 static dlc_hit g_dh[160];
 static int g_ndh;
 static void draw_dlc(surf *s);
+static void draw_ctl(surf *s);
 
 static void dlc_hit_add(int x, int y, int w, int h, int action, int arg) {
     if (g_ndh < (int)(sizeof g_dh / sizeof *g_dh)) { SetRect(&g_dh[g_ndh].r, x, y, x + w, y + h); g_dh[g_ndh].action = action; g_dh[g_ndh].arg = arg; g_ndh++; }
@@ -1817,6 +1836,7 @@ static void layout(void) {
     add_widget(W_SLIDER, A_VOLUME, 600, 472, 316, 28);
     add_widget(W_BUTTON, A_LOG, 846, 24, 90, 30);
     add_widget(W_BUTTON, A_DLC, 748, 24, 90, 30);
+    add_widget(W_BUTTON, A_CTL, 650, 24, 90, 30);
 }
 
 static int enabled(int id) {
@@ -1847,6 +1867,7 @@ static void draw_button(surf *s, const widget *w, int i) {
     const wchar_t *label = w->id == A_PLAY ? T(L"\x25B6  JUGAR") : w->id == A_PREPARE ? T(L"Preparar juego")
                          : w->id == A_PICK ? T(L"Elegir ISO") : w->id == A_SAVES ? T(L"Partidas")
                          : w->id == A_DLC ? (g_show_dlc ? T(L"Cerrar") : L"DLC")
+                         : w->id == A_CTL ? (g_show_ctl ? T(L"Cerrar") : T(L"Controles"))
                          : g_show_log ? T(L"Ocultar") : T(L"Registro");
     if (w->id == A_PLAY) {
         /* botón principal: turquesa con brillo que late */
@@ -1975,9 +1996,10 @@ static void paint(HDC out) {
         for (int i = first, row = 0; i < g_nlines; i++, row++)
             text(s, g_f_small, C_GREY, 594, 74 + row * 17, 330, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
     }
-    if (!g_has_art && !g_show_dlc)
+    if (!g_has_art && !g_show_dlc && !g_show_ctl)
         text(s, g_f_small, C_GREY, 580, 196, 356, 18, DT_RIGHT | DT_SINGLELINE, T(L"Al elegir tu ISO se mostrará su arte"));
     if (g_show_dlc) draw_dlc(s);
+    if (g_show_ctl) draw_ctl(s);
 
     BitBlt(out, 0, 0, WIN_W, WIN_H, s->dc, 0, 0, SRCCOPY);
 }
@@ -2056,6 +2078,98 @@ static void draw_dlc(surf *s) {
     text(s, g_f_small, g_dlc_msg[0] ? C_WHITE : C_GREY, 52, 454, 856, 50, DT_LEFT | DT_WORDBREAK,
          g_dlc_msg[0] ? g_dlc_msg : T(L"Después de activar o desactivar algo, en el juego: Opciones → Importar cont. adic. (en japonés, 追加データインポート). "
                                       L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse."));
+}
+
+/* ---- controles ------------------------------------------------------------------ */
+
+#define PB(n) (1u << (n))   /* botón del mando con la numeración de SDL3 (ver settings.h) */
+static const struct { unsigned mask; const wchar_t *name; } PAD_OPT[] = {
+    { PB(0), L"Cruz / A" }, { PB(1), L"Círculo / B" }, { PB(2), L"Cuadrado / X" }, { PB(3), L"Triángulo / Y" },
+    { PB(11), L"Cruceta arriba" }, { PB(14), L"Cruceta derecha" }, { PB(12), L"Cruceta abajo" }, { PB(13), L"Cruceta izquierda" },
+    { PB(9), L"L1 / LB" }, { PB(21), L"L2 / LT" }, { PB(9) | PB(21), L"L1 o L2 / LB o LT" },
+    { PB(10), L"R1 / RB" }, { PB(22), L"R2 / RT" }, { PB(10) | PB(22), L"R1 o R2 / RB o RT" },
+    { PB(6), L"Options / Start" }, { PB(4), L"Share / Back" }, { PB(20), L"Panel táctil" },
+    { PB(7), L"L3" }, { PB(8), L"R3" }, { 0, L"Ninguno" },
+};
+#define PAD_OPTS ((int)(sizeof PAD_OPT / sizeof PAD_OPT[0]))
+
+static int pad_opt(unsigned mask) {
+    for (int k = 0; k < PAD_OPTS; k++) if (PAD_OPT[k].mask == mask) return k;
+    return -1;
+}
+
+static void key_name(int vk, wchar_t *out, int n) {
+    if (!vk) { wcsncpy(out, T(L"Ninguno"), n - 1); out[n - 1] = 0; return; }
+    UINT sc = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_VSC);
+    if ((vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_INSERT || vk == VK_DELETE) sc |= 0x100;   /* extendida: «Up» y no «Num 8» */
+    if (!GetKeyNameTextW((LONG)(sc << 16), out, n)) _snwprintf(out, n, L"0x%02X", vk);
+}
+
+static void draw_ctl(surf *s) {
+    g_ndh = 0;
+    fill_rrect(s, 28, 64, 904, 452, 22, 0x05080Fu, 252);
+    stroke_rrect(s, 28, 64, 904, 452, 22, C_TEAL, 110, 1);
+    text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"Controles"));
+    text(s, g_f_small, C_GREY, 52, 100, 680, 16, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
+         T(L"Teclado: haz clic en una casilla y pulsa la tecla. Mando: las flechas cambian el botón. Se guarda al momento."));
+    dlc_button(s, 744, 76, 164, 32, T(L"Restablecer"), DH_RESET);
+    const wchar_t *const PSP[DIVAEX_BUTTONS] = { T(L"Arriba"), T(L"Derecha"), T(L"Abajo"), T(L"Izquierda"), T(L"Cruz"), T(L"Círculo"),
+                                                 T(L"Cuadrado"), T(L"Triángulo"), L"L", L"R", L"START", L"SELECT" };
+    const int top = 148, rh = 26, kx = 240, kw = 250, px = 520, pw = 388;
+    text(s, g_f_small, C_TEAL, 52, 126, 170, 18, DT_LEFT | DT_SINGLELINE, T(L"Botón de la PSP"));
+    text(s, g_f_small, C_TEAL, kx, 126, kw, 18, DT_LEFT | DT_SINGLELINE, T(L"Teclado"));
+    text(s, g_f_small, C_TEAL, px, 126, pw, 18, DT_LEFT | DT_SINGLELINE, T(L"Mando"));
+    for (int i = 0; i < DIVAEX_BUTTONS; i++) {
+        const int y = top + i * rh;
+        text(s, g_f_txt, C_WHITE, 52, y, 170, rh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, PSP[i]);
+        const int hk = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_KEY && g_dh[g_dlc_hover].arg == i, wait = g_ctl_wait == i;
+        fill_rrect(s, kx, y + 2, kw, rh - 4, (rh - 4) / 2, C_NAVY, hk || wait ? 230 : 170);
+        stroke_rrect(s, kx, y + 2, kw, rh - 4, (rh - 4) / 2, wait ? C_PINK : C_TEAL, hk || wait ? 220 : 110, 1);
+        wchar_t name[64];
+        if (wait) wcscpy(name, T(L"Pulsa una tecla… (Esc cancela)"));
+        else key_name(g_settings.keys[i], name, 64);
+        text(s, g_f_txt, wait ? C_PINK : C_WHITE, kx, y, kw, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, name);
+        dlc_hit_add(kx, y + 2, kw, rh - 4, DH_KEY, i);
+        const int hp = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_PAD && g_dh[g_dlc_hover].arg == i;
+        fill_rrect(s, px, y + 2, pw, rh - 4, (rh - 4) / 2, C_NAVY, hp ? 230 : 170);
+        stroke_rrect(s, px, y + 2, pw, rh - 4, (rh - 4) / 2, C_TEAL, hp ? 220 : 110, 1);
+        text(s, g_f_btn, C_TEAL, px + 6, y, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x25C0");
+        text(s, g_f_btn, C_TEAL, px + pw - 30, y, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x25B6");
+        const int k = pad_opt(g_settings.pads[i]);
+        text(s, g_f_txt, C_WHITE, px + 28, y, pw - 56, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, k >= 0 ? T(PAD_OPT[k].name) : T(L"Personalizado"));
+        dlc_hit_add(px, y + 2, pw, rh - 4, DH_PAD, i);
+    }
+    text(s, g_f_small, C_GREY, 52, top + DIVAEX_BUTTONS * rh + 10, 856, 34, DT_LEFT | DT_WORDBREAK,
+         T(L"Mandos de Xbox, PlayStation, Nintendo y otros. Los botones van por su posición: Cruz / A es siempre el de abajo."));
+}
+
+/* Un botón de la PSP recibe la tecla (o el botón del mando) que tenía otro: ese otro se queda con la vieja. */
+static void ctl_set_key(int i, int vk) {
+    for (int k = 0; k < DIVAEX_BUTTONS; k++) if (k != i && g_settings.keys[k] == vk) g_settings.keys[k] = g_settings.keys[i];
+    g_settings.keys[i] = vk;
+    save_options();
+}
+
+static void ctl_click(int x, int y) {
+    POINT p = { x, y };
+    for (int k = 0; k < g_ndh; k++) {
+        if (!PtInRect(&g_dh[k].r, p)) continue;
+        const int a = g_dh[k].arg;
+        switch (g_dh[k].action) {
+        case DH_KEY: g_ctl_wait = g_ctl_wait == a ? -1 : a; break;
+        case DH_PAD: {
+            const int left = x < (g_dh[k].r.left + g_dh[k].r.right) / 2, cur = pad_opt(g_settings.pads[a]);
+            const unsigned m = PAD_OPT[cur < 0 ? 0 : (cur + (left ? PAD_OPTS - 1 : 1)) % PAD_OPTS].mask;
+            for (int j = 0; j < DIVAEX_BUTTONS; j++) if (j != a && m && g_settings.pads[j] == m) g_settings.pads[j] = g_settings.pads[a];
+            g_settings.pads[a] = m;
+            save_options();
+            break;
+        }
+        case DH_RESET: settings_reset_controls(); g_ctl_wait = -1; save_options(); break;
+        }
+        return;
+    }
+    g_ctl_wait = -1;
 }
 
 static int dlc_rows_total(void) {
@@ -2194,10 +2308,11 @@ static void click(int i, int mx) {
         ShellExecuteW(g_wnd, L"open", p, NULL, NULL, SW_SHOWNORMAL);
         break;
     }
-    case A_LOG: g_show_log = !g_show_log; g_show_dlc = 0; if (g_show_log) log_fill_idle(); break;
+    case A_LOG: g_show_log = !g_show_log; g_show_dlc = g_show_ctl = 0; if (g_show_log) log_fill_idle(); break;
+    case A_CTL: g_show_ctl = !g_show_ctl; g_show_dlc = g_show_log = 0; g_ctl_wait = -1; break;
     case A_DLC:
         g_show_dlc = !g_show_dlc;
-        g_show_log = 0;
+        g_show_log = g_show_ctl = 0;
         if (g_show_dlc && !g_dlc_busy) { dlc_lib_scan(); g_dlc_scroll = 0; }
         break;
     case A_PREPARE:
@@ -2238,7 +2353,7 @@ static void slide(int i, int mx) {
 static int hit(int x, int y) {
     POINT p = { x, y };
     for (int i = 0; i < g_nw; i++)
-        if (PtInRect(&g_w[i].r, p) && (!g_show_dlc || g_w[i].id == A_DLC || g_w[i].id == A_LOG)) return i;
+        if (PtInRect(&g_w[i].r, p) && ((!g_show_dlc && !g_show_ctl) || g_w[i].id == A_DLC || g_w[i].id == A_LOG || g_w[i].id == A_CTL)) return i;
     return -1;
 }
 
@@ -2256,7 +2371,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_drag >= 0) { slide(g_drag, x); return 0; }
         g_hover = hit(x, y);
         g_dlc_hover = -1;
-        if (g_show_dlc) {
+        if (g_show_dlc || g_show_ctl) {
             POINT p = { x, y };
             for (int k = 0; k < g_ndh; k++) if (PtInRect(&g_dh[k].r, p)) { g_dlc_hover = k; break; }
         }
@@ -2279,9 +2394,17 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         const int i = hit(x, y);
         if (i >= 0 && i == g_press) click(i, x);
         else if (i < 0 && g_show_dlc) dlc_click(x, y);
+        else if (i < 0 && g_show_ctl) ctl_click(x, y);
         g_press = -1;
         return 0;
     }
+    case WM_KEYDOWN:
+        if (g_show_ctl && g_ctl_wait >= 0) {
+            if (w != VK_ESCAPE) ctl_set_key(g_ctl_wait, (int)w);
+            g_ctl_wait = -1;
+            return 0;
+        }
+        break;
     case WM_MOUSEWHEEL:
         if (g_show_dlc) {
             g_dlc_scroll -= GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA * 3;
@@ -2296,7 +2419,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (DragQueryFileW(d, 0, path, MAX_PATH)) {
             const size_t pl = wcslen(path);
             if ((pl > 7 && !_wcsicmp(path + pl - 7, L".xdelta")) || (pl > 4 && !_wcsicmp(path + pl - 4, L".iso"))) install_lang(path);
-            else { g_show_dlc = 1; g_show_log = 0; dlc_add(path); }
+            else { g_show_dlc = 1; g_show_log = g_show_ctl = 0; dlc_add(path); }
         }
         DragFinish(d);
         return 0;
@@ -2439,6 +2562,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         g_time = 0.6f;
         if (argc == 4 && !wcscmp(argv[3], L"registro")) { g_show_log = 1; log_fill_idle(); }
         if (argc == 4 && !wcscmp(argv[3], L"dlc")) { g_show_dlc = 1; dlc_lib_scan(); }
+        if (argc == 4 && !wcscmp(argv[3], L"controles")) { g_show_ctl = 1; g_ctl_wait = 4; }
         HDC scr = GetDC(NULL); paint(scr); ReleaseDC(NULL, scr);   /* dibuja en g_back */
         /* guardar g_back como PNG con WIC */
         IWICStream *st = NULL; IWICBitmapEncoder *enc = NULL; IWICBitmapFrameEncode *fe = NULL;

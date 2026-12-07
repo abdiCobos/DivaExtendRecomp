@@ -23,7 +23,8 @@ Requirements: Windows 10 or 11 (64-bit) and a GPU with OpenGL 3.3 (without one t
 software mode). Internet only the first time you prepare the game.
 
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R ·
-Enter = START · Backspace = SELECT. Xbox-compatible controllers work out of the box.
+Enter = START · Backspace = SELECT. Xbox, PlayStation, Nintendo
+and other controllers work out of the box. Remap keys and buttons in the launcher's "Controls".
 Hold Tab to skip logos and loading faster. F11 or Alt+Enter: fullscreen.
 
 Launcher options
