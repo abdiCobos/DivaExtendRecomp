@@ -82,7 +82,7 @@ if(DIVAEX_GEN)
         add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c ${DIVAEX_ICON_RES}
                        $<TARGET_OBJECTS:divaex_gen>)
         target_include_directories(${name} PRIVATE "${DIVAEX_GEN_DIR}")
-        target_link_libraries(${name} PRIVATE psprecomp winmm gdi32 user32 dbghelp)
+        target_link_libraries(${name} PRIVATE psprecomp winmm gdi32 user32 dbghelp shell32)
         if(DIVAEX_PROFILE)
             target_compile_options(${name} PRIVATE -g)
             target_link_options(${name} PRIVATE -g)

@@ -241,6 +241,13 @@ static const wchar_t *const UI_EN[][2] = {
     { L"ERROR: no se pudo apartar el launcher en uso.", L"ERROR: the running launcher could not be moved aside." },
     { L"Instalada la versión %s. Reiniciando...", L"Version %s installed. Restarting..." },
     { L"Cierra el juego antes de actualizar.", L"Close the game before updating." },
+    { L"Fondo", L"Background" },
+    { L"Portada del juego", L"Game cover art" },
+    { L"Pantalla de carga al azar", L"Random loading screen" },
+    { L"Pantalla de carga %d", L"Loading screen %d" },
+    { L"Tu juego ya está preparado y al día: no hace falta hacer nada.\n\n¿Prepararlo otra vez desde cero de todos modos? (Tarda unos minutos.)",
+      L"Your game is already prepared and up to date: nothing needs to be done.\n\nPrepare it again from scratch anyway? (It takes a few minutes.)" },
+    { L"Tu juego ya está preparado y al día. ¡Pulsa JUGAR!", L"Your game is prepared and up to date. Click PLAY!" },
     /* controles */
     { L"Controles", L"Controls" },
     { L"Restablecer", L"Reset" },
@@ -898,6 +905,38 @@ static int compile_game(void) {
 
 static int build_builtin_langs(int only_stale);
 
+/* Huella de lo que decide el resultado de «Preparar juego»: la ISO (ruta, tamaño y fecha; el SHA1 de
+ * 1 GB tarda), la lista de hooks y allegrexrecomp (el C generado depende de los dos). El runtime no va
+ * aquí: si cambia, JUGAR vuelve a enlazar solo (sdk.txt). Se guarda en build\prepared.txt al terminar. */
+static int game_ready(void);
+static int prepare_stamp(char *out, size_t n) {
+    const int pkg = package_mode();
+    wchar_t hooks[MAX_PATH], recomp[MAX_PATH];
+    path_join(hooks, MAX_PATH, g_root, pkg ? L"sdk\\hooks.txt" : L"src\\host\\hooks.txt");
+    path_join(recomp, MAX_PATH, g_root, pkg ? L"bin\\allegrexrecomp.exe" : L"build\\game\\psprecomp\\tools\\allegrexrecomp\\allegrexrecomp.exe");
+    char hh[65], rh[65], iso[MAX_PATH * 3];
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!GetFileAttributesExW(g_iso_path, GetFileExInfoStandard, &a) || !hash_file(hooks, BCRYPT_SHA256_ALGORITHM, 32, hh, 0) ||
+        !hash_file(recomp, BCRYPT_SHA256_ALGORITHM, 32, rh, 0)) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, g_iso_path, -1, iso, sizeof iso, NULL, NULL);
+    snprintf(out, n, "iso=%s|%lu%08lX|%08lX%08lX\nhooks=%s\nallegrexrecomp=%s\n", iso, a.nFileSizeHigh, a.nFileSizeLow,
+             a.ftLastWriteTime.dwHighDateTime, a.ftLastWriteTime.dwLowDateTime, hh, rh);
+    return 1;
+}
+
+static void prepare_stamp_path(wchar_t *out) { path_join(out, MAX_PATH, g_root, L"build\\prepared.txt"); }
+
+/* 1 si el juego está preparado con esta misma ISO y estas mismas herramientas. */
+static int prepare_up_to_date(void) {
+    char now[MAX_PATH * 3 + 256], was[sizeof now] = "";
+    wchar_t p[MAX_PATH];
+    if (!game_ready() || !g_iso_path[0] || !prepare_stamp(now, sizeof now)) return 0;
+    prepare_stamp_path(p);
+    FILE *f = _wfopen(p, L"rb");
+    if (f) { was[fread(was, 1, sizeof was - 1, f)] = 0; fclose(f); }
+    return !strcmp(now, was);
+}
+
 static DWORD WINAPI prepare_thread(LPVOID arg) {
     (void)arg;
     wchar_t jp[MAX_PATH], sysdir[MAX_PATH], eboot[MAX_PATH], dec[MAX_PATH], rel[MAX_PATH], tool[MAX_PATH], cmd[2048];
@@ -967,6 +1006,13 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     if (first_time && !g_settings.lang[0]) {   /* la primera vez, el idioma de Windows (el japonés sigue en «Idioma») */
         const LANGID ui = PRIMARYLANGID(GetUserDefaultUILanguage());
         if (ui != LANG_JAPANESE) strcpy(g_settings.lang, ui == LANG_SPANISH ? "es-MX" : "en");
+    }
+    {
+        char stamp[MAX_PATH * 3 + 256];
+        wchar_t sp[MAX_PATH];
+        prepare_stamp_path(sp);
+        FILE *sf = prepare_stamp(stamp, sizeof stamp) ? _wfopen(sp, L"wb") : NULL;
+        if (sf) { fputs(stamp, sf); fclose(sf); }
     }
     logf_(L"Listo: el juego está preparado. Pulsa «Jugar».");
     ok = 1;
@@ -1888,6 +1934,43 @@ static int g_has_art;
 
 /* Fondo: el arte del juego (PIC1.PNG de tu ISO) a pantalla completa, con un velo
  * oscuro a la izquierda para leer; sin ISO, un degradado turquesa. */
+/* Las pantallas de carga (load_00..31.png de Diva2ExData.cpk) salen de tu copia del juego cuando se
+ * eligen, a game\data\launcher\fondos. Son texturas de 512×512 con la pantalla de 480×272 en medio. */
+#define LOAD_SCREENS 32
+#define DATA_CPK L"game\\jp\\PSP_GAME\\USRDIR\\media\\afs\\Diva2ExData.cpk"
+static int g_bg_random;   /* la pantalla al azar de esta sesión (1..32) */
+
+static int load_screen_file(int n, wchar_t *out) {
+    wchar_t dir[MAX_PATH], name[32], cpkp[MAX_PATH];
+    path_join(dir, MAX_PATH, g_root, L"game\\data\\launcher\\fondos");
+    _snwprintf(name, 32, L"load_%02d.png", n - 1);
+    path_join(out, MAX_PATH, dir, name);
+    if (file_exists(out)) return 1;
+    path_join(cpkp, MAX_PATH, g_root, DATA_CPK);
+    FILE *f = _wfopen(cpkp, L"rb");
+    if (!f) return 0;
+    cpk c;
+    cpk_entry e;
+    char an[32];
+    snprintf(an, sizeof an, "load_%02d.png", n - 1);
+    uint8_t *png = cpk_open(f, &c) && cpk_find(&c, an, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL;
+    if (png) {
+        mkdirs(dir);
+        FILE *o = _wfopen(out, L"wb");
+        if (o) { fwrite(png, 1, e.size, o); fclose(o); }
+        free(png);
+    }
+    cpk_close(&c);
+    fclose(f);
+    return png && file_exists(out);
+}
+
+static int load_screens_available(void) {
+    wchar_t p[MAX_PATH];
+    path_join(p, MAX_PATH, g_root, DATA_CPK);
+    return file_exists(p);
+}
+
 static void build_background(void) {
     wchar_t pic[MAX_PATH], ico[MAX_PATH];
     path_join(pic, MAX_PATH, g_root, L"game\\data\\launcher\\PIC1.PNG");
@@ -1895,7 +1978,17 @@ static void build_background(void) {
     if (!file_exists(pic)) path_join(pic, MAX_PATH, g_root, L"game\\jp\\PSP_GAME\\PIC1.PNG");   /* ya extraída */
     if (!file_exists(ico)) path_join(ico, MAX_PATH, g_root, L"game\\jp\\PSP_GAME\\ICON0.PNG");
     int iw = 0, ih = 0;
-    uint32_t *img = load_image(pic, &iw, &ih);
+    uint32_t *img = NULL;
+    int n = g_settings.background;
+    if (n < 0) { if (!g_bg_random) g_bg_random = 1 + rand() % LOAD_SCREENS; n = g_bg_random; }
+    wchar_t load[MAX_PATH];
+    if (n > 0 && load_screen_file(n, load) && (img = load_image(load, &iw, &ih)) && iw == 512 && ih == 512) {
+        for (int y = 0; y < 272; y++) memmove(img + y * 480, img + (y + 120) * 512 + 16, 480 * 4);   /* recorta la pantalla */
+        iw = 480; ih = 272;
+    } else {
+        free(img);
+        img = load_image(pic, &iw, &ih);
+    }
     g_has_art = img != NULL;
     free(g_icon);
     g_icon = load_image(ico, &g_icon_w, &g_icon_h);
@@ -1961,7 +2054,7 @@ static void draw_glyph(surf *s, int cx, int cy, int glyph, float size, uint32_t 
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[20]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
@@ -2058,7 +2151,8 @@ static void layout(void) {
     add_widget(W_BUTTON, A_PREPARE, 52, 336, 332, 42);
     add_widget(W_BUTTON, A_PICK, 52, 388, 162, 38);
     add_widget(W_BUTTON, A_SAVES, 222, 388, 162, 38);
-    add_widget(W_SELECT, A_LANG, 600, 258, 316, 30);
+    add_widget(W_SELECT, A_LANG, 600, 224, 316, 30);
+    add_widget(W_SELECT, A_BG, 600, 258, 316, 30);
     add_widget(W_SELECT, A_RENDER, 600, 294, 316, 30);
     add_widget(W_SELECT, A_SCALE, 600, 328, 316, 30);
     add_widget(W_SELECT, A_WINDOW, 600, 362, 316, 30);
@@ -2078,6 +2172,7 @@ static int enabled(int id) {
     if (g_busy && id == A_UPDATE) return 0;
     if (id == A_PLAY) return game_ready();
     if (id == A_PREPARE) return g_iso_path[0] != 0;
+    if (id == A_BG) return load_screens_available();
     return 1;
 }
 
@@ -2085,6 +2180,10 @@ static void select_text(int id, wchar_t *out) {
     const wchar_t *const WIN[] = { T(L"Ventana"), T(L"Sin bordes"), T(L"Pantalla completa") };
     switch (id) {
     case A_RENDER: wcscpy(out, g_settings.software ? T(L"Software (sin GPU)") : L"OpenGL 3.3"); break;
+    case A_BG:
+        if (g_settings.background > 0) _snwprintf(out, 64, T(L"Pantalla de carga %d"), g_settings.background);
+        else wcscpy(out, g_settings.background < 0 ? T(L"Pantalla de carga al azar") : T(L"Portada del juego"));
+        break;
     case A_SCALE: _snwprintf(out, 64, L"%dx  ·  %d×%d", g_settings.scale, 480 * g_settings.scale, 272 * g_settings.scale); break;
     case A_WINDOW: wcscpy(out, WIN[g_settings.window_mode]); break;
     case A_LANG: { const int li = lang_index(); wcsncpy(out, li ? g_lang_name[li - 1] : T(L"Japonés (original)"), 63); out[63] = 0; break; }
@@ -2093,7 +2192,7 @@ static void select_text(int id, wchar_t *out) {
 }
 
 static const wchar_t *select_label(int id) {
-    return id == A_RENDER ? T(L"Gráficos") : id == A_SCALE ? T(L"Resolución") : id == A_LANG ? T(L"Idioma") : T(L"Pantalla");
+    return id == A_RENDER ? T(L"Gráficos") : id == A_SCALE ? T(L"Resolución") : id == A_LANG ? T(L"Idioma") : id == A_BG ? T(L"Fondo") : T(L"Pantalla");
 }
 
 static void draw_button(surf *s, const widget *w, int i) {
@@ -2217,9 +2316,9 @@ static void paint(HDC out) {
     text(s, g_f_txt, C_WHITE, 52, 456, 332, 48, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
 
     /* panel de opciones */
-    fill_rrect(s, 580, 218, 356, 298, 22, C_NAVY, 175);
-    stroke_rrect(s, 580, 218, 356, 298, 22, C_TEAL, 70, 1);
-    text(s, g_f_btn, C_WHITE, 600, 226, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"Opciones"));
+    fill_rrect(s, 580, 184, 356, 332, 22, C_NAVY, 175);
+    stroke_rrect(s, 580, 184, 356, 332, 22, C_TEAL, 70, 1);
+    text(s, g_f_btn, C_WHITE, 600, 192, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"Opciones"));
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
         if (w->kind == W_SELECT) draw_select(s, w, i);
@@ -2236,7 +2335,7 @@ static void paint(HDC out) {
             text(s, g_f_small, C_GREY, 594, 74 + row * 17, 330, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
     }
     if (!g_has_art && !g_show_dlc && !g_show_ctl)
-        text(s, g_f_small, C_GREY, 580, 196, 356, 18, DT_RIGHT | DT_SINGLELINE, T(L"Al elegir tu ISO se mostrará su arte"));
+        text(s, g_f_small, C_GREY, 580, 162, 356, 18, DT_RIGHT | DT_SINGLELINE, T(L"Al elegir tu ISO se mostrará su arte"));
     if (g_show_dlc) draw_dlc(s);
     if (g_show_ctl) draw_ctl(s);
 
@@ -2581,6 +2680,13 @@ static void click(int i, int mx) {
         if (g_show_dlc && !g_dlc_busy) { dlc_lib_scan(); g_dlc_scroll = 0; }
         break;
     case A_PREPARE:
+        /* ya al día: no se rehace nada salvo que se pida (para reparar una instalación rota) */
+        if (prepare_up_to_date() &&
+            MessageBoxW(g_wnd, T(L"Tu juego ya está preparado y al día: no hace falta hacer nada.\n\n¿Prepararlo otra vez desde cero de todos modos? (Tarda unos minutos.)"),
+                        APP_TITLE, MB_YESNO | MB_ICONINFORMATION | MB_DEFBUTTON2) != IDYES) {
+            set_status(T(L"Tu juego ya está preparado y al día. ¡Pulsa JUGAR!"));
+            break;
+        }
         if (InterlockedCompareExchange(&g_busy, 1, 0) == 0) {
             for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
             g_nlines = 0; g_step = 1; g_show_log = 1;
@@ -2588,6 +2694,14 @@ static void click(int i, int mx) {
             CloseHandle(CreateThread(NULL, 0, prepare_thread, NULL, 0, NULL));
         }
         break;
+    case A_BG: {
+        const int v = g_settings.background, idx = v == 0 ? 0 : v < 0 ? 1 : v + 1, next = (idx + (left_half ? LOAD_SCREENS + 1 : 1)) % (LOAD_SCREENS + 2);
+        g_settings.background = next == 0 ? 0 : next == 1 ? -1 : next - 1;
+        g_bg_random = 0;   /* «al azar» vuelve a sortear */
+        save_options();
+        build_background();
+        break;
+    }
     case A_LANG: {
         /* da la vuelta (japonés → … → último → japonés); instalar otra traducción es arrastrarla a la ventana */
         const int li = (lang_index() + (left_half ? g_nlangs : 1)) % (g_nlangs + 1);
@@ -3116,6 +3230,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         logf_(L"%s %s %hs", g_update_tag, g_update_url, g_update_sha);
         return !wcsncmp(args, L"--update-check", 14) ? 0 : update_install() ? 0 : 1;
     }
+    /* Modo de prueba: launcher --prepared dice si «Preparar juego» tendría algo que hacer (0 al día, 1 no). */
+    if (args && !wcsncmp(args, L"--prepared", 10)) { recall_iso(); return prepare_up_to_date() ? 0 : 1; }
     /* Modo de prueba: launcher --relink vuelve a enlazar si el runtime cambió (lo que hace JUGAR). Código 2 = no hacía falta. */
     if (args && !wcsncmp(args, L"--relink", 8)) return !sdk_changed() ? 2 : compile_game() && !sdk_changed() ? 0 : 1;
     /* Modo de prueba: launcher --lang-update rehace los idiomas incluidos desactualizados (lo que hace JUGAR). */
@@ -3154,6 +3270,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         if (argc == 4 && !wcscmp(argv[3], L"registro")) { g_show_log = 1; log_fill_idle(); }
         if (argc == 4 && !wcscmp(argv[3], L"dlc")) { g_show_dlc = 1; dlc_lib_scan(); }
         if (argc == 4 && !wcscmp(argv[3], L"controles")) { g_show_ctl = 1; g_ctl_wait = 4; }
+        if (argc == 4 && !wcsncmp(argv[3], L"fondo", 5)) { g_settings.background = _wtoi(argv[3] + 5); build_background(); }
         if (argc == 4 && !wcscmp(argv[3], L"actualizar")) { wcscpy(g_update_tag, L"v9.9"); layout(); }
         if (argc == 4 && !wcscmp(argv[3], L"foco")) {   /* JUGAR → derecha (Idioma) → abajo ×5 (Suavizado) → abajo (Volumen) → A (edición) */
             nav_move(0, 1); nav_move(1, 0); for (int k = 0; k < 5; k++) nav_move(0, 1);

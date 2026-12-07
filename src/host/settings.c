@@ -56,9 +56,11 @@ void settings_save(const char *data_dir) {
         "# cuadrado, triángulo, L, R, START, SELECT. Teclas: código virtual de Windows. Mando: bits de los\n"
         "# botones con la numeración de SDL3 (21 y 22 son los gatillos). 0 = ninguno.\n"
         "teclas = %s\n"
-        "mando = %s\n",
+        "mando = %s\n"
+        "# Fondo del launcher: 0 portada, -1 una pantalla de carga al azar, 1 a 32 esa pantalla de carga.\n"
+        "fondo = %d\n",
         g_settings.software ? "software" : "gl", g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
-        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.lang, keys, pads);
+        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.lang, keys, pads, g_settings.background);
     fclose(f);
 }
 
@@ -97,6 +99,7 @@ static void apply(const char *key, const char *val) {
             if (key[0] == 't') g_settings.keys[i] = (int)(v[i] & 0xFF);
             else g_settings.pads[i] = v[i] & 0x7FFFFFu;   /* 23 bits: los 21 botones de SDL y los gatillos */
     }
+    else if (!strcmp(key, "fondo")) g_settings.background = clampi(atoi(val), -1, 32);
     else if (!strcmp(key, "idioma")) snprintf(g_settings.lang, sizeof g_settings.lang, "%s", val);
     else fprintf(stderr, "[ajustes] clave desconocida: %s\n", key);
 }

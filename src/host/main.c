@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#include <shellapi.h>
 
 #include "audio_out.h"
 #include "settings.h"
@@ -486,6 +487,23 @@ static unsigned __stdcall watchdog(void *arg) {
 int main(int argc, char **argv) {
     if (argc < 4) {
         fprintf(stderr, "uso: %s <eboot.elf> <carpeta del disco> <carpeta de datos> [segundos]\n", argv[0]);
+        /* Abierto con doble clic: la terminal es solo suya, así que se esconde y se abre el launcher, que
+         * es quien sabe qué EBOOT, disco y carpeta de datos tocan. Desde una terminal, solo el uso. */
+        DWORD procs[2];
+        if (GetConsoleProcessList(procs, 2) == 1) {
+            ShowWindow(GetConsoleWindow(), SW_HIDE);
+            char dir[MAX_PATH], exe[MAX_PATH + 64];
+            GetModuleFileNameA(NULL, dir, MAX_PATH);
+            char *slash = strrchr(dir, '\\');
+            if (slash) *slash = 0;
+            /* paquete: <raíz>\build\game\diva_extend.exe → <raíz>\DivaExtendRecomp.exe; desarrollo: al lado */
+            snprintf(exe, sizeof exe, "%s\\..\\..\\DivaExtendRecomp.exe", dir);
+            if (GetFileAttributesA(exe) == INVALID_FILE_ATTRIBUTES) snprintf(exe, sizeof exe, "%s\\diva_launcher.exe", dir);
+            if ((INT_PTR)ShellExecuteA(NULL, "open", exe, NULL, NULL, SW_SHOWNORMAL) <= 32)
+                MessageBoxA(NULL, "Abre DivaExtendRecomp.exe para jugar: este archivo es el motor del juego y lo lanza el launcher.\n\n"
+                                  "Open DivaExtendRecomp.exe to play: this file is the game engine, started by the launcher.",
+                            "DivaExtendRecomp", MB_ICONINFORMATION);
+        }
         return 2;
     }
     setvbuf(stderr, NULL, _IONBF, 0);

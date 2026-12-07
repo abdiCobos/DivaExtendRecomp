@@ -180,6 +180,28 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: «Preparar juego» no rehace nada si ya está al día
+
+- **Antes:** cada clic repetía los 6 pasos. El paso 5 vuelve a escribir todo el C generado y, al tener fecha nueva, el paso 6 lo recompilaba entero: varios minutos para nada.
+- **Huella:** al terminar se guarda `build\prepared.txt` con la ISO (ruta, tamaño y fecha; no el SHA1, que lee 1 GB), el SHA256 de la lista de hooks y el de `allegrexrecomp`. Son lo único que decide el C generado. El runtime no va aquí: si cambia, JUGAR vuelve a enlazar (`sdk.txt`).
+- **Al pulsar «Preparar juego» con la huella igual y el juego listo:** un aviso dice que ya está al día y no hace nada. Ofrece rehacerlo desde cero (con «No» por defecto), por si una instalación quedó rota.
+- **Modo de prueba:** `--prepared` devuelve 0 si está al día y 1 si no.
+
+## 2026-12-07: diva_extend.exe sin argumentos abre el launcher
+
+- Con doble clic, `diva_extend.exe` mostraba su uso en una terminal y se cerraba. Parecía roto.
+- Ahora, si la terminal es solo suya (`GetConsoleProcessList` == 1), la esconde y abre el launcher: `..\..\DivaExtendRecomp.exe` en el paquete, o `diva_launcher.exe` al lado en desarrollo. Si no lo encuentra, un aviso en español e inglés dice que se abra `DivaExtendRecomp.exe`.
+- Desde una terminal sigue escribiendo solo el uso.
+- La terminal puede asomar un instante: el juego es de consola para que el launcher guarde su salida en `run.txt`.
+
+## 2026-12-07: fondo del launcher con las pantallas de carga
+
+- Nueva opción **Fondo** en el launcher: la portada (PIC1, como antes), una pantalla de carga al azar (se sortea cada vez que se abre) o una de las 32.
+- Las pantallas son `load_00.png` a `load_31.png` de `Diva2ExData.cpk`: texturas indexadas de 512×512 con la pantalla de 480×272 en (16, 120).
+- El launcher saca de tu copia la que se elige, a `game\data\launcher\fondos\` (fuera de git), y la recorta al dibujarla.
+- Se guarda en `settings.ini` como `fondo` (0 portada, -1 al azar, 1..32). El juego ignora esa clave.
+- El panel de opciones crece 34 px hacia arriba para la fila nueva. La opción se desactiva mientras no haya juego preparado.
+
 ## 2026-12-07: el launcher se maneja con el mando
 
 - **Lectura del mando:**

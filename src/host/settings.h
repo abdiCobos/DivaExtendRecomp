@@ -20,6 +20,7 @@ typedef struct {
      * numeración de SDL3; 21 = gatillo izquierdo, 22 = derecho). 0 = ninguno. */
     int keys[DIVAEX_BUTTONS];
     unsigned pads[DIVAEX_BUTTONS];
+    int background;    /* fondo del launcher: 0 portada (PIC1), -1 una pantalla de carga al azar, 1..32 esa pantalla */
 } divaex_settings;
 
 /* Los controles de siempre (teclado Z X A S, cruceta, L1/L2, R1/R2...). */
