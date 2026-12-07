@@ -180,6 +180,21 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: CPK virtual: un idioma ocupa unos MB en vez de 514
+
+- **Antes:** cada idioma incluido (`en`, `es-MX`) tenía su copia de `Diva2ExData.cpk` (514 MB, más los sustitutos) solo para cambiar la fuente y unas 60 imágenes.
+- **Ahora:** en `game\lang\<código>\disc\` el CPK es un enlace duro al japonés y a su lado va `Diva2ExData.cpk.divaex`, de 12 MB (`en`) o 16 MB (`es-MX`). Lleva dos tramos: la tabla TOC nueva y lo que se añade tras el final original.
+- **Quién lo lee:** el host. Registra el gancho `psp_io_set_open_hook`, que psprecomp ya tenía. Al abrir un archivo del disco para leer, si hay un `<archivo>.divaex` al lado, el juego ve el archivo con esos tramos cambiados (`src/host/overlay.c`). No hizo falta parchear el runtime.
+- **Si no cuadra:** si el parche se hizo para otro original (otro tamaño), se ignora y el juego lee el japonés tal cual.
+- **Lo escribe** `cpk_write_overlay` (`src/lang/cpk.c`), con la misma colocación que `cpk_replace`. Rehacer los dos idiomas tarda 1,5 s; antes había que copiar 1 GB.
+- **Al actualizar:** JUGAR rehace los idiomas (el launcher es más nuevo que su `lang.ini`), borra la copia vieja y deja el parche, así que se recuperan ~1 GB solos. El juego se vuelve a enlazar porque cambió el host (`sdk.txt`).
+- **Probado:**
+  - Leído a través del parche, cada idioma es idéntico byte a byte a la copia completa que hacía la versión anterior (`test_png --overlay`: 525 989 888 y 529 557 504 bytes).
+  - `test_png` prueba el lector con un original pequeño: todas las posiciones y largos, el tramo dentro del archivo y el que lo alarga, y un parche que no corresponde.
+  - Con `PSPRECOMP_TRACE_IO=1`, el juego en español abre `Diva2ExData.cpk` como «provided» y arranca.
+  - El usuario lo vio en el juego: los acentos y las imágenes traducidas se ven bien.
+- **La traducción de terceros** (`Project_Diva_Extend__Spanish_v3`, de un xdelta) no cambia: sigue con su copia.
+
 ## 2026-12-07: «Preparar juego» no rehace nada si ya está al día
 
 - **Antes:** cada clic repetía los 6 pasos. El paso 5 vuelve a escribir todo el C generado y, al tener fecha nueva, el paso 6 lo recompilaba entero: varios minutos para nada.
@@ -275,9 +290,7 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 
 - **Miniatura gris del contenido extra:** es de diseño. Los `.EDAT` de canciones de DIVA 2nd (p. ej. `B/B010.EDAT`, 36 archivos) traen chart (`*.dsc`), audio (`*.aix`), modelos y animaciones (`*.igb`), letra y la tarjeta de inicio `901_start.png`, pero ninguna miniatura para la lista de canciones. El juego pone la predeterminada.
 - **A3 (importar sin el menú del juego):** sigue en espera. Es un proyecto aparte, no un pendiente pequeño: la única vía segura es llamar a la rutina del juego (`0x0896291C`) sin su pantalla.
-- **514 MB por idioma** (la copia de `Diva2ExData.cpk`): se podría evitar con un CPK «virtual».
-  - **Diseño:** el runtime, al leer ese archivo, serviría el japonés original salvo dos tramos: la tabla TOC, tomada de un archivo pequeño del idioma, y lo que pase del final original, los sustitutos.
-  - **Coste:** son unos pocos MB en vez de 514. Exige tocar `sceIo*` de psprecomp para archivos del disco, así que queda para cuando el espacio importe (Android).
+- **514 MB por idioma** (la copia de `Diva2ExData.cpk`): se podría evitar con un CPK «virtual». **Hecho el 2026-12-07**, sin tocar psprecomp (ver arriba).
 
 ## 2026-12-02: idiomas incluidos en el launcher (B3.6)
 

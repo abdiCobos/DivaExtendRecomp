@@ -53,7 +53,7 @@ add_executable(test_lang src/lang/test_lang.c src/lang/lang.c)
 add_test(NAME lang COMMAND test_lang)
 add_executable(test_font src/lang/test_font.c src/lang/font.c src/lang/lang.c)
 add_test(NAME font COMMAND test_font)
-add_executable(test_png src/lang/test_png.c src/lang/png.c src/lang/cpk.c src/lang/image.c)
+add_executable(test_png src/lang/test_png.c src/lang/png.c src/lang/cpk.c src/lang/image.c src/host/overlay.c)
 add_test(NAME png COMMAND test_png)
 
 # C generado desde tu EBOOT: nunca va a git.
@@ -79,7 +79,7 @@ if(DIVAEX_GEN)
     endif()
 
     function(divaex_game name)
-        add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c ${DIVAEX_ICON_RES}
+        add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c ${DIVAEX_ICON_RES}
                        $<TARGET_OBJECTS:divaex_gen>)
         target_include_directories(${name} PRIVATE "${DIVAEX_GEN_DIR}")
         target_link_libraries(${name} PRIVATE psprecomp winmm gdi32 user32 dbghelp shell32)

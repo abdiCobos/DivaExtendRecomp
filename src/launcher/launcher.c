@@ -36,6 +36,7 @@
 #include "dlc_lib.h"
 #include "../lang/lang.h"
 #include "../lang/cpk.h"
+#include "../host/overlay.h"   /* solo el nombre del parche: lo lee el juego */
 #include "../lang/font.h"
 #include "../lang/image.h"
 #include "../lang/png.h"
@@ -1473,10 +1474,11 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
     return png;
 }
 
-/* Diva2ExData.cpk del idioma: una copia del japonés con la fuente (font01.png y font12dot_01.png)
- * redibujada con las letras de letras.txt y las imágenes de lang\<código>_imagenes.txt con su texto,
- * añadidas al final y apuntadas desde el TOC. Si `out` era un enlace duro al japonés, se borra el
- * enlace, nunca el original. */
+/* Diva2ExData.cpk del idioma: el japonés (enlazado por link_tree) más el parche `out`.divaex, que el
+ * juego superpone al leerlo (src/host/overlay.c): el TOC nuevo y, tras el final, la fuente (font01.png y
+ * font12dot_01.png) redibujada con las letras de letras.txt y las imágenes de lang\<código>_imagenes.txt
+ * con su texto. `out` se borra: era la copia de 514 MB de versiones anteriores, o un enlace duro al
+ * japonés (se borra el enlace, nunca el original). */
 static int build_lang_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_letters *letters, const wchar_t *code) {
     static const struct { const char *name; int cw, ch; } FONTS[] = { { "font01.png", 8, 16 }, { "font12dot_01.png", 6, 12 } };
     enum { NF = sizeof FONTS / sizeof FONTS[0], MAX_ITEMS = 512, MAX_FILES = 128 };
@@ -1535,22 +1537,20 @@ static int build_lang_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_
         i = j;
     }
     if (nitems) logf_(L"  imágenes: %d archivos con texto redibujado.", nrep - NF);
-    cpk_close(&c);
-    fclose(f);
-    f = NULL;
-
+    /* sin copiar los 514 MB: el japonés enlazado (link_tree) y a su lado el parche que el juego
+     * superpone al leerlo (src/host/overlay.c). La copia de versiones anteriores se borra. */
     DeleteFileW(out);
-    if (!CopyFileW(jp_cpk, out, FALSE)) { logf_(L"ERROR: no se pudo copiar %s.", jp_cpk); goto done; }
-    f = _wfopen(out, L"r+b");
-    if (!f || !cpk_open(f, &c)) goto done;
-    for (int i = 0; i < nrep; i++)
-        if (!cpk_replace(f, &c, name[i], png[i], (uint32_t)png_n[i])) { logf_(L"ERROR: no se pudo escribir %hs.", name[i]); goto done; }
-    ok = cpk_write_toc(f, &c);
+    wchar_t ov[MAX_PATH];
+    swprintf(ov, MAX_PATH, L"%ls" OVERLAY_EXT_W, out);
+    FILE *of = _wfopen(ov, L"wb");
+    ok = of && cpk_write_overlay(f, &c, nrep, name, png, png_n, of);
+    if (of && fclose(of)) ok = 0;
+    if (!ok) logf_(L"ERROR: no se pudo escribir %s.", ov);
 done:
     cpk_close(&c);
     if (f) fclose(f);
     for (int i = 0; i < nrep; i++) free(png[i]);
-    if (!ok) DeleteFileW(out);   /* link_tree volverá a enlazar el japonés */
+    if (!ok) { swprintf(ov, MAX_PATH, L"%ls" OVERLAY_EXT_W, out); DeleteFileW(ov); }   /* queda el japonés tal cual */
     return ok;
 }
 

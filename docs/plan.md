@@ -108,6 +108,17 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
 
 Una capa de archivos sustitutos sobre el disco (la misma de B1): charts, modelos, texturas y pantallas de carga de la comunidad, con activar o desactivar y orden de prioridad, como DivaModManager (Mega Mix+, GPL-3.0: solo ideas, nada de código).
 
+- **D0. ✅ CPK virtual** (2026-12-07): junto a un archivo del disco puede ir `<archivo>.divaex`, un parche de tramos que el host superpone al leerlo (`src/host/overlay.c`, con el gancho de E/S que ya tenía psprecomp). Los idiomas lo usan para `Diva2ExData.cpk`: 12–16 MB en vez de una copia de ~520 MB. Es la base de los mods: un mod sería otro parche sobre el mismo CPK.
+
+## Fase E. Opciones gráficas
+
+Lo pidió la comunidad en Reddit (2026-12-07): «más opciones gráficas y filtro de texturas». Hoy hay renderizador, resolución de 1× a 8×, pantalla y «Suavizado». Este último solo filtra la imagen final al escalarla; las texturas usan el filtro que pide el juego, como en la PSP. Cada opción va en el panel del launcher y en `settings.ini`. Como tocan `render_gl.c`, van en un parche nuevo de psprecomp (`patches/`), como el de VSync.
+
+- **E1. Filtro de texturas:** «Como el juego», «Lineal (suave)» o «Píxel (nítido)». Se aplica donde el renderizador ya elige el filtro de cada textura (`GL_TEXTURE_MIN/MAG_FILTER`).
+- **E2. Filtrado anisotrópico** (desactivado, 2×, 4×, 8× o 16×): el suelo y el escenario vistos en ángulo. Necesita la extensión `GL_EXT_texture_filter_anisotropic`; si la gráfica no la tiene, la opción no hace nada.
+- **E3. Antialiasing MSAA** (desactivado, 2×, 4× u 8×): los bordes de los modelos. Es el más delicado, porque el juego dibuja en búferes intermedios que se copian y se leen como texturas. Hay que resolver el MSAA antes de cada lectura.
+- **E4. Escalado de texturas tipo xBRZ:** por ahora no. Es el más caro y subir la resolución ya da casi toda la nitidez.
+
 ## Orden propuesto
 
 1. A0 y B0, que son investigación corta.
@@ -115,6 +126,7 @@ Una capa de archivos sustitutos sobre el disco (la misma de B1): charts, modelos
 3. A1 (DLC).
 4. B1 y B2 (idiomas).
 5. D (mods) y B3 (nuestra traducción).
-6. Android.
+6. E1–E3 (opciones gráficas).
+7. Android.
 
 **Sigue pendiente de Windows:** Ad hoc (necesita red) y empaquetar el launcher para otros PC.

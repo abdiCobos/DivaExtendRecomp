@@ -36,5 +36,8 @@ uint8_t *cpk_read(FILE *f, const cpk_entry *e);
  * TOC en memoria hacia allí. Después, cpk_write_toc. */
 int cpk_replace(FILE *f, cpk *c, const char *name, const uint8_t *data, uint32_t len);
 int cpk_write_toc(FILE *f, const cpk *c);
+/* Lo mismo sin copiar el CPK: escribe en `out` el parche que lee src/host/overlay.c (el TOC nuevo y
+ * los sustitutos tras el final de `f`). `f` no se toca. */
+int cpk_write_overlay(FILE *f, cpk *c, int n, const char *const name[], uint8_t *const data[], const size_t len[], FILE *out);
 
 #endif

@@ -3,10 +3,12 @@
  *   test_png                            PNG pequeño con los cinco filtros (ctest)
  *   test_png <in.png> <out.raw>         lee un PNG real y lo vuelca como scripts/fontraw.py, para comparar
  *   test_png --cpk <archivo.cpk> <nombre> <out>   saca un archivo de un CPK
+ *   test_png --overlay <original> <copia>         compara el original leído con su .divaex y una copia
  */
 #include "cpk.h"
 #include "image.h"
 #include "png.h"
+#include "../host/overlay.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +32,59 @@ static uint8_t *slurp(const char *path, size_t *n) {
     return b;
 }
 
+/* Lee todo `path` a través de su parche, en trozos de largo impar, y lo compara con `copy`. */
+static int overlay_vs_copy(const char *path, const char *copy) {
+    overlay *o = overlay_open(path);
+    FILE *c = fopen(copy, "rb");
+    if (!o || !c) { printf("no se pudo abrir\n"); return 1; }
+    static uint8_t a[1 << 20], b[1 << 20];
+    uint64_t pos = 0;
+    size_t n = 4093;
+    for (;;) {
+        const size_t ga = overlay_read(o, pos, a, n), gb = fread(b, 1, n, c);
+        if (ga != gb || memcmp(a, b, ga)) { printf("distinto cerca de 0x%llX\n", (unsigned long long)pos); return 1; }
+        if (!ga) break;
+        pos += ga;
+        n = n * 7 % (sizeof a - 1) + 1;
+    }
+    printf("iguales: %llu bytes\n", (unsigned long long)pos);
+    return pos != overlay_size(o);
+}
+
+/* Un original de 100 bytes con dos tramos: uno dentro (10..14) y otro que lo alarga hasta 130. */
+static void test_overlay(void) {
+    const char *orig = "test_overlay.bin", *ov = "test_overlay.bin" OVERLAY_EXT;
+    uint8_t want[130];
+    FILE *f = fopen(orig, "wb");
+    for (int i = 0; i < 100; i++) { want[i] = (uint8_t)(i * 3); fputc(want[i], f); }
+    fclose(f);
+    f = fopen(ov, "wb");
+    const uint64_t head[2] = { 100, 130 }, ranges[4] = { 10, 5, 100, 30 };
+    const uint32_t nr = 2;
+    fwrite("DIVAEXOV", 1, 8, f); fwrite(head, 8, 2, f); fwrite(&nr, 4, 1, f); fwrite(ranges, 8, 4, f);
+    for (int i = 0; i < 35; i++) { const uint8_t v = (uint8_t)(200 + i); want[i < 5 ? 10 + i : 95 + i] = v; fputc(v, f); }
+    fclose(f);
+    overlay *o = overlay_open(orig);
+    CHECK(o && overlay_size(o) == 130);
+    int good = 1;
+    for (int pos = 0; o && pos <= 130; pos++)
+        for (int n = 1; n <= 40; n++) {
+            uint8_t got[40];
+            const int exp = pos + n > 130 ? 130 - pos : n;
+            good &= (int)overlay_read(o, (uint64_t)pos, got, (size_t)n) == exp && !memcmp(got, want + pos, (size_t)exp);
+        }
+    CHECK(good);
+    if (o) overlay_close(o);
+    /* hecho para otro original: se ignora */
+    f = fopen(orig, "ab"); fputc(0, f); fclose(f);
+    o = overlay_open(orig);
+    CHECK(!o);
+    remove(orig);
+    remove(ov);
+}
+
 int main(int argc, char **argv) {
+    if (argc == 4 && !strcmp(argv[1], "--overlay")) return overlay_vs_copy(argv[2], argv[3]);
     if (argc == 5 && !strcmp(argv[1], "--cpk")) {
         FILE *f = fopen(argv[2], "rb");
         cpk c;
@@ -92,6 +146,7 @@ int main(int argc, char **argv) {
     char *widened = lang_layout_widen(log, strlen(log), texts, 2, &ln);
     const char *want = "menu/menu_help_01.png\r\n512 * 128\r\n2\r\nhp01_a.png 0 0 71 11\r\nhp01_b.png 94 0 38 11\r\n";
     CHECK(widened && ln == strlen(want) && !memcmp(widened, want, ln));
+    test_overlay();
     printf(fails ? "test_png: %d fallos\n" : "test_png: bien\n", fails);
     return fails != 0;
 }

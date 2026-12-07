@@ -25,6 +25,7 @@
 #include <shellapi.h>
 
 #include "audio_out.h"
+#include "overlay.h"
 #include "settings.h"
 #include "sampler.h"
 
@@ -484,6 +485,18 @@ static unsigned __stdcall watchdog(void *arg) {
     }
 }
 
+/* Un archivo del disco con su parche al lado (el CPK de un idioma, ver overlay.h) se lee a través de él. */
+static int open_overlay(const char *guest, const char *host, psp_io_virtual *out) {
+    (void)guest;
+    overlay *o = overlay_open(host);
+    if (!o) return 0;
+    out->size = overlay_size(o);
+    out->ctx = o;
+    out->read = overlay_read;
+    out->close = overlay_close;
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 4) {
         fprintf(stderr, "uso: %s <eboot.elf> <carpeta del disco> <carpeta de datos> [segundos]\n", argv[0]);
@@ -537,6 +550,7 @@ int main(int argc, char **argv) {
     psp_io_set_root(argv[3]);
     psp_savedata_set_event_handler(on_savedata_event);
     psp_io_set_disc_root(argv[2]);
+    psp_io_set_open_hook(open_overlay);
     psp_recomp_register();
     fprintf(stderr, "[host] módulo 0x%08X..0x%08X  entry 0x%08X  gp 0x%08X  %d constructores  %u funciones\n",
             m.base, m.mem_end, m.entry, m.gp, m.nctors, psp_dispatch_count());

@@ -161,14 +161,18 @@ uint8_t *cpk_read(FILE *f, const cpk_entry *e) {
     return b;
 }
 
+static void point(cpk *c, const cpk_entry *e, uint64_t off, uint32_t len) {
+    const uint64_t value[3] = { off - c->base, len, len };
+    for (int i = 0; i < 3; i++) put_be(c->toc + e->at[i], value[i], TYPE_SIZE[e->type[i]]);
+}
+
 int cpk_replace(FILE *f, cpk *c, const char *name, const uint8_t *data, uint32_t len) {
     cpk_entry e;
     if (!cpk_find(c, name, &e) || fseek(f, 0, SEEK_END)) return 0;
     const uint64_t end = (uint64_t)ftell(f), off = (end + c->align - 1) / c->align * c->align;
     for (uint64_t i = end; i < off; i++) fputc(0, f);
     if (fwrite(data, 1, len, f) != len) return 0;
-    const uint64_t value[3] = { off - c->base, len, len };
-    for (int i = 0; i < 3; i++) put_be(c->toc + e.at[i], value[i], TYPE_SIZE[e.type[i]]);
+    point(c, &e, off, len);
     /* el archivo termina alineado, como el original */
     const uint64_t now = (uint64_t)ftell(f), pad = (now + c->align - 1) / c->align * c->align - now;
     for (uint64_t i = 0; i < pad; i++) fputc(0, f);
@@ -182,5 +186,38 @@ int cpk_write_toc(FILE *f, const cpk *c) {
     if (c->encrypted) utf_xor(b, c->toc_len);
     const int ok = !fseek(f, (long)(c->toc_off + 0x10), SEEK_SET) && fwrite(b, 1, c->toc_len, f) == c->toc_len;
     free(b);
+    return ok;
+}
+
+int cpk_write_overlay(FILE *f, cpk *c, int n, const char *const name[], uint8_t *const data[], const size_t len[], FILE *out) {
+    if (fseek(f, 0, SEEK_END)) return 0;
+    const uint64_t size = (uint64_t)ftell(f);
+    uint64_t end = size;
+    uint8_t *tail = NULL;
+    /* los sustitutos, como los dejaría cpk_replace al final de una copia */
+    for (int i = 0; i < n; i++) {
+        cpk_entry e;
+        const uint64_t off = (end + c->align - 1) / c->align * c->align,
+                       next = (off + len[i] + c->align - 1) / c->align * c->align;
+        uint8_t *t = cpk_find(c, name[i], &e) ? realloc(tail, (size_t)(next - size)) : NULL;
+        if (!t) { free(tail); return 0; }
+        tail = t;
+        memset(tail + (end - size), 0, (size_t)(next - end));
+        memcpy(tail + (off - size), data[i], len[i]);
+        point(c, &e, off, (uint32_t)len[i]);
+        end = next;
+    }
+    uint8_t *toc = malloc(c->toc_len);
+    if (!toc) { free(tail); return 0; }
+    memcpy(toc, c->toc, c->toc_len);
+    if (c->encrypted) utf_xor(toc, c->toc_len);
+    /* formato en src/host/overlay.h: dos tramos, el TOC y lo añadido al final */
+    const uint32_t nr = 2;
+    const uint64_t head[] = { size, end }, ranges[] = { c->toc_off + 0x10, c->toc_len, size, end - size };
+    const int ok = fwrite("DIVAEXOV", 1, 8, out) == 8 && fwrite(head, 8, 2, out) == 2 && fwrite(&nr, 4, 1, out) == 1 &&
+                   fwrite(ranges, 8, 4, out) == 4 && fwrite(toc, 1, c->toc_len, out) == c->toc_len &&
+                   fwrite(tail ? tail : toc, 1, (size_t)(end - size), out) == end - size;
+    free(toc);
+    free(tail);
     return ok;
 }
