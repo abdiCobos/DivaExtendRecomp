@@ -180,6 +180,28 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: el juego arranca nativo en Linux (Fase F, hito F2)
+
+- **Entorno:** WSL2 con Ubuntu 26.04 y WSLg (OpenGL 4.5 por llvmpipe, sonido por PulseAudio), con gcc, Ninja, `libsdl3-dev` 3.4.2 y las cabeceras de FFmpeg 8.0 (`avcodec 62`, la misma serie de DLL que en Windows).
+- **Runtime (psprecomp, parche `0022`):**
+  - `include/psprecomp/port.h`: en Windows solo incluye `windows.h`; en Linux da lo poco de Win32 que usa el runtime (tiempos, `Sleep`, atómicos, secciones críticas con pthread, `MoveFileExA`).
+  - `window.c`: nueva rama `PSPRECOMP_SDL` con una ventana SDL3 en su propio hilo. El teclado se traduce de los códigos virtuales de Windows a SDL, así que `settings.ini` sirve igual. Mandos con `SDL_Gamepad`. F11 y Alt+Enter cambian a pantalla completa.
+  - `render_gl.c`: contexto, `SwapBuffers`, VSync y funciones de GL con SDL3 en vez de WGL.
+  - `mpeg.c`: FFmpeg con `dlopen` (`avcodec-62.dll` → `libavcodec.so.62`).
+  - CMake: en Linux busca SDL3 y OpenGL y compila el renderizador GL. Los 21 tests del runtime pasan.
+- **Host:**
+  - `main.c`: sin Win32 en Linux. El arranque corre en un hilo con pila de 64 MB, porque en Linux la del hilo principal la fija `ulimit` (8 MB).
+  - `audio_out.c`: en Linux sale por SDL3 (`SDL_OpenAudioDeviceStream` con un callback que mezcla), con bloques de 512 muestras.
+  - `sampler.c`: el perfilador por muestreo solo existe en Windows.
+- **Resultado:** con el C generado compilado por gcc, el juego arranca en WSL, pasa los logos y el aviso de autoguardado, y reproduce el vídeo de apertura con FFmpeg del sistema. El sonido sale sin cortes apreciables (8 subidas sin datos en 40 s). Con llvmpipe da ~19 flips/s; con una GPU real debería ir a 30.
+- **Windows sigue igual:** compila y arranca con los mismos cambios.
+- **Atajos pendientes:**
+  - En Linux no hay turbo con Tab.
+  - El renderizador por software no se muestra.
+  - El mensaje de GDI del render GL es un stub.
+  - SDL3 va enlazado, no cargado al vuelo.
+- **Siguiente:** F3, compilar para `x86_64-linux-gnu` con Zig desde Windows y armar el paquete de Linux.
+
 ## 2026-12-07: los vídeos del juego se ven (FFmpeg), issue #3
 
 - **Issue #3:** «pantalla negra en la intro» al dejar el juego quieto en el título. Es el vídeo de demostración (`media/movie/*.pmf`: `Opening`, `Bonus01` y `Bonus02`).

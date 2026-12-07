@@ -4,6 +4,7 @@
  * tiempo de CPU de cada hilo entre dos instantes (cpu_mark / cpu_report). */
 #include "sampler.h"
 
+#ifdef _WIN32
 #include <process.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -350,3 +351,11 @@ void sampler_dump(const char *path) {
     free(cs);
     fclose(f);
 }
+#else
+/* shortcut: el perfilador y la CPU por hilo usan dbghelp y la API de hilos de Windows; fuera de
+ * Windows no hacen nada. Hacerlos con perf o /proc si hace falta medir allí. */
+void sampler_start(void) {}
+void sampler_dump(const char *path) { (void)path; }
+void cpu_mark(void) {}
+void cpu_report(FILE *out) { (void)out; }
+#endif

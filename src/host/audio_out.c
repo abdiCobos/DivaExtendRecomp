@@ -24,11 +24,16 @@
 
 #include <psprecomp/hle.h>
 
-#include <process.h>
+#include <psprecomp/port.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <windows.h>
+#ifdef _WIN32
+#include <process.h>
+#include <mmsystem.h>
+#else
+#include <SDL3/SDL.h>
+#endif
 
 #define RATE          44100
 #define SLOTS         16
@@ -124,6 +129,7 @@ static void mix(int16_t *out, uint32_t frames) {
     }
 }
 
+#ifdef _WIN32
 static unsigned __stdcall audio_thread(void *arg) {
     HANDLE ready = (HANDLE)arg;
     psp_name_host_thread("host audio");
@@ -169,6 +175,30 @@ void audio_out_start(void) {
     HANDLE ready = CreateEventA(NULL, FALSE, FALSE, NULL);
     _beginthreadex(NULL, 0, audio_thread, ready, 0, NULL);
 }
+#else
+/* Elsewhere SDL3 asks for sound when it needs it, and gets it a buffer at a time, as waveOut does
+ * above. Small device buffers keep the delay near the Windows one. */
+static void SDLCALL feed(void *user, SDL_AudioStream *stream, int wanted, int total) {
+    (void)user; (void)total;
+    static int16_t pcm[BUFFER_FRAMES * 2];
+    for (; wanted > 0; wanted -= (int)sizeof pcm) {
+        mix(pcm, BUFFER_FRAMES);
+        SDL_PutAudioStreamData(stream, pcm, (int)sizeof pcm);
+    }
+}
+
+void audio_out_start(void) {
+    g_queue = (queue_t *)calloc(SLOTS, sizeof *g_queue);
+    if (!g_queue) return;
+    InitializeCriticalSection(&g_lock);
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
+    const SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, RATE };
+    SDL_AudioStream *s = SDL_InitSubSystem(SDL_INIT_AUDIO)
+        ? SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed, NULL) : NULL;
+    if (!s) { fprintf(stderr, "audio: could not open the sound device (%s); continuing without sound\n", SDL_GetError()); return; }
+    SDL_ResumeAudioStreamDevice(s);
+}
+#endif
 
 uint64_t audio_out_underruns(void) { return (uint64_t)g_underruns; }
 double audio_out_queued_now(void) { return (double)g_queued_now * 1000.0 / RATE; }

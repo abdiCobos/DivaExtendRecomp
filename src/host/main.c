@@ -16,13 +16,24 @@
 #include <psprecomp/module.h>
 #include <psprecomp/window.h>
 
+#ifdef _WIN32
 #include <direct.h>
 #include <process.h>
+#else
+#include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define _mkdir(dir) mkdir(dir, 0755)
+#define _strdup strdup
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <windows.h>
+#include <sys/stat.h>
+#include <psprecomp/port.h>
+#ifdef _WIN32
 #include <shellapi.h>
+#endif
 
 #include "audio_out.h"
 #include "overlay.h"
@@ -33,7 +44,7 @@
  * otra cosa. Estos dos símbolos exportados piden la dedicada a los drivers de
  * NVIDIA (Optimus) y AMD (PowerXpress). Medido en una canción con Iris Xe frente
  * a una RTX 3050: casi todo el tiempo de la GE se iba en el driver de Intel. */
-#ifndef DIVAEX_INTEGRATED_GPU   /* la variante de pruebas diva_extend_igpu no la pide */
+#if defined(_WIN32) && !defined(DIVAEX_INTEGRATED_GPU)   /* la variante de pruebas diva_extend_igpu no la pide; en Linux lo decide PRIME */
 __declspec(dllexport) unsigned long NvOptimusEnablement = 1;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #endif
@@ -104,12 +115,14 @@ static void on_dispatch_miss(uint32_t addr) {
     _Exit(3);
 }
 
+#ifdef _WIN32
 static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
     fprintf(stderr, "[host] excepción 0x%08lX en %p (pc guest 0x%08X, ra 0x%08X)\n",
             e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress,
             psp_cpu.pc, psp_cpu.r[PSP_REG_RA]);
     _Exit(4);
 }
+#endif
 
 /* Modo de prueba sin manos. DIVAEX_AUTO es una lista de pasos separados por
  * comas ("up,circle,circle"); desde el segundo 20 pulsa un botón cada 3 s durante
@@ -211,8 +224,13 @@ static void turbo_poll(void) {
     const ULONGLONG t = GetTickCount64() - g_started_ms;
     /* La tecla solo cuenta con la ventana del juego en primer plano: GetAsyncKeyState
      * es de todo el sistema, y un Tab en otra aplicación aceleraba el juego. */
+#ifdef _WIN32
     const int focused = psp_window_handle() && GetForegroundWindow() == (HWND)psp_window_handle();
-    const int want = g_turbo_fixed || (window && t >= from && t < to) || (focused && (GetAsyncKeyState(VK_TAB) & 0x8000) != 0);
+    const int tab = focused && (GetAsyncKeyState(VK_TAB) & 0x8000) != 0;
+#else
+    const int tab = 0;   /* shortcut: Tab no acelera fuera de Windows; leerlo de SDL si hace falta */
+#endif
+    const int want = g_turbo_fixed || (window && t >= from && t < to) || tab;
     if (want == g_turbo_on) return;
     g_turbo_on = want;
     psp_display_set_refresh_rate(want ? ORIGINAL_REFRESH_HZ * TURBO_FACTOR : ORIGINAL_REFRESH_HZ);
@@ -387,6 +405,9 @@ static void snap_poll(ULONGLONG elapsed) {
 /* Modo de prueba: con segundos en la línea de órdenes o DIVAEX_SHOT_MS. */
 static int g_test_mode;
 
+#ifndef _WIN32
+#define __stdcall
+#endif
 static unsigned __stdcall watchdog(void *arg) {
     (void)arg;
     const char *prof_env = getenv("DIVAEX_PROF_AT");   /* ms: cuándo empezar a contar funciones */
@@ -497,11 +518,12 @@ static int open_overlay(const char *guest, const char *host, psp_io_virtual *out
     return 1;
 }
 
-int main(int argc, char **argv) {
+static int divaex_main(int argc, char **argv) {
     if (argc < 4) {
         fprintf(stderr, "uso: %s <eboot.elf> <carpeta del disco> <carpeta de datos> [segundos]\n", argv[0]);
         /* Abierto con doble clic: la terminal es solo suya, así que se esconde y se abre el launcher, que
          * es quien sabe qué EBOOT, disco y carpeta de datos tocan. Desde una terminal, solo el uso. */
+#ifdef _WIN32
         DWORD procs[2];
         if (GetConsoleProcessList(procs, 2) == 1) {
             ShowWindow(GetConsoleWindow(), SW_HIDE);
@@ -517,6 +539,7 @@ int main(int argc, char **argv) {
                                   "Open DivaExtendRecomp.exe to play: this file is the game engine, started by the launcher.",
                             "DivaExtendRecomp", MB_ICONINFORMATION);
         }
+#endif
         return 2;
     }
     setvbuf(stderr, NULL, _IONBF, 0);
@@ -524,7 +547,9 @@ int main(int argc, char **argv) {
     g_test_mode = g_seconds != 0 || getenv("DIVAEX_SHOT_MS") != NULL;
     snprintf(g_data_dir, sizeof g_data_dir, "%s", argv[3]);
     if (getenv("DIVAEX_AUTO") && strcmp(getenv("DIVAEX_AUTO"), "0") != 0) auto_parse(getenv("DIVAEX_AUTO"));
+#ifdef _WIN32
     SetUnhandledExceptionFilter(on_crash);
+#endif
 
     char ms[1100];
     snprintf(ms, sizeof ms, "%s/ms", argv[3]);
@@ -578,9 +603,11 @@ int main(int argc, char **argv) {
             static char dir[1024];
             snprintf(dir, sizeof dir, "%s", argv[1]);
             char *slash = strrchr(dir, '\\');
+            if (!slash) slash = strrchr(dir, '/');
             if (slash && (size_t)(slash - dir) + 10 < sizeof dir) {
-                strcpy(slash, "\\texturas");
-                if (GetFileAttributesA(dir) != INVALID_FILE_ATTRIBUTES) psp_render_gl_set_language_dir(dir);
+                strcpy(slash + 1, "texturas");
+                struct stat st;
+                if (stat(dir, &st) == 0) psp_render_gl_set_language_dir(dir);
             }
         }
         /* Medido: con VSync los flips siguen sin bloquear (~0,07 ms) y el ritmo no cambia. */
@@ -605,7 +632,14 @@ int main(int argc, char **argv) {
 
     g_started_ms = GetTickCount64();
     sampler_start();
+#ifdef _WIN32
     _beginthreadex(NULL, 0, watchdog, NULL, 0, NULL);
+#else
+    {
+        pthread_t wd;
+        if (pthread_create(&wd, NULL, (void *(*)(void *))(void *)watchdog, NULL) == 0) pthread_detach(wd);
+    }
+#endif
     psp_name_host_thread("host vblank");
     const uint32_t result = psp_module_start(&m);
     fprintf(stderr, "[host] module_start devolvió 0x%08X\n", result);
@@ -626,3 +660,24 @@ int main(int argc, char **argv) {
                          (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)qf.QuadPart);
     }
 }
+
+/* Las llamadas del juego se anidan como llamadas del host: el hilo que lo arranca necesita la misma
+ * pila que los del juego (64 MB). En Windows la fija el enlazador; en Linux se le da un hilo. */
+#ifdef _WIN32
+int main(int argc, char **argv) { return divaex_main(argc, argv); }
+#else
+static int g_argc, g_rc;
+static char **g_argv;
+static void *main_thread(void *arg) { (void)arg; g_rc = divaex_main(g_argc, g_argv); return NULL; }
+int main(int argc, char **argv) {
+    g_argc = argc;
+    g_argv = argv;
+    pthread_attr_t at;
+    pthread_t t;
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, 64u << 20);
+    if (pthread_create(&t, &at, main_thread, NULL) != 0) return divaex_main(argc, argv);
+    pthread_join(t, NULL);
+    return g_rc;
+}
+#endif

@@ -1,0 +1,569 @@
+From 99f449ffe88b542e9ec4a0351165f3e3efb163e3 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 13:53:23 -0700
+Subject: [PATCH] Linux: SDL3 window, input and GL context; port.h for the few
+ Win32 calls; FFmpeg via dlopen
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt             |  10 ++
+ include/psprecomp/port.h   |  61 +++++++++
+ include/psprecomp/render.h |   1 +
+ src/hle/hle.c              |   2 +-
+ src/hle/mpeg.c             |  22 ++++
+ src/render_gl.c            |  48 ++++++-
+ src/window.c               | 252 ++++++++++++++++++++++++++++++++++++-
+ 7 files changed, 389 insertions(+), 7 deletions(-)
+ create mode 100644 include/psprecomp/port.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b958191..e63f03b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -96,6 +96,16 @@ if(PSPRECOMP_REAL_THREADS AND NOT WIN32)
+     find_package(Threads REQUIRED)
+     target_link_libraries(psprecomp PUBLIC Threads::Threads)
+ endif()
++# Off Windows the window, its input and the OpenGL context come from SDL3, when it is found.
++if(PSPRECOMP_REAL_THREADS AND NOT WIN32)
++    find_package(SDL3 CONFIG)
++    find_package(OpenGL)
++    if(SDL3_FOUND AND OPENGL_FOUND)
++        target_sources(psprecomp PRIVATE src/render_gl.c)
++        target_compile_definitions(psprecomp PRIVATE PSPRECOMP_HAS_GL=1 PSPRECOMP_SDL=1)
++        target_link_libraries(psprecomp PUBLIC SDL3::SDL3 OpenGL::GL ${CMAKE_DL_LIBS})
++    endif()
++endif()
+ 
+ # --- the recompiler -----------------------------------------------------------
+ 
+diff --git a/include/psprecomp/port.h b/include/psprecomp/port.h
+new file mode 100644
+index 0000000..2cb01c0
+--- /dev/null
++++ b/include/psprecomp/port.h
+@@ -0,0 +1,61 @@
++/* psprecomp -- the few Windows calls the runtime makes for time, atomics and locks, given their
++ * POSIX equivalents elsewhere. On Windows this is just <windows.h>. */
++#ifndef PSPRECOMP_PORT_H
++#define PSPRECOMP_PORT_H
++
++#ifdef _WIN32
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++#else
++
++#include <pthread.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <time.h>
++
++typedef int32_t LONG;
++typedef int BOOL;
++typedef unsigned long long ULONGLONG;
++typedef long long LONGLONG;
++typedef uint32_t DWORD;
++#ifndef MAX_PATH
++#define MAX_PATH 4096
++#endif
++typedef union { struct { uint32_t LowPart; int32_t HighPart; } u; int64_t QuadPart; } LARGE_INTEGER;
++typedef pthread_mutex_t CRITICAL_SECTION;
++typedef struct { LONG left, top, right, bottom; } RECT;
++
++static inline uint64_t port_ns(void) {
++    struct timespec t;
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
++}
++static inline uint64_t GetTickCount64(void) { return port_ns() / 1000000ull; }
++static inline BOOL QueryPerformanceFrequency(LARGE_INTEGER *f) { f->QuadPart = 1000000000ll; return 1; }
++static inline BOOL QueryPerformanceCounter(LARGE_INTEGER *c) { c->QuadPart = (int64_t)port_ns(); return 1; }
++static inline void Sleep(uint32_t ms) {
++    struct timespec t = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000000l };
++    while (nanosleep(&t, &t) != 0) {}
++}
++
++static inline LONG InterlockedExchange(volatile LONG *p, LONG v) { return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST); }
++static inline LONG InterlockedIncrement(volatile LONG *p) { return __atomic_add_fetch(p, 1, __ATOMIC_SEQ_CST); }
++static inline LONGLONG InterlockedIncrement64(volatile LONGLONG *p) { return __atomic_add_fetch(p, 1, __ATOMIC_SEQ_CST); }
++static inline LONG InterlockedDecrement(volatile LONG *p) { return __atomic_sub_fetch(p, 1, __ATOMIC_SEQ_CST); }
++static inline LONG InterlockedCompareExchange(volatile LONG *p, LONG v, LONG cmp) {
++    __atomic_compare_exchange_n(p, &cmp, v, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
++    return cmp;
++}
++static inline void *InterlockedExchangePointer(void *volatile *p, void *v) { return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST); }
++
++#define MOVEFILE_REPLACE_EXISTING 1
++static inline BOOL MoveFileExA(const char *from, const char *to, unsigned flags) { (void)flags; return rename(from, to) == 0; }
++
++static inline void InitializeCriticalSection(CRITICAL_SECTION *c) { pthread_mutex_init(c, NULL); }
++static inline void EnterCriticalSection(CRITICAL_SECTION *c) { pthread_mutex_lock(c); }
++static inline void LeaveCriticalSection(CRITICAL_SECTION *c) { pthread_mutex_unlock(c); }
++
++#endif
++#endif
+diff --git a/include/psprecomp/render.h b/include/psprecomp/render.h
+index 5b1bc6a..0e48d9e 100644
+--- a/include/psprecomp/render.h
++++ b/include/psprecomp/render.h
+@@ -13,6 +13,7 @@
+ #ifndef PSPRECOMP_RENDER_H
+ #define PSPRECOMP_RENDER_H
+ 
++#include <stddef.h>
+ #include <stdint.h>
+ 
+ /* A vertex after format decoding: screen space, colour resolved, texture
+diff --git a/src/hle/hle.c b/src/hle/hle.c
+index aab9285..ba2df79 100644
+--- a/src/hle/hle.c
++++ b/src/hle/hle.c
+@@ -131,7 +131,7 @@ static uint64_t g_unimpl_logged;
+ /* PSPRECOMP_TRACE_HLE_MS=<ms>: every firmware call in the first <ms> of the run,
+  * with its thread, arguments and result -- to diff against an emulator's log.
+  * The busiest bookkeeping calls are left out so the rest stays readable. */
+-#include <windows.h>
++#include "psprecomp/port.h"
+ static int hle_trace_on(const char *name) {
+     static int init; static uint64_t limit_ms, from_ms, start_ms;
+     if (!init) {
+diff --git a/src/hle/mpeg.c b/src/hle/mpeg.c
+index d989d4b..883f8ee 100644
+--- a/src/hle/mpeg.c
++++ b/src/hle/mpeg.c
+@@ -38,8 +38,25 @@
+ #define VIDEO_FRAME_TICKS      3003     /* of the 90 kHz clock: 29.97 pictures a second */
+ 
+ #ifdef PSPRECOMP_FFMPEG
++#ifdef _WIN32
+ #define WIN32_LEAN_AND_MEAN
+ #include <windows.h>
++#else
++/* Elsewhere the same libraries by their shared-object names: avcodec-62.dll is libavcodec.so.62. */
++#include <dlfcn.h>
++typedef void *HMODULE;
++typedef void (*FARPROC)(void);
++static HMODULE ff_dlopen(const char *dll, int already) {
++    char so[64];
++    const char *dash = strrchr(dll, '-'), *dot = strrchr(dll, '.');
++    if (!dash || !dot || dot < dash) return NULL;
++    snprintf(so, sizeof so, "lib%.*s.so.%.*s", (int)(dash - dll), dll, (int)(dot - dash - 1), dash + 1);
++    return dlopen(so, RTLD_NOW | (already ? RTLD_NOLOAD : 0));
++}
++#define LoadLibraryA(dll) ff_dlopen(dll, 0)
++#define GetModuleHandleA(dll) ff_dlopen(dll, 1)
++#define GetProcAddress(lib, name) ((FARPROC)dlsym(lib, name))
++#endif
+ #include <libavcodec/avcodec.h>
+ #include <libavformat/avformat.h>
+ #include <libswresample/swresample.h>
+@@ -804,7 +821,12 @@ static int other_open(mp3_stream *s) {
+     wchar_t wide[1024];
+     psp_io_last_ms_file(ansi, sizeof ansi);
+     if (!ansi[0] || !load_reader()) return 0;
++#ifdef _WIN32
+     if (!MultiByteToWideChar(CP_ACP, 0, ansi, -1, wide, 1024) || !WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8, sizeof utf8, NULL, NULL)) return 0;
++#else
++    (void)wide;   /* paths are UTF-8 already */
++    snprintf(utf8, sizeof utf8, "%s", ansi);
++#endif
+     const AVCodec *codec = NULL;
+     if (fx.open_input(&s->fmt, utf8, NULL, NULL) < 0) { s->fmt = NULL; return 0; }
+     if (fx.find_stream_info(s->fmt, NULL) < 0) goto fail;
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 3b7806e..ef768c5 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -19,8 +19,11 @@
+ #include "psprecomp/mem_fast.h"
+ #include "psprecomp/window.h"
+ 
+-#define WIN32_LEAN_AND_MEAN
+-#include <windows.h>
++#include "psprecomp/port.h"
++#ifndef _WIN32
++#include <SDL3/SDL.h>
++#define GL_GLEXT_PROTOTYPES 0
++#endif
+ #include <GL/gl.h>
+ #include <GL/glext.h>
+ 
+@@ -406,7 +409,11 @@ static void sh_delete_textures(GLsizei n, const GLuint *t) {
+ #define p_glDeleteFramebuffers(...)    BATCH_FIRST(p_glDeleteFramebuffers(__VA_ARGS__))
+ #define p_glFramebufferTexture2D(...)  BATCH_FIRST(p_glFramebufferTexture2D(__VA_ARGS__))
+ #define p_glRenderbufferStorage(...)   BATCH_FIRST(p_glRenderbufferStorage(__VA_ARGS__))
++#ifdef _WIN32
+ #define SwapBuffers(dc)                BATCH_FIRST(SwapBuffers(dc))
++#else
++#define SwapBuffers(dc)                BATCH_FIRST(SDL_GL_SwapWindow(dc))
++#endif
+ 
+ static const char VERTEX_SHADER[] =
+     "#version 330 core\n"
+@@ -531,7 +538,11 @@ static struct {
+     GLint tex_on, func, talpha, dbl, gouraud, afunc, aref, amask, env, sfix, uvscale, uvat, canvas_at, canvas_half, zoom, blur, blur_lod;
+ } U;
+ 
++#ifdef _WIN32
+ static HDC    g_dc;
++#else
++static SDL_Window *g_dc;   /* the window, which SDL swaps and measures */
++#endif
+ static int    g_scale = 2;
+ static volatile int g_scale_asked = 2;
+ static int    g_scale_taken_up;
+@@ -1461,6 +1472,7 @@ static GLuint halved_towards(GLuint source, int *x, int *y, int *w, int *h, int
+ 
+ /* The context has to be created and used on one thread, and that is the GE's. */
+ static int gl_thread_init(void) {
++#ifdef _WIN32
+     HWND window = (HWND)psp_window_handle();
+     if (!window) { fprintf(stderr, "gl: no window\n"); return -1; }
+     g_dc = GetDC(window);
+@@ -1482,6 +1494,15 @@ static int gl_thread_init(void) {
+         fprintf(stderr, "gl: no context\n");
+         return -1;
+     }
++#else
++    g_dc = (SDL_Window *)psp_window_handle();
++    if (!g_dc) { fprintf(stderr, "gl: no window\n"); return -1; }
++    SDL_GLContext context = SDL_GL_CreateContext(g_dc);
++    if (!context || !SDL_GL_MakeCurrent(g_dc, context)) {
++        fprintf(stderr, "gl: no context (%s)\n", SDL_GetError());
++        return -1;
++    }
++#endif
+     sh_forget();   /* a new context: nothing about its state is known yet */
+     g_sh_texture = (GLuint)-1;
+     g_batch_n = 0;
+@@ -1496,16 +1517,25 @@ static int gl_thread_init(void) {
+         return -1;
+     }
+ 
++#ifdef _WIN32
++#define GL_PROC(name) wglGetProcAddress(name)
++#else
++#define GL_PROC(name) SDL_GL_GetProcAddress(name)
++#endif
+ #define X(type, name) \
+-    p_##name = (type)(void *)wglGetProcAddress(#name); \
++    p_##name = (type)(void *)GL_PROC(#name); \
+     if (!p_##name) { fprintf(stderr, "gl: missing " #name "\n"); return -1; }
+     GL_FUNCS(X)
+ #undef X
+ 
+     /* Pacing is the game's. Waiting for the monitor here would stall the GE. */
++#ifdef _WIN32
+     typedef BOOL (WINAPI *swap_interval_fn)(int);
+     swap_interval_fn swap_interval = (swap_interval_fn)(void *)wglGetProcAddress("wglSwapIntervalEXT");
+     if (swap_interval) swap_interval(g_vsync);
++#else
++    SDL_GL_SetSwapInterval(g_vsync);
++#endif
+ 
+     if (build_program() != 0) return -1;
+ 
+@@ -3195,6 +3225,7 @@ static int g_message_w, g_message_h, g_message_for_h;
+ static LONG g_message_drawn;
+ static ULONGLONG g_message_until;
+ 
++#ifdef _WIN32
+ /* Render the text with GDI into memory and hand the pixels to GL. */
+ static void build_message(int image_h) {
+     WCHAR text[256];
+@@ -3248,6 +3279,11 @@ static void build_message(int image_h) {
+     DeleteObject(font);
+     DeleteDC(dc);
+ }
++#else
++/* shortcut: off Windows the messages are not drawn (no text renderer here yet); add one, e.g. with
++ * the font the launcher ships, when the port needs them. */
++static void build_message(int image_h) { (void)image_h; }
++#endif
+ 
+ static void draw_message(int image_x, int image_y, int image_w, int image_h) {
+     const LONG serial = g_message_serial;
+@@ -3385,8 +3421,12 @@ static void gl_flip(uint32_t addr, uint32_t stride, int fmt) {
+ 
+     /* Fit the window, keeping the PSP's shape. Rows are stored top first, and the
+      * window's y runs upwards, hence the swapped destination. */
+-    RECT r;
++    RECT r = { 0, 0, 0, 0 };
++#ifdef _WIN32
+     GetClientRect(WindowFromDC(g_dc), &r);
++#else
++    SDL_GetWindowSizeInPixels(g_dc, (int *)&r.right, (int *)&r.bottom);
++#endif
+     const int cw = r.right, ch = r.bottom;
+     /* How much of the canvas the window's shape calls for, as far as the canvas goes. A shape
+      * close to the screen's, as 16:9 is, loses a row or two rather than showing bars. What the
+diff --git a/src/window.c b/src/window.c
+index 1f2d9ef..110bf75 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -442,10 +442,258 @@ void *psp_window_handle(void) { return g_hwnd; }
+ void psp_window_set_external(int on) { InterlockedExchange(&g_external, on); }
+ uint32_t psp_window_buttons(void) { return (uint32_t)g_buttons; }
+ 
++#elif defined(PSPRECOMP_SDL)
++
++/* Off Windows: the same window with SDL3. One thread of its own owns the window, reads the
++ * keyboard and the controllers every few milliseconds and hands the buttons to sceCtrl; the GE's
++ * thread draws into it with OpenGL (render_gl.c). Keys are still asked for by their Windows
++ * virtual-key numbers, as settings files and the launcher keep them, and turned into SDL's here. */
++
++#include <SDL3/SDL.h>
++#include <stdio.h>
++#include "psprecomp/port.h"
++
++#define W 480
++#define H 272
++
++enum {
++    B_SELECT = 0x0001, B_START = 0x0008,
++    B_UP = 0x0010, B_RIGHT = 0x0020, B_DOWN = 0x0040, B_LEFT = 0x0080,
++    B_L = 0x0100, B_R = 0x0200,
++    B_TRIANGLE = 0x1000, B_CIRCLE = 0x2000, B_CROSS = 0x4000, B_SQUARE = 0x8000
++};
++static const uint32_t BUTTON_BIT[PSP_BIND_COUNT] = {
++    B_UP, B_RIGHT, B_DOWN, B_LEFT, B_CROSS, B_CIRCLE, B_SQUARE, B_TRIANGLE, B_L, B_R, B_START, B_SELECT,
++};
++#define PAD_BIT(id) ((uint32_t)1 << (id))
++#define VK_BACK 0x08
++#define VK_RETURN 0x0D
++#define DEFAULT_KEY_LIST { 0x26, 0x27, 0x28, 0x25, 'Z', 'X', 'A', 'S', 'Q', 'W', VK_RETURN, VK_BACK }
++#define DEFAULT_PAD_LIST { \
++    PAD_BIT(11), PAD_BIT(14), PAD_BIT(12), PAD_BIT(13), PAD_BIT(0), PAD_BIT(1), PAD_BIT(2), PAD_BIT(3), \
++    PAD_BIT(9) | PAD_BIT(PSP_PAD_LT), PAD_BIT(10) | PAD_BIT(PSP_PAD_RT), PAD_BIT(6), PAD_BIT(4) }
++static const int DEFAULT_KEYS[PSP_BIND_COUNT] = DEFAULT_KEY_LIST;
++static const uint32_t DEFAULT_PADS[PSP_BIND_COUNT] = DEFAULT_PAD_LIST;
++static volatile int g_keys[PSP_BIND_COUNT] = DEFAULT_KEY_LIST;
++static volatile int g_keys2[PSP_BIND_COUNT];
++static volatile uint32_t g_pads[PSP_BIND_COUNT] = DEFAULT_PAD_LIST;
++static volatile uint32_t g_pad_raw;
++static volatile LONG g_closed, g_external, g_buttons, g_ready;
++static SDL_Window *volatile g_window;
++static int g_scale;
++static const char *g_title = "psprecomp";
++
++void psp_window_set_key(int button, int vk) { g_keys[button] = vk; }
++int psp_window_get_key(int button) { return g_keys[button]; }
++void psp_window_set_key2(int button, int vk) { g_keys2[button] = vk; }
++int psp_window_get_key2(int button) { return g_keys2[button]; }
++void psp_window_set_pad(int button, uint32_t mask) { g_pads[button] = mask; }
++uint32_t psp_window_get_pad(int button) { return g_pads[button]; }
++uint32_t psp_window_pad_raw(void) { return g_pad_raw; }
++void psp_window_reset_buttons(void) {
++    for (int i = 0; i < PSP_BIND_COUNT; i++) {
++        g_keys[i] = DEFAULT_KEYS[i];
++        g_keys2[i] = 0;
++        g_pads[i] = DEFAULT_PADS[i];
++    }
++}
++
++/* A Windows virtual key as the key in the same place on a US keyboard. */
++static SDL_Scancode vk_scancode(int vk) {
++    if (vk >= 'A' && vk <= 'Z') return (SDL_Scancode)(SDL_SCANCODE_A + (vk - 'A'));
++    if (vk >= '1' && vk <= '9') return (SDL_Scancode)(SDL_SCANCODE_1 + (vk - '1'));
++    if (vk == '0') return SDL_SCANCODE_0;
++    if (vk >= 0x70 && vk <= 0x7B) return (SDL_Scancode)(SDL_SCANCODE_F1 + (vk - 0x70));
++    if (vk >= 0x61 && vk <= 0x69) return (SDL_Scancode)(SDL_SCANCODE_KP_1 + (vk - 0x61));
++    switch (vk) {
++    case 0x08: return SDL_SCANCODE_BACKSPACE;  case 0x09: return SDL_SCANCODE_TAB;
++    case 0x0D: return SDL_SCANCODE_RETURN;     case 0x10: return SDL_SCANCODE_LSHIFT;
++    case 0x11: return SDL_SCANCODE_LCTRL;      case 0x12: return SDL_SCANCODE_LALT;
++    case 0x1B: return SDL_SCANCODE_ESCAPE;     case 0x20: return SDL_SCANCODE_SPACE;
++    case 0x21: return SDL_SCANCODE_PAGEUP;     case 0x22: return SDL_SCANCODE_PAGEDOWN;
++    case 0x23: return SDL_SCANCODE_END;        case 0x24: return SDL_SCANCODE_HOME;
++    case 0x25: return SDL_SCANCODE_LEFT;       case 0x26: return SDL_SCANCODE_UP;
++    case 0x27: return SDL_SCANCODE_RIGHT;      case 0x28: return SDL_SCANCODE_DOWN;
++    case 0x2D: return SDL_SCANCODE_INSERT;     case 0x2E: return SDL_SCANCODE_DELETE;
++    case 0x60: return SDL_SCANCODE_KP_0;       case 0xA0: return SDL_SCANCODE_LSHIFT;
++    case 0xA1: return SDL_SCANCODE_RSHIFT;     case 0xA2: return SDL_SCANCODE_LCTRL;
++    case 0xA3: return SDL_SCANCODE_RCTRL;      case 0xBA: return SDL_SCANCODE_SEMICOLON;
++    case 0xBB: return SDL_SCANCODE_EQUALS;     case 0xBC: return SDL_SCANCODE_COMMA;
++    case 0xBD: return SDL_SCANCODE_MINUS;      case 0xBE: return SDL_SCANCODE_PERIOD;
++    case 0xBF: return SDL_SCANCODE_SLASH;      case 0xC0: return SDL_SCANCODE_GRAVE;
++    case 0xDB: return SDL_SCANCODE_LEFTBRACKET; case 0xDC: return SDL_SCANCODE_BACKSLASH;
++    case 0xDD: return SDL_SCANCODE_RIGHTBRACKET; case 0xDE: return SDL_SCANCODE_APOSTROPHE;
++    default:   return SDL_SCANCODE_UNKNOWN;
++    }
++}
++
++static int key_down(const bool *keys, int vk) {
++    const SDL_Scancode s = vk ? vk_scancode(vk) : SDL_SCANCODE_UNKNOWN;
++    return s != SDL_SCANCODE_UNKNOWN && keys[s];
++}
++
++static uint32_t keyboard(void) {
++    const bool *keys = SDL_GetKeyboardState(NULL);
++    if (!(SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS)) return 0;
++    /* Alt and the system key go with shortcuts: Alt+Enter is not Start. */
++    if (keys[SDL_SCANCODE_LALT] || keys[SDL_SCANCODE_RALT] || keys[SDL_SCANCODE_LGUI] || keys[SDL_SCANCODE_RGUI]) return 0;
++    uint32_t b = 0;
++    for (int i = 0; i < PSP_BIND_COUNT; i++)
++        if (key_down(keys, g_keys[i]) || key_down(keys, g_keys2[i])) b |= BUTTON_BIT[i];
++    return b;
++}
++
++#define STICK_AS_DPAD 16384
++#define STICK_DEADZONE 7849          /* XInput's, on the same scale */
++#define TRIGGER_DOWN (30 * 128)
++#define MAX_PADS 8
++static uint32_t g_stick_raw;
++static volatile uint32_t g_stick_buttons;
++uint32_t psp_window_stick_buttons(void) { return g_stick_buttons; }
++
++static uint32_t stick(int x, int y, uint8_t *ax, uint8_t *ay) {
++    if ((long long)x * x + (long long)y * y <= (long long)STICK_DEADZONE * STICK_DEADZONE) return 0;
++    *ax = (uint8_t)((x + 32768) >> 8);
++    *ay = (uint8_t)((y + 32768) >> 8);
++    uint32_t dpad = 0;
++    if (y < -STICK_AS_DPAD) dpad |= PAD_BIT(11);
++    if (y > STICK_AS_DPAD) dpad |= PAD_BIT(12);
++    if (x < -STICK_AS_DPAD) dpad |= PAD_BIT(13);
++    if (x > STICK_AS_DPAD) dpad |= PAD_BIT(14);
++    g_stick_raw |= dpad;
++    return dpad;
++}
++
++/* Every controller SDL sees, all playing as one; opened and closed as SDL reports them. */
++static SDL_Gamepad *g_pads_open[MAX_PADS];
++
++static void pad_event(const SDL_Event *e) {
++    if (e->type == SDL_EVENT_GAMEPAD_ADDED) {
++        for (int i = 0; i < MAX_PADS; i++)
++            if (!g_pads_open[i]) {
++                g_pads_open[i] = SDL_OpenGamepad(e->gdevice.which);
++                if (g_pads_open[i]) fprintf(stderr, "window: controller found: %s\n", SDL_GetGamepadName(g_pads_open[i]));
++                return;
++            }
++    } else if (e->type == SDL_EVENT_GAMEPAD_REMOVED) {
++        for (int i = 0; i < MAX_PADS; i++)
++            if (g_pads_open[i] && SDL_GetGamepadID(g_pads_open[i]) == e->gdevice.which) {
++                fprintf(stderr, "window: controller disconnected\n");
++                SDL_CloseGamepad(g_pads_open[i]);
++                g_pads_open[i] = NULL;
++            }
++    }
++}
++
++static uint32_t pad(uint8_t *ax, uint8_t *ay) {
++    g_stick_raw = 0;
++    uint32_t raw = 0;
++    for (int n = 0; n < MAX_PADS; n++) {
++        SDL_Gamepad *gp = g_pads_open[n];
++        if (!gp) continue;
++        for (int id = 0; id < SDL_GAMEPAD_BUTTON_COUNT && id < 21; id++)
++            if (SDL_GetGamepadButton(gp, (SDL_GamepadButton)id)) raw |= PAD_BIT(id);
++        if (SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > TRIGGER_DOWN) raw |= PAD_BIT(PSP_PAD_LT);
++        if (SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > TRIGGER_DOWN) raw |= PAD_BIT(PSP_PAD_RT);
++        raw |= stick(SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_LEFTY), ax, ay);
++    }
++    g_pad_raw = raw;
++    uint32_t b = 0, from_stick = 0;
++    for (int i = 0; i < PSP_BIND_COUNT; i++) {
++        if (raw & g_pads[i]) b |= BUTTON_BIT[i];
++        if ((g_stick_raw & g_pads[i]) && !(raw & ~g_stick_raw & g_pads[i])) from_stick |= BUTTON_BIT[i];
++    }
++    g_stick_buttons = from_stick;
++    return b;
++}
++
++static volatile LONG g_mode_asked = PSP_WINDOW_NORMAL;
++static int g_mode = PSP_WINDOW_NORMAL;
++static int g_last_covering = PSP_WINDOW_FULL_SCREEN;
++
++void psp_window_set_mode(int mode) {
++    if (mode >= 0 && mode < PSP_WINDOW_MODE_COUNT) InterlockedExchange(&g_mode_asked, mode);
++}
++int psp_window_get_mode(void) { return (int)g_mode_asked; }
++
++/* Both ways of covering the screen are SDL's desktop full screen: the compositor decides the rest. */
++static void take_up_mode(void) {
++    const int mode = (int)g_mode_asked;
++    if (mode == g_mode) return;
++    if (mode != PSP_WINDOW_NORMAL) g_last_covering = mode;
++    SDL_SetWindowFullscreen(g_window, mode != PSP_WINDOW_NORMAL);
++    g_mode = mode;
++}
++
++static int window_main(void *arg) {
++    (void)arg;
++    psp_name_host_thread("host ventana");
++    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
++    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
++        fprintf(stderr, "window: SDL did not start (%s)\n", SDL_GetError());
++        InterlockedExchange(&g_closed, 1);
++        InterlockedExchange(&g_ready, 1);
++        return 1;
++    }
++    if (g_scale <= 0) {
++        SDL_Rect wa;
++        g_scale = SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &wa) ? wa.h * 7 / 10 / H : 2;
++        if (g_scale < 1) g_scale = 1;
++    }
++    SDL_Window *w = SDL_CreateWindow(g_title, W * g_scale, H * g_scale, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
++    if (!w) {
++        fprintf(stderr, "window: no window (%s)\n", SDL_GetError());
++        InterlockedExchange(&g_closed, 1);
++        InterlockedExchange(&g_ready, 1);
++        return 1;
++    }
++    g_window = w;
++    InterlockedExchange(&g_ready, 1);
++
++    int full_was_down = 1;
++    while (!g_closed) {
++        SDL_Event e;
++        while (SDL_PollEvent(&e)) {
++            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) InterlockedExchange(&g_closed, 1);
++            pad_event(&e);
++        }
++        const bool *keys = SDL_GetKeyboardState(NULL);
++        const int focused = (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS) != 0;
++        const int full_down = focused && (keys[SDL_SCANCODE_F11] ||
++                              ((keys[SDL_SCANCODE_LALT] || keys[SDL_SCANCODE_RALT]) && keys[SDL_SCANCODE_RETURN]));
++        if (full_down && !full_was_down) psp_window_set_mode(g_mode == PSP_WINDOW_NORMAL ? g_last_covering : PSP_WINDOW_NORMAL);
++        full_was_down = full_down;
++        take_up_mode();
++
++        uint8_t ax = 128, ay = 128;
++        const uint32_t b = pad(&ax, &ay) | keyboard();
++        psp_ctrl_set(b, ax, ay);
++        InterlockedExchange(&g_buttons, (LONG)b);
++        SDL_Delay(4);
++    }
++    return 0;
++}
++
++int psp_window_start(const char *title, int scale) {
++    if (title) g_title = title;
++    g_scale = scale;
++    SDL_Thread *t = SDL_CreateThread(window_main, "window", NULL);
++    if (!t) return -1;
++    SDL_DetachThread(t);
++    while (!g_ready) SDL_Delay(1);              /* the window exists, or failed */
++    return g_closed ? -1 : 0;
++}
++
++int psp_window_closed(void) { return g_closed != 0; }
++void *psp_window_handle(void) { return g_window; }
++/* shortcut: off Windows only the OpenGL backend shows anything; the software renderer's frames
++ * are not drawn to the window. Upgrade if the software path is needed there. */
++void psp_window_set_external(int on) { InterlockedExchange(&g_external, on); }
++uint32_t psp_window_buttons(void) { return (uint32_t)g_buttons; }
++
+ #else
+ 
+-/* ponytail: no window off Windows yet; SDL2, as ps3recomp uses there, is the
+- * obvious next step. */
++/* No window: neither Windows nor SDL3. */
+ int psp_window_start(const char *title, int scale) { (void)title; (void)scale; return -1; }
+ int psp_window_closed(void) { return 0; }
+ void *psp_window_handle(void) { return 0; }
+-- 
+2.53.0.windows.1
+

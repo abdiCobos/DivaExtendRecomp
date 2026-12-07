@@ -119,6 +119,28 @@ Lo pidió la comunidad en Reddit (2026-12-07): «más opciones gráficas y filtr
 - **E3. Antialiasing MSAA** (desactivado, 2×, 4× u 8×): los bordes de los modelos. Es el más delicado, porque el juego dibuja en búferes intermedios que se copian y se leen como texturas. Hay que resolver el MSAA antes de cada lectura.
 - **E4. Escalado de texturas tipo xBRZ:** por ahora no. Es el más caro y subir la resolución ya da casi toda la nitidez.
 
+## Fase F. Linux nativo
+
+Hoy el port solo funciona en Linux con Proton/Wine. El objetivo es un paquete `.tar.gz` para Linux x86-64 con el juego nativo. Sirve también de ensayo para Android, que comparte casi todo (SDL3, GL, sin Win32).
+
+**Lo que depende de Windows (revisado el 2026-12-07):**
+- **Runtime (psprecomp):**
+  - La ventana y la entrada (`window.c`, Win32 + XInput) y el contexto de OpenGL (WGL en `render_gl.c`). Fuera de Windows, `window.c` es un esbozo que no abre nada.
+  - Los hilos ya tienen rama pthread (`host_thread.h`).
+  - Hay pocos `#ifdef` en `netadhoc`, `mpeg` (carga de las DLL de FFmpeg), `iofilemgr`, `savedata`, `ge`, `misc` y `hle`.
+- **Host:** `main.c` (consola, `Sleep`, relojes, abrir el launcher), `audio_out.c` (winmm) y `sampler.c` (dbghelp).
+- **Launcher:** 3 400 líneas de Win32. Casi todo se dibuja a mano en una superficie propia; solo el texto usa GDI (5 llamadas). La lógica de preparar, los idiomas, el CPK, los DLC y el actualizador usa rutas `wchar_t` y la API de archivos de Windows.
+- **Herramientas al preparar:** pspdecrypt tiene build oficial para Linux (`pspdecrypt-1.0-linux.zip`), Zig también, y allegrexrecomp es C portable.
+
+**Fases:**
+- **F0. Entorno de prueba (hecho):** WSL2 con Ubuntu 26.04 y WSLg (ventana, OpenGL 4.5 con llvmpipe, sonido por PulseAudio), con SDL3 y FFmpeg de `apt`.
+- **F1. Runtime en Linux con SDL3:** ventana, entrada (teclado y mandos) y contexto GL con SDL3 en lugar de Win32/WGL; FFmpeg con `dlopen`. Va como parche en `patches/` (`0022`). **Hecho:** SDL3 va enlazado; cargarlo al vuelo queda para el paquete (F3) si las distribuciones traen versiones distintas.
+- **F2. Host en Linux:** `main.c` sin Win32, audio con SDL3 y el perfilador desactivado. **Hito:** el juego arranca en WSL con el C generado compilado para Linux. **Hecho** (2026-12-07).
+- **F3. Compilar para Linux desde Windows:** Zig compila para `x86_64-linux-gnu`, así que `package.ps1` puede armar también el paquete de Linux (runtime, host y allegrexrecomp para Linux).
+- **F4. Preparar en Linux:** la lógica del launcher (ISO, pspdecrypt, allegrexrecomp, Zig, idiomas, CPK, DLC) separada de la ventana, con rutas UTF-8. Primero como orden de terminal (`divaex prepare <iso>`, `divaex play`).
+- **F5. Launcher gráfico en Linux:** la misma interfaz dibujada con SDL3, con el texto rasterizado con la fuente libre que ya va en `fonts/`. Actualizador para el `.tar.gz`.
+- **F6. Pruebas** en WSL y, cuando se pueda, en una distribución real (Bazzite/Steam Deck, de donde llegó el aviso de un usuario).
+
 ## Orden propuesto
 
 1. A0 y B0, que son investigación corta.
@@ -127,6 +149,7 @@ Lo pidió la comunidad en Reddit (2026-12-07): «más opciones gráficas y filtr
 4. B1 y B2 (idiomas).
 5. D (mods) y B3 (nuestra traducción).
 6. E1–E3 (opciones gráficas).
-7. Android.
+7. F (Linux nativo).
+8. Android.
 
 **Sigue pendiente de Windows:** Ad hoc (necesita red) y empaquetar el launcher para otros PC.

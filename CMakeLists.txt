@@ -14,8 +14,12 @@ add_compile_options(-g0 "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.")
 # Zig compila por defecto para la CPU de quien compila: el runtime, el host y el launcher del paquete
 # llevaban GFNI/VAES/AVX-VNNI y se cerraban con 0xC000001D en CPUs más viejas (issue #1, Coffee Lake).
 # x86-64-v2 (SSE4.2) sirve desde 2009. El C del juego lo compila el launcher en cada PC (nativo).
-add_compile_options(-mcpu=x86_64_v2)
-add_link_options(-mcpu=x86_64_v2)
+if(WIN32)
+    add_compile_options(-mcpu=x86_64_v2)
+    add_link_options(-mcpu=x86_64_v2)
+else()
+    add_compile_options(-march=x86-64-v2)   # lo mismo con gcc o clang (Linux)
+endif()
 
 # psprecomp: de momento la copia parcheada en refs/ (ver patches/). Más adelante,
 # un submódulo en third_party/psprecomp.
@@ -25,14 +29,16 @@ add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 
 # Ícono del launcher y del juego (assets/icono.ico, de scripts/icono.py) como recurso de Windows.
 # Lo compila «zig rc»; el Python del toolchain está junto a zcc.cmd.
-get_filename_component(DIVAEX_TC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
-set(DIVAEX_ICON_RES "${CMAKE_BINARY_DIR}/icono.res")
-add_custom_command(OUTPUT ${DIVAEX_ICON_RES}
-    COMMAND "${DIVAEX_TC_DIR}/python.exe" -m ziglang rc /fo "${DIVAEX_ICON_RES}" icono.rc
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/src/recursos"
-    DEPENDS "${CMAKE_SOURCE_DIR}/src/recursos/icono.rc" "${CMAKE_SOURCE_DIR}/assets/icono.ico"
-    VERBATIM)
-set_source_files_properties(${DIVAEX_ICON_RES} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+if(WIN32)
+    get_filename_component(DIVAEX_TC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+    set(DIVAEX_ICON_RES "${CMAKE_BINARY_DIR}/icono.res")
+    add_custom_command(OUTPUT ${DIVAEX_ICON_RES}
+        COMMAND "${DIVAEX_TC_DIR}/python.exe" -m ziglang rc /fo "${DIVAEX_ICON_RES}" icono.rc
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/src/recursos"
+        DEPENDS "${CMAKE_SOURCE_DIR}/src/recursos/icono.rc" "${CMAKE_SOURCE_DIR}/assets/icono.ico"
+        VERBATIM)
+    set_source_files_properties(${DIVAEX_ICON_RES} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+endif()
 
 # Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
 if(WIN32)
@@ -82,14 +88,19 @@ if(DIVAEX_GEN)
         add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c ${DIVAEX_ICON_RES}
                        $<TARGET_OBJECTS:divaex_gen>)
         target_include_directories(${name} PRIVATE "${DIVAEX_GEN_DIR}")
-        target_link_libraries(${name} PRIVATE psprecomp winmm gdi32 user32 dbghelp shell32)
+        target_link_libraries(${name} PRIVATE psprecomp)
+        if(WIN32)
+            target_link_libraries(${name} PRIVATE winmm gdi32 user32 dbghelp shell32)
+        endif()
         if(DIVAEX_PROFILE)
             target_compile_options(${name} PRIVATE -g)
             target_link_options(${name} PRIVATE -g)
         endif()
         # Las llamadas del juego se anidan como llamadas del host: la pila del hilo
         # de arranque necesita el mismo tamaño que la de los hilos del juego.
-        target_link_options(${name} PRIVATE -Wl,--stack,67108864)
+        if(WIN32)
+            target_link_options(${name} PRIVATE -Wl,--stack,67108864)
+        endif()   # en Linux la pila del hilo principal la da ulimit (8 MB): ver main.c
     endfunction()
 
     divaex_game(diva_extend)
