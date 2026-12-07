@@ -180,6 +180,22 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: el launcher se maneja con el mando
+
+- **Lectura del mando:**
+  - Con `build\game\SDL3.dll` (PlayStation, Nintendo y otros), cargada por su ruta completa. Si no está, XInput.
+  - Se lee 30 veces por segundo, en el temporizador de la ventana.
+  - Con el juego (u otra ventana) delante no se lee nada y los mandos de SDL se cierran, para no pelear con el juego por el DualSense.
+- **Foco:** un contorno rosa.
+  - Cruceta o stick para moverse: al objetivo más cercano en esa dirección, con el desvío lateral penalizado ×3.
+  - Izquierda/derecha sobre una lista, el volumen o un botón del mando de «Controles» cambian su valor.
+  - A/Cruz elige, B/Círculo vuelve (cierra el panel o cancela la espera de tecla) y Start juega.
+  - Una dirección mantenida se repite tras 0,4 s.
+- **Paneles:** dentro de «Controles» y «DLC», el foco recorre sus casillas (`g_dh`) y los botones de arriba.
+- **Diálogos de Windows** («¿Seguro?», elegir archivo): el mando se traduce a teclas (flechas, espacio, Esc) con `SendInput`.
+- **Teclado:** las flechas, Intro, Espacio y Esc mueven el mismo foco. El ratón, al moverse, lo quita.
+- **Pruebas:** capturas `--shot … foco` y `--shot … foco-controles`. No se probó con un mando real: aquí no hay ninguno conectado.
+
 ## 2026-12-07: versión y actualizador en el launcher
 
 - **Versión:** `DIVAEX_VERSION` (caché de CMake, «dev» por defecto). `package.ps1 -Version X` la fija antes de compilar. Se ve arriba a la derecha del panel izquierdo («v0.4»).

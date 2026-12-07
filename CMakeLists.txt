@@ -42,7 +42,7 @@ if(WIN32)
     target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE "DIVAEX_VERSION=\"${DIVAEX_VERSION}\"")
     # zig cc ignora el -mwindows que pone WIN32: sin el subsistema explícito sale una terminal al abrirlo
     target_link_options(diva_launcher PRIVATE -municode -Wl,--subsystem,windows)
-    target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid urlmon)
+    target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid urlmon xinput9_1_0)
 endif()
 
 # Prueba de src/dlc (ctest, o test_dlc <carpeta> para revisar .EDAT reales).

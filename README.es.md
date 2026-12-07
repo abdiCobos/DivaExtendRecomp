@@ -39,7 +39,7 @@ Requisitos: Windows 10 u 11 de 64 bits, una gráfica con OpenGL 3.3 (vale una in
 3. Pulsa **Preparar juego**. Se hace una sola vez y tarda unos 5 minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C, lo compila con [Zig](https://ziglang.org) y arma las versiones en español y en inglés. Las dos herramientas se descargan de sus sitios oficiales y se comprueban con su huella SHA256.
 4. Pulsa **JUGAR**.
 
-Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation (DS4/DualSense), Nintendo y otros funcionan solos. Teclas y botones se cambian en el panel **Controles** del launcher. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
+Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation (DS4/DualSense), Nintendo y otros funcionan solos. Teclas y botones se cambian en el panel **Controles** del launcher. El launcher también se usa con el mando (cruceta o stick para moverte, A/Cruz para elegir, B/Círculo para volver, Start para jugar) o con las flechas e Intro. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
 
 **Actualizaciones:** desde la 0.4, el launcher consulta GitHub al abrirse. Si hay una versión nueva, muestra el botón **Actualizar a …**, que la descarga, comprueba su SHA256, la instala y reinicia el launcher. Tu juego, tus partidas y tus opciones se conservan.
 

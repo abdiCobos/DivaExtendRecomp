@@ -29,6 +29,7 @@ reinicia. Tu juego, tus partidas y tus opciones se conservan.
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R ·
 Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation,
 Nintendo y otros funcionan solos. Teclas y botones se cambian en «Controles» del launcher.
+El launcher también se usa con el mando: cruceta para moverte, A/Cruz elige, B/Círculo vuelve, Start juega.
 Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
 
 Opciones del launcher

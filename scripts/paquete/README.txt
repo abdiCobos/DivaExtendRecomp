@@ -29,6 +29,7 @@ Your game, saves and options are kept.
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R ·
 Enter = START · Backspace = SELECT. Xbox, PlayStation, Nintendo
 and other controllers work out of the box. Remap keys and buttons in the launcher's "Controls".
+The launcher works with a controller too: D-pad to move, A/Cross to choose, B/Circle back, Start plays.
 Hold Tab to skip logos and loading faster. F11 or Alt+Enter: fullscreen.
 
 Launcher options

@@ -23,6 +23,7 @@
 #include <objbase.h>
 #include <wincodec.h>
 #include <urlmon.h>
+#include <xinput.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -243,12 +244,13 @@ static const wchar_t *const UI_EN[][2] = {
     /* controles */
     { L"Controles", L"Controls" },
     { L"Restablecer", L"Reset" },
-    { L"Teclado: haz clic en una casilla y pulsa la tecla. Mando: las flechas cambian el botón. Se guarda al momento.",
-      L"Keyboard: click a box and press the key. Controller: the arrows change the button. Saved right away." },
+    { L"Elige una casilla y pulsa la tecla o el botón del mando que quieras. ◀ ▶ dan más opciones (L1 o L2…). Se guarda al momento.",
+      L"Pick a box and press the key or controller button you want. ◀ ▶ give more choices (L1 or L2…). Saved right away." },
     { L"Botón de la PSP", L"PSP button" },
     { L"Teclado", L"Keyboard" },
     { L"Mando", L"Controller" },
     { L"Pulsa una tecla… (Esc cancela)", L"Press a key… (Esc cancels)" },
+    { L"Pulsa un botón del mando…", L"Press a controller button…" },
     { L"Mandos de Xbox, PlayStation, Nintendo y otros. Los botones van por su posición: Cruz / A es siempre el de abajo.",
       L"Xbox, PlayStation, Nintendo and other controllers. Buttons go by position: Cross / A is always the bottom one." },
     { L"Arriba", L"Up" }, { L"Derecha", L"Right" }, { L"Abajo", L"Down" }, { L"Izquierda", L"Left" },
@@ -1972,11 +1974,14 @@ static volatile LONG g_dlc_busy;
 static wchar_t g_dlc_msg[320];
 enum { DH_TAB = 1, DH_TOGGLE, DH_REMOVE, DH_ADD_ZIP, DH_ADD_DIR, DH_KEY, DH_PAD, DH_RESET };   /* g_dh: DLC o controles */
 static int g_show_ctl, g_ctl_wait = -1;   /* panel de controles; botón que espera su tecla */
+static int g_ctl_pad_wait = -1;            /* botón de la PSP que espera un botón del mando */
+static ULONGLONG g_ctl_pad_until;          /* la espera se cancela sola a los 6 s */
 typedef struct { RECT r; int action, arg; } dlc_hit;
 static dlc_hit g_dh[160];
 static int g_ndh;
 static void draw_dlc(surf *s);
 static void draw_ctl(surf *s);
+static void nav_draw(surf *s);
 
 static void dlc_hit_add(int x, int y, int w, int h, int action, int arg) {
     if (g_ndh < (int)(sizeof g_dh / sizeof *g_dh)) { SetRect(&g_dh[g_ndh].r, x, y, x + w, y + h); g_dh[g_ndh].action = action; g_dh[g_ndh].arg = arg; g_ndh++; }
@@ -2235,6 +2240,7 @@ static void paint(HDC out) {
     if (g_show_dlc) draw_dlc(s);
     if (g_show_ctl) draw_ctl(s);
 
+    nav_draw(s);
     BitBlt(out, 0, 0, WIN_W, WIN_H, s->dc, 0, 0, SRCCOPY);
 }
 
@@ -2345,7 +2351,7 @@ static void draw_ctl(surf *s) {
     stroke_rrect(s, 28, 64, 904, 452, 22, C_TEAL, 110, 1);
     text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"Controles"));
     text(s, g_f_small, C_GREY, 52, 100, 680, 16, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
-         T(L"Teclado: haz clic en una casilla y pulsa la tecla. Mando: las flechas cambian el botón. Se guarda al momento."));
+         T(L"Elige una casilla y pulsa la tecla o el botón del mando que quieras. ◀ ▶ dan más opciones (L1 o L2…). Se guarda al momento."));
     dlc_button(s, 744, 76, 164, 32, T(L"Restablecer"), DH_RESET);
     const wchar_t *const PSP[DIVAEX_BUTTONS] = { T(L"Arriba"), T(L"Derecha"), T(L"Abajo"), T(L"Izquierda"), T(L"Cruz"), T(L"Círculo"),
                                                  T(L"Cuadrado"), T(L"Triángulo"), L"L", L"R", L"START", L"SELECT" };
@@ -2364,13 +2370,14 @@ static void draw_ctl(surf *s) {
         else key_name(g_settings.keys[i], name, 64);
         text(s, g_f_txt, wait ? C_PINK : C_WHITE, kx, y, kw, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, name);
         dlc_hit_add(kx, y + 2, kw, rh - 4, DH_KEY, i);
-        const int hp = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_PAD && g_dh[g_dlc_hover].arg == i;
-        fill_rrect(s, px, y + 2, pw, rh - 4, (rh - 4) / 2, C_NAVY, hp ? 230 : 170);
-        stroke_rrect(s, px, y + 2, pw, rh - 4, (rh - 4) / 2, C_TEAL, hp ? 220 : 110, 1);
+        const int hp = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_PAD && g_dh[g_dlc_hover].arg == i, pwait = g_ctl_pad_wait == i;
+        fill_rrect(s, px, y + 2, pw, rh - 4, (rh - 4) / 2, C_NAVY, hp || pwait ? 230 : 170);
+        stroke_rrect(s, px, y + 2, pw, rh - 4, (rh - 4) / 2, pwait ? C_PINK : C_TEAL, hp || pwait ? 220 : 110, 1);
         text(s, g_f_btn, C_TEAL, px + 6, y, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x25C0");
         text(s, g_f_btn, C_TEAL, px + pw - 30, y, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x25B6");
         const int k = pad_opt(g_settings.pads[i]);
-        text(s, g_f_txt, C_WHITE, px + 28, y, pw - 56, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, k >= 0 ? T(PAD_OPT[k].name) : T(L"Personalizado"));
+        text(s, g_f_txt, pwait ? C_PINK : C_WHITE, px + 28, y, pw - 56, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+             pwait ? T(L"Pulsa un botón del mando…") : k >= 0 ? T(PAD_OPT[k].name) : T(L"Personalizado"));
         dlc_hit_add(px, y + 2, pw, rh - 4, DH_PAD, i);
     }
     text(s, g_f_small, C_GREY, 52, top + DIVAEX_BUTTONS * rh + 10, 856, 34, DT_LEFT | DT_WORDBREAK,
@@ -2384,26 +2391,38 @@ static void ctl_set_key(int i, int vk) {
     save_options();
 }
 
+/* Igual que con las teclas: si otro botón de la PSP ya usaba ese, se queda con el de este. */
+static void ctl_set_pad(int i, unsigned m) {
+    for (int j = 0; j < DIVAEX_BUTTONS; j++) if (j != i && m && g_settings.pads[j] == m) g_settings.pads[j] = g_settings.pads[i];
+    g_settings.pads[i] = m;
+    save_options();
+}
+
 static void ctl_click(int x, int y) {
     POINT p = { x, y };
     for (int k = 0; k < g_ndh; k++) {
         if (!PtInRect(&g_dh[k].r, p)) continue;
         const int a = g_dh[k].arg;
         switch (g_dh[k].action) {
-        case DH_KEY: g_ctl_wait = g_ctl_wait == a ? -1 : a; break;
+        case DH_KEY: g_ctl_pad_wait = -1; g_ctl_wait = g_ctl_wait == a ? -1 : a; break;
         case DH_PAD: {
-            const int left = x < (g_dh[k].r.left + g_dh[k].r.right) / 2, cur = pad_opt(g_settings.pads[a]);
-            const unsigned m = PAD_OPT[cur < 0 ? 0 : (cur + (left ? PAD_OPTS - 1 : 1)) % PAD_OPTS].mask;
-            for (int j = 0; j < DIVAEX_BUTTONS; j++) if (j != a && m && g_settings.pads[j] == m) g_settings.pads[j] = g_settings.pads[a];
-            g_settings.pads[a] = m;
-            save_options();
+            g_ctl_wait = -1;
+            const int edge = x < g_dh[k].r.left + 32 ? -1 : x >= g_dh[k].r.right - 32 ? 1 : 0;
+            if (!edge) {   /* esperar el botón que pulse en el mando */
+                g_ctl_pad_wait = g_ctl_pad_wait == a ? -1 : a;
+                g_ctl_pad_until = GetTickCount64() + 6000;
+                break;
+            }
+            g_ctl_pad_wait = -1;
+            const int cur = pad_opt(g_settings.pads[a]);
+            ctl_set_pad(a, PAD_OPT[cur < 0 ? 0 : (cur + (edge < 0 ? PAD_OPTS - 1 : 1)) % PAD_OPTS].mask);
             break;
         }
-        case DH_RESET: settings_reset_controls(); g_ctl_wait = -1; save_options(); break;
+        case DH_RESET: settings_reset_controls(); g_ctl_wait = g_ctl_pad_wait = -1; save_options(); break;
         }
         return;
     }
-    g_ctl_wait = -1;
+    g_ctl_wait = g_ctl_pad_wait = -1;
 }
 
 static int dlc_rows_total(void) {
@@ -2603,10 +2622,292 @@ static int hit(int x, int y) {
     return -1;
 }
 
+/* ---- moverse con el mando o las flechas ------------------------------------------- */
+
+/* Lo que puede tener el foco: un widget (w) o una casilla de un panel (dh). */
+typedef struct { RECT r; int w, dh; } nav_target;
+#define NAV_MAX 200
+static RECT g_nav_r;     /* el foco, por su rectángulo: las casillas de los paneles se rehacen en cada frame */
+static int g_nav_on;     /* 0: manda el ratón y no se dibuja el foco */
+static int g_nav_edit;   /* una lista o el volumen elegidos con A: izquierda/derecha cambian su valor */
+
+static int nav_targets(nav_target *t) {
+    const int panel = g_show_dlc || g_show_ctl;
+    int n = 0;
+    for (int i = 0; i < g_nw && n < NAV_MAX; i++) {
+        const int id = g_w[i].id;
+        if (!enabled(id) || (panel && id != A_DLC && id != A_LOG && id != A_CTL)) continue;
+        t[n].r = g_w[i].r; t[n].w = i; t[n].dh = -1; n++;
+    }
+    for (int k = 0; panel && k < g_ndh && n < NAV_MAX; k++) { t[n].r = g_dh[k].r; t[n].w = -1; t[n].dh = k; n++; }
+    return n;
+}
+
+/* El objetivo con el foco: el mismo rectángulo o, si ya no está (se cerró un panel), el más cercano. */
+static int nav_current(const nav_target *t, int n) {
+    const long cx = (g_nav_r.left + g_nav_r.right) / 2, cy = (g_nav_r.top + g_nav_r.bottom) / 2;
+    int best = -1;
+    long bd = 0;
+    for (int k = 0; k < n; k++) {
+        if (EqualRect(&t[k].r, &g_nav_r)) return k;
+        const long dx = (t[k].r.left + t[k].r.right) / 2 - cx, dy = (t[k].r.top + t[k].r.bottom) / 2 - cy;
+        if (best < 0 || dx * dx + dy * dy < bd) { best = k; bd = dx * dx + dy * dy; }
+    }
+    return best;
+}
+
+static void nav_focus(const nav_target *t) {
+    if (!EqualRect(&t->r, &g_nav_r)) g_nav_edit = 0;
+    g_nav_on = 1;
+    g_nav_r = t->r;
+    g_hover = t->w;
+    g_dlc_hover = t->dh;
+}
+
+/* La primera pulsación solo muestra el foco: en JUGAR si se puede, si no en lo primero. */
+static int nav_start(nav_target *t, int *n) {
+    *n = nav_targets(t);
+    if (!*n) return -1;
+    if (g_nav_on) return nav_current(t, *n);
+    int k = 0;
+    for (int i = 0; i < *n; i++) if (t[i].w >= 0 && g_w[t[i].w].id == A_PLAY) { k = i; break; }
+    nav_focus(&t[k]);
+    return -1;
+}
+
+static int nav_editable(const nav_target *t) {
+    return t->w >= 0 && (g_w[t->w].kind == W_SELECT || g_w[t->w].kind == W_SLIDER);
+}
+
+/* En edición, izquierda/derecha cambian la lista o el volumen. */
+static void nav_adjust(const nav_target *t, int dx) {
+    const widget *w = &g_w[t->w];
+    if (w->kind == W_SELECT) { click(t->w, dx < 0 ? w->r.left + 101 : w->r.right - 1); return; }
+    const int v = g_settings.volume + 5 * dx;
+    g_settings.volume = v < 0 ? 0 : v > 100 ? 100 : v;
+    save_options();
+}
+
+static void nav_move(int dx, int dy) {
+    nav_target t[NAV_MAX];
+    int n;
+    const int cur = nav_start(t, &n);
+    if (cur < 0) return;
+    if (g_nav_edit) {
+        if (dx) { nav_adjust(&t[cur], dx); return; }
+        g_nav_edit = 0;   /* arriba/abajo terminan la edición y siguen moviendo */
+    }
+    /* Primero lo que está en la misma fila (o columna) y más cerca; si no hay, lo que cae dentro de
+     * un cono de 45°; si tampoco, lo más cercano en esa dirección. */
+    const RECT c = t[cur].r;
+    const long cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2;
+    int best = -1, best_tier = 3;
+    long bs = 0;
+    for (int k = 0; k < n; k++) {
+        const RECT o = t[k].r;
+        const long ox = (o.left + o.right) / 2 - cx, oy = (o.top + o.bottom) / 2 - cy;
+        const long along = dx ? ox * dx : oy * dy, across = dx ? labs(oy) : labs(ox);
+        if (k == cur || along <= 0) continue;
+        const int overlap = dx ? o.top < c.bottom && c.top < o.bottom : o.left < c.right && c.left < o.right;
+        const int tier = overlap ? 0 : across <= along ? 1 : 2;
+        const long score = tier == 0 ? along * 4096 + across : along + 2 * across;
+        if (tier < best_tier || (tier == best_tier && score < bs)) { best = k; best_tier = tier; bs = score; }
+    }
+    if (best >= 0) nav_focus(&t[best]);
+}
+
+static void nav_press(void) {
+    nav_target t[NAV_MAX];
+    int n;
+    const int cur = nav_start(t, &n);
+    if (cur < 0) return;
+    const RECT r = t[cur].r;
+    if (nav_editable(&t[cur])) g_nav_edit = !g_nav_edit;   /* A entra y sale de la edición */
+    else if (t[cur].w >= 0) click(t[cur].w, (r.left + r.right) / 2);
+    else if (g_show_ctl) ctl_click((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    else dlc_click((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+}
+
+static void nav_back(void) {
+    if (g_nav_edit) g_nav_edit = 0;
+    else if (g_ctl_wait >= 0) g_ctl_wait = -1;
+    else g_show_dlc = g_show_ctl = g_show_log = 0;
+}
+
+static void nav_draw(surf *s) {
+    if (!g_nav_on) return;
+    nav_target t[NAV_MAX];
+    const int n = nav_targets(t), cur = n ? nav_current(t, n) : -1;
+    if (cur < 0) { g_nav_on = 0; return; }
+    nav_focus(&t[cur]);   /* sigue a su casilla si el panel se rehízo */
+    const RECT r = t[cur].r;
+    /* rosa: elegido; turquesa más grueso: cambiando su valor con izquierda/derecha */
+    if (g_nav_edit) stroke_rrect(s, r.left - 5, r.top - 5, r.right - r.left + 10, r.bottom - r.top + 10, 17, C_TEAL, 255, 3);
+    else stroke_rrect(s, r.left - 4, r.top - 4, r.right - r.left + 8, r.bottom - r.top + 8, 16, C_PINK, 235, 2);
+}
+
+/* El mando: SDL3 (junto al juego, en build\game) para PlayStation, Nintendo y demás; si no está, XInput. */
+enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_A = 16, P_B = 32, P_START = 64 };
+#define PAD_MAX 8
+static struct {
+    _Bool (*Init)(uint32_t);
+    _Bool (*SetHint)(const char *, const char *);
+    void (*PumpEvents)(void);
+    void (*FlushEvents)(uint32_t, uint32_t);
+    uint32_t *(*GetGamepads)(int *);
+    void *(*OpenGamepad)(uint32_t);
+    void (*CloseGamepad)(void *);
+    _Bool (*GamepadConnected)(void *);
+    _Bool (*GetGamepadButton)(void *, int);
+    int16_t (*GetGamepadAxis)(void *, int);
+    void (*free)(void *);
+} lsdl;
+static void *g_lpad[PAD_MAX];
+static uint32_t g_lpad_id[PAD_MAX];
+static int g_nlpad, g_lpad_wait;
+
+static int lsdl_ready(void) {
+    static int state;   /* 0 sin probar, 1 listo, -1 no hay */
+    if (state) return state > 0;
+    state = -1;
+    wchar_t dll[MAX_PATH];
+    path_join(dll, MAX_PATH, g_root, L"build\\game\\SDL3.dll");
+    HMODULE m = file_exists(dll) ? LoadLibraryExW(dll, NULL, LOAD_WITH_ALTERED_SEARCH_PATH) : NULL;
+    if (!m) return 0;
+#define LSDL(field, name) if (!(*(FARPROC *)&lsdl.field = GetProcAddress(m, name))) return 0;
+    LSDL(Init, "SDL_Init") LSDL(SetHint, "SDL_SetHint") LSDL(PumpEvents, "SDL_PumpEvents") LSDL(FlushEvents, "SDL_FlushEvents")
+    LSDL(GetGamepads, "SDL_GetGamepads") LSDL(OpenGamepad, "SDL_OpenGamepad") LSDL(CloseGamepad, "SDL_CloseGamepad")
+    LSDL(GamepadConnected, "SDL_GamepadConnected") LSDL(GetGamepadButton, "SDL_GetGamepadButton")
+    LSDL(GetGamepadAxis, "SDL_GetGamepadAxis") LSDL(free, "SDL_free")
+#undef LSDL
+    lsdl.SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");   /* SDL no tiene ventana aquí; el foco lo mira pad_poll */
+    if (!lsdl.Init(0x2000 /* SDL_INIT_GAMEPAD */)) return 0;
+    state = 1;
+    return 1;
+}
+
+/* Con el juego delante, el mando es suyo: se sueltan para no pelear por el DualSense. */
+static void pad_release(void) {
+    for (int i = 0; i < g_nlpad; i++) lsdl.CloseGamepad(g_lpad[i]);
+    g_nlpad = 0;
+    g_lpad_wait = 0;
+}
+
+static unsigned stick_dirs(int x, int y) {
+    return (y < -16384 ? P_UP : 0) | (y > 16384 ? P_DOWN : 0) | (x < -16384 ? P_LEFT : 0) | (x > 16384 ? P_RIGHT : 0);
+}
+
+/* Los botones con la numeración de SDL3 (21 y 22 los gatillos), como en settings.ini; *dirs, el stick. */
+static uint32_t pad_read_raw(unsigned *dirs) {
+    uint32_t b = 0;
+    *dirs = 0;
+    if (lsdl_ready()) {
+        lsdl.PumpEvents();
+        lsdl.FlushEvents(0, 0xFFFFFFFFu);
+        for (int i = g_nlpad - 1; i >= 0; i--)
+            if (!lsdl.GamepadConnected(g_lpad[i])) { lsdl.CloseGamepad(g_lpad[i]); g_lpad[i] = g_lpad[--g_nlpad]; g_lpad_id[i] = g_lpad_id[g_nlpad]; }
+        if (g_lpad_wait-- <= 0) {   /* buscar mandos nuevos, una vez por segundo */
+            g_lpad_wait = 30;
+            int count = 0;
+            uint32_t *ids = lsdl.GetGamepads(&count);
+            for (int i = 0; ids && i < count && g_nlpad < PAD_MAX; i++) {
+                int known = 0;
+                for (int k = 0; k < g_nlpad; k++) known |= g_lpad_id[k] == ids[i];
+                void *gp = known ? NULL : lsdl.OpenGamepad(ids[i]);
+                if (gp) { g_lpad[g_nlpad] = gp; g_lpad_id[g_nlpad++] = ids[i]; }
+            }
+            if (ids) lsdl.free(ids);
+        }
+        for (int i = 0; i < g_nlpad; i++) {
+            void *gp = g_lpad[i];
+            for (int id = 0; id < 21; id++) if (lsdl.GetGamepadButton(gp, id)) b |= 1u << id;
+            if (lsdl.GetGamepadAxis(gp, 4) > 30 * 128) b |= 1u << 21;   /* el umbral de XInput */
+            if (lsdl.GetGamepadAxis(gp, 5) > 30 * 128) b |= 1u << 22;
+            *dirs |= stick_dirs(lsdl.GetGamepadAxis(gp, 0), lsdl.GetGamepadAxis(gp, 1));
+        }
+        return b;
+    }
+    /* XInput: preguntar por un hueco vacío es lento, así que sin mando se prueba uno cada cuarto de segundo */
+    static int slot = -1, next, wait;
+    XINPUT_STATE st;
+    if (slot >= 0 && XInputGetState((DWORD)slot, &st) != ERROR_SUCCESS) slot = -1;
+    if (slot < 0) {
+        if (wait-- > 0) return 0;
+        wait = 8;
+        const int trying = next;
+        next = (next + 1) % 4;
+        if (XInputGetState((DWORD)trying, &st) != ERROR_SUCCESS) return 0;
+        slot = trying;
+    }
+    static const struct { WORD x; int id; } X[] = {   /* como xinput_pad del runtime */
+        { XINPUT_GAMEPAD_DPAD_UP, 11 }, { XINPUT_GAMEPAD_DPAD_RIGHT, 14 }, { XINPUT_GAMEPAD_DPAD_DOWN, 12 }, { XINPUT_GAMEPAD_DPAD_LEFT, 13 },
+        { XINPUT_GAMEPAD_A, 0 }, { XINPUT_GAMEPAD_B, 1 }, { XINPUT_GAMEPAD_X, 2 }, { XINPUT_GAMEPAD_Y, 3 },
+        { XINPUT_GAMEPAD_LEFT_SHOULDER, 9 }, { XINPUT_GAMEPAD_RIGHT_SHOULDER, 10 }, { XINPUT_GAMEPAD_START, 6 },
+        { XINPUT_GAMEPAD_BACK, 4 }, { XINPUT_GAMEPAD_LEFT_THUMB, 7 }, { XINPUT_GAMEPAD_RIGHT_THUMB, 8 },
+    };
+    for (size_t i = 0; i < sizeof X / sizeof X[0]; i++) if (st.Gamepad.wButtons & X[i].x) b |= 1u << X[i].id;
+    if (st.Gamepad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) b |= 1u << 21;
+    if (st.Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) b |= 1u << 22;
+    *dirs = stick_dirs(st.Gamepad.sThumbLX, -1 - st.Gamepad.sThumbLY);
+    return b;
+}
+
+static void send_key(WORD vk) {
+    INPUT in[2] = { 0 };
+    in[0].type = in[1].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = in[1].ki.wVk = vk;
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, in, sizeof in[0]);
+}
+
+/* En cada tic (30 por segundo). Una dirección mantenida se repite tras 0,4 s. */
+static void pad_poll(void) {
+    static unsigned prev;
+    static uint32_t prev_raw;
+    static int held;
+    const HWND fg = GetForegroundWindow();
+    const int dialog = fg && fg != g_wnd && GetWindow(fg, GW_OWNER) == g_wnd;   /* un «¿Seguro?» o elegir archivo */
+    if (fg != g_wnd && !dialog) { if (g_nlpad) pad_release(); prev = 0; prev_raw = 0; return; }
+    unsigned stick;
+    const uint32_t raw = pad_read_raw(&stick), pressed = raw & ~prev_raw;
+    prev_raw = raw;
+    if (g_ctl_pad_wait >= 0) {   /* «Controles» espera un botón: el primero que se pulse (el A que abrió la espera ya estaba) */
+        if (pressed) { ctl_set_pad(g_ctl_pad_wait, pressed & (0u - pressed)); g_ctl_pad_wait = -1; }
+        else if (GetTickCount64() > g_ctl_pad_until) g_ctl_pad_wait = -1;
+        prev = P_UP | P_DOWN | P_LEFT | P_RIGHT | P_A | P_B | P_START;   /* nada de lo que siga pulsado navega */
+        return;
+    }
+    const unsigned now = stick | (raw >> 11 & 1 ? P_UP : 0) | (raw >> 12 & 1 ? P_DOWN : 0) | (raw >> 13 & 1 ? P_LEFT : 0)
+                       | (raw >> 14 & 1 ? P_RIGHT : 0) | (raw & 1 ? P_A : 0) | (raw >> 1 & 1 ? P_B : 0) | (raw >> 6 & 1 ? P_START : 0);
+    const unsigned dirs = now & (P_UP | P_DOWN | P_LEFT | P_RIGHT);
+    unsigned fire = now & ~prev;
+    if (dirs && dirs == (prev & (P_UP | P_DOWN | P_LEFT | P_RIGHT))) { if (++held >= 12 && held % 4 == 0) fire |= dirs; }
+    else held = 0;
+    prev = now;
+    if (!fire) return;
+    if (dialog) {   /* los diálogos de Windows se manejan con teclas: se las mandamos */
+        if (fire & P_UP) send_key(VK_UP);
+        if (fire & P_DOWN) send_key(VK_DOWN);
+        if (fire & P_LEFT) send_key(VK_LEFT);
+        if (fire & P_RIGHT) send_key(VK_RIGHT);
+        if (fire & P_A) send_key(VK_SPACE);
+        if (fire & P_B) send_key(VK_ESCAPE);
+        return;
+    }
+    if (fire & P_UP) nav_move(0, -1);
+    if (fire & P_DOWN) nav_move(0, 1);
+    if (fire & P_LEFT) nav_move(-1, 0);
+    if (fire & P_RIGHT) nav_move(1, 0);
+    if (fire & P_A) nav_press();
+    if (fire & P_B) nav_back();
+    if ((fire & P_START) && enabled(A_PLAY)) play();
+}
+
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_TIMER:
         g_time += 1.0f / 30.0f;
+        pad_poll();
         for (int k = 0; k < NOTES; k++) { g_notes[k].y -= g_notes[k].vy; if (g_notes[k].y < -40) note_reset(&g_notes[k], 0); }
         InvalidateRect(h, NULL, FALSE);
         return 0;
@@ -2614,6 +2915,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_ERASEBKGND: return 1;
     case WM_MOUSEMOVE: {
         const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
+        static int last_x = -1, last_y = -1;   /* el ratón que se mueve de verdad quita el foco del mando */
+        if (x != last_x || y != last_y) { last_x = x; last_y = y; g_nav_on = 0; }
         if (g_drag >= 0) { slide(g_drag, x); return 0; }
         g_hover = hit(x, y);
         g_dlc_hover = -1;
@@ -2645,10 +2948,19 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_KEYDOWN:
+        if (g_ctl_pad_wait >= 0) { if (w == VK_ESCAPE) g_ctl_pad_wait = -1; return 0; }
         if (g_show_ctl && g_ctl_wait >= 0) {
             if (w != VK_ESCAPE) ctl_set_key(g_ctl_wait, (int)w);
             g_ctl_wait = -1;
             return 0;
+        }
+        switch (w) {   /* las flechas, Intro y Esc mueven el mismo foco que el mando */
+        case VK_UP: nav_move(0, -1); return 0;
+        case VK_DOWN: nav_move(0, 1); return 0;
+        case VK_LEFT: nav_move(-1, 0); return 0;
+        case VK_RIGHT: nav_move(1, 0); return 0;
+        case VK_RETURN: case VK_SPACE: nav_press(); return 0;
+        case VK_ESCAPE: nav_back(); return 0;
         }
         break;
     case WM_MOUSEWHEEL:
@@ -2843,6 +3155,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         if (argc == 4 && !wcscmp(argv[3], L"dlc")) { g_show_dlc = 1; dlc_lib_scan(); }
         if (argc == 4 && !wcscmp(argv[3], L"controles")) { g_show_ctl = 1; g_ctl_wait = 4; }
         if (argc == 4 && !wcscmp(argv[3], L"actualizar")) { wcscpy(g_update_tag, L"v9.9"); layout(); }
+        if (argc == 4 && !wcscmp(argv[3], L"foco")) {   /* JUGAR → derecha (Idioma) → abajo ×5 (Suavizado) → abajo (Volumen) → A (edición) */
+            nav_move(0, 1); nav_move(1, 0); for (int k = 0; k < 5; k++) nav_move(0, 1);
+            nav_move(0, 1); nav_press();
+        }
+        if (argc == 4 && !wcscmp(argv[3], L"foco-arriba")) {   /* desde Registro, izquierda */
+            nav_move(0, 1); nav_move(1, 0); nav_move(0, -1); nav_move(1, 0); nav_move(1, 0); nav_move(-1, 0); nav_move(-1, 0); nav_move(-1, 0);
+        }
+        if (argc == 4 && !wcscmp(argv[3], L"foco-controles")) {   /* panel de controles: abajo dos veces */
+            g_show_ctl = 1;
+            HDC scr0 = GetDC(NULL); paint(scr0); ReleaseDC(NULL, scr0);   /* arma las casillas */
+            nav_move(0, 1); nav_move(0, 1); nav_move(0, 1); nav_press();
+        }
         HDC scr = GetDC(NULL); paint(scr); ReleaseDC(NULL, scr);   /* dibuja en g_back */
         /* guardar g_back como PNG con WIC */
         IWICStream *st = NULL; IWICBitmapEncoder *enc = NULL; IWICBitmapFrameEncode *fe = NULL;
