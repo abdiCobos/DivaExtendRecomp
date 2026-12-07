@@ -180,6 +180,15 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: la ventana de Linux se veía vacía en WSLg
+
+- **Síntoma:** el usuario oía el juego, pero la ventana no aparecía, o aparecía vacía con «[WARN:COPY MODE]» en el título. Las capturas del modo de prueba sí salían bien, porque se leen de la imagen del juego en la GPU y no de la ventana.
+- **Causa:** el compositor de WSLg no tiene `fifo-v1`, así que SDL usa X11 (XWayland). Ahí, con GLX, eligió el visual **DirectColor** 0x3f2, y XWayland/WSLg dejaba esa ventana vacía. Con `SDL_VIDEO_X11_VISUALID=0x023` (TrueColor) el juego se vio.
+- **Arreglo (parche `0024`):**
+  - En X11 la ventana usa EGL (`SDL_HINT_VIDEO_FORCE_EGL`), que elige el visual TrueColor 0x23 sin tener que nombrarlo. La variable de entorno sigue mandando.
+  - `SDL_RaiseWindow` trae la ventana al frente al crearla.
+- **Sin probar:** Wayland nativo (`SDL_VIDEODRIVER=wayland`) también se veía vacío en WSLg, y no se investigó más.
+
 ## 2026-12-07: idiomas en Linux (español e inglés) con un rasterizador TTF propio
 
 - **`src/lang/ttf.c`:** lee y dibuja texto con una fuente TrueType, en C puro y sin GDI ni FreeType.

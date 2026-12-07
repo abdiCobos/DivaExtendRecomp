@@ -1,0 +1,36 @@
+From 0df3fb7d6f783bda94252af6d7e88652d64d564b Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 15:22:13 -0700
+Subject: [PATCH] SDL window: EGL on X11 (GLX picked a DirectColor visual that
+ stayed empty under WSLg) and raised on creation
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/window.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/window.c b/src/window.c
+index 110bf75..aa59c43 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -629,6 +629,9 @@ static int window_main(void *arg) {
+     (void)arg;
+     psp_name_host_thread("host ventana");
+     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
++    /* X11 through GLX picked a DirectColor visual under WSLg, whose window then stayed empty; EGL
++     * picks a TrueColor one. The environment variable still wins. */
++    SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
+     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+         fprintf(stderr, "window: SDL did not start (%s)\n", SDL_GetError());
+         InterlockedExchange(&g_closed, 1);
+@@ -648,6 +651,7 @@ static int window_main(void *arg) {
+         return 1;
+     }
+     g_window = w;
++    SDL_RaiseWindow(w);   /* to the front: under WSLg and some desktops it opened behind other windows */
+     InterlockedExchange(&g_ready, 1);
+ 
+     int full_was_down = 1;
+-- 
+2.53.0.windows.1
+
