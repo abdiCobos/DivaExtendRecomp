@@ -1,0 +1,45 @@
+From 7ebc1ca58e903bb35bf503dd67ad0925dd8db118 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 14:04:02 -0700
+Subject: [PATCH] CMake: cross-compiling for Linux with headers
+ (PSPRECOMP_LINUX_INCLUDE) and link-only libraries (PSPRECOMP_LINUX_LIB) when
+ SDL3 is not installed
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e63f03b..bc2a6dd 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -97,6 +97,8 @@ if(PSPRECOMP_REAL_THREADS AND NOT WIN32)
+     target_link_libraries(psprecomp PUBLIC Threads::Threads)
+ endif()
+ # Off Windows the window, its input and the OpenGL context come from SDL3, when it is found.
++set(PSPRECOMP_LINUX_INCLUDE "" CACHE PATH "SDL3 and GL headers when cross-compiling for Linux")
++set(PSPRECOMP_LINUX_LIB "" CACHE PATH "libSDL3.so and libGL.so when cross-compiling for Linux")
+ if(PSPRECOMP_REAL_THREADS AND NOT WIN32)
+     find_package(SDL3 CONFIG)
+     find_package(OpenGL)
+@@ -104,6 +106,16 @@ if(PSPRECOMP_REAL_THREADS AND NOT WIN32)
+         target_sources(psprecomp PRIVATE src/render_gl.c)
+         target_compile_definitions(psprecomp PRIVATE PSPRECOMP_HAS_GL=1 PSPRECOMP_SDL=1)
+         target_link_libraries(psprecomp PUBLIC SDL3::SDL3 OpenGL::GL ${CMAKE_DL_LIBS})
++    elseif(PSPRECOMP_LINUX_INCLUDE)
++        # Cross-compiling (Zig from Windows): only the SDL3 and GL headers are here; the final link,
++        # on the player's machine, takes libSDL3 and libGL from the system.
++        target_sources(psprecomp PRIVATE src/render_gl.c)
++        target_compile_definitions(psprecomp PRIVATE PSPRECOMP_HAS_GL=1 PSPRECOMP_SDL=1)
++        target_include_directories(psprecomp SYSTEM PUBLIC "${PSPRECOMP_LINUX_INCLUDE}")
++        if(PSPRECOMP_LINUX_LIB)   # libSDL3.so and libGL.so to link against (their SONAMEs go in the binary)
++            target_link_directories(psprecomp PUBLIC "${PSPRECOMP_LINUX_LIB}")
++        endif()
++        target_link_libraries(psprecomp PUBLIC SDL3 GL ${CMAKE_DL_LIBS})
+     endif()
+ endif()
+ 
+-- 
+2.53.0.windows.1
+

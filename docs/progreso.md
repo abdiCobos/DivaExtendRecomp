@@ -180,6 +180,29 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: el binario de Linux se compila desde Windows con Zig (Fase F, F3)
+
+- **`cmake/zig-linux.cmake`:** toolchain de CMake que usa el Zig del toolchain (`zcc.cmd`) con destino `x86_64-linux-gnu.2.31`. Con glibc 2.31 el binario sirve en Ubuntu 20.04 y en cualquier distribución posterior, Steam Deck incluida.
+- **Lo que no trae Zig** lo da la carpeta `tools/` (fuera de git), copiado de Ubuntu en WSL:
+  - `tools/linux-include`: las cabeceras de SDL3 y de OpenGL (`GL/`, `KHR/`).
+  - `tools/linux-lib`: `libSDL3.so` y `libGL.so`, **solo para enlazar**. El binario guarda sus SONAME (`libSDL3.so.0`, `libGL.so.1`) y usa las del sistema del jugador.
+- **Runtime (parche `0023`):** si no encuentra SDL3 instalado, CMake acepta `PSPRECOMP_LINUX_INCLUDE` y `PSPRECOMP_LINUX_LIB`.
+- **Proyecto:** con Zig se usa `-mcpu=x86_64_v2` (Zig no entiende `-march=x86-64-v2`); con gcc o clang, `-march`.
+- **Compilar:**
+  ```
+  cmake -S . -B build/linux -G Ninja --toolchain cmake/zig-linux.cmake -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_LINUX_INCLUDE=<repo>/tools/linux-include -DPSPRECOMP_LINUX_LIB=<repo>/tools/linux-lib -DPSPRECOMP_FFMPEG_INCLUDE=<cabeceras de FFmpeg>
+  ninja -C build/linux diva_extend allegrexrecomp
+  ```
+  Las cabeceras de FFmpeg son las mismas de Windows, porque las funciones se cargan con `dlopen`.
+- **Resultado:**
+  - `diva_extend` completo, con el C generado, se compila en 112 s.
+  - En WSL arranca igual que el de gcc, y más fluido: 1044 flips en 40 s frente a 771.
+  - Pide `libSDL3.so.0`, `libGL.so.1` y glibc ≤ 2.27. `allegrexrecomp` para Linux también funciona.
+- **Pendiente:**
+  - **Enlazar en la máquina del jugador.** El launcher de Linux (F4) compilará el C generado allí y necesitará enlazar contra `libSDL3.so.0` y `libGL.so.1` del sistema por su ruta, porque el `.so` sin número solo viene con los paquetes `-dev`.
+  - **Quitar la información de depuración** a los binarios: Zig la deja aunque se pida `-g0`.
+  - **El paquete de Linux** (`sdk/` con el runtime y el host para Linux) se arma cuando exista el launcher que lo use (F4).
+
 ## 2026-12-07: el juego arranca nativo en Linux (Fase F, hito F2)
 
 - **Entorno:** WSL2 con Ubuntu 26.04 y WSLg (OpenGL 4.5 por llvmpipe, sonido por PulseAudio), con gcc, Ninja, `libsdl3-dev` 3.4.2 y las cabeceras de FFmpeg 8.0 (`avcodec 62`, la misma serie de DLL que en Windows).

@@ -14,7 +14,7 @@ add_compile_options(-g0 "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.")
 # Zig compila por defecto para la CPU de quien compila: el runtime, el host y el launcher del paquete
 # llevaban GFNI/VAES/AVX-VNNI y se cerraban con 0xC000001D en CPUs más viejas (issue #1, Coffee Lake).
 # x86-64-v2 (SSE4.2) sirve desde 2009. El C del juego lo compila el launcher en cada PC (nativo).
-if(WIN32)
+if(CMAKE_C_COMPILER MATCHES "zcc")   # Zig (Windows, o Linux desde Windows)
     add_compile_options(-mcpu=x86_64_v2)
     add_link_options(-mcpu=x86_64_v2)
 else()
