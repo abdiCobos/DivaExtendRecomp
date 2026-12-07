@@ -20,8 +20,14 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include "../host/overlay.h"    /* solo el nombre del parche del CPK: lo lee el juego */
 #include "../host/settings.h"   /* el idioma elegido: lo lee el juego del mismo settings.ini */
-#include "../lang/png.h"        /* raw_inflate, para el .zip de pspdecrypt */
+#include "../lang/cpk.h"
+#include "../lang/font.h"
+#include "../lang/image.h"
+#include "../lang/lang.h"
+#include "../lang/png.h"        /* también raw_inflate, para el .zip de pspdecrypt */
+#include "../lang/ttf.h"        /* el texto de las imágenes (en Windows lo dibuja GDI) */
 #include "prxreloc.h"
 
 extern char **environ;
@@ -43,6 +49,7 @@ static char g_root[PATH_MAX];
 
 /* ---- utilidades ------------------------------------------------------------------------------ */
 
+/* out no puede ser a ni b (snprintf con origen y destino iguales no está definido). */
 static void join(char *out, const char *a, const char *b) { snprintf(out, PATH_MAX, "%s/%s", a, b); }
 
 static int file_exists(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISREG(st.st_mode); }
@@ -425,6 +432,273 @@ static int build_prxdec(char *out) {
     return 1;
 }
 
+/* ---- idiomas incluidos: lang/<código>.txt, armados en game/lang/<código>/ -----------------------------
+ * Lo mismo que build_lang y build_lang_cpk del launcher de Windows, con el texto de ttf.c.
+ * shortcut: el orden de los pasos está repetido en launcher.c (rutas wchar_t, GDI); si cambia uno, el otro. */
+
+static char *slurp(const char *p, size_t *n) {
+    size_t k;
+    char *b = (char *)read_all(p, &k);
+    if (!b) return NULL;
+    char *z = realloc(b, k + 1);
+    if (!z) { free(b); return NULL; }
+    z[k] = 0;
+    if (n) *n = k;
+    return z;
+}
+
+static void lang_problem(void *ctx, int line, uint32_t addr, enum lang_problem p, uint32_t a, uint32_t b) {
+    (void)ctx;
+    switch (p) {
+    case LANG_BAD_LINE:    printf("  línea %d: no es «dirección = texto».\n", line); break;
+    case LANG_BAD_ADDRESS: printf("  línea %d: %08X no es el comienzo de una frase del EBOOT.\n", line, addr); break;
+    case LANG_REPEATED:    printf("  línea %d: %08X repetida.\n", line, addr); break;
+    case LANG_BAD_CHAR:    printf("  línea %d: la letra U+%04X no está en letras.txt ni en Shift-JIS.\n", line, a); break;
+    case LANG_TOO_LONG:    printf("  línea %d: %08X no cabe (%u bytes en un hueco de %u).\n", line, addr, a, b); break;
+    }
+}
+
+static void image_bad_line(void *ctx, int line) { printf("  %s_imagenes.txt, línea %d: no es «archivo | x,y,ancho,alto | x,base | estilo | texto».\n", (const char *)ctx, line); }
+
+/* El texto con la fuente del estilo (fonts/): cobertura 0-255, *cw × *ch, línea base en *base. */
+static uint8_t *ttf_style_text(const lang_image_style *s, const char *utf8, int *cw, int *ch, int *base) {
+    static char loaded[64];
+    static uint8_t *data;
+    static ttf_font font;
+    if (strcmp(loaded, s->font)) {
+        char p[PATH_MAX];
+        size_t n;
+        snprintf(p, sizeof p, "%s/fonts/%s", g_root, s->font);
+        free(data);
+        data = read_all(p, &n);
+        loaded[0] = 0;
+        if (!data || !ttf_open(&font, data, n)) { printf("ERROR: no se pudo leer %s.\n", p); return NULL; }
+        snprintf(loaded, sizeof loaded, "%s", s->font);
+    }
+    return ttf_text(&font, utf8, s->px, s->sharp, cw, ch, base);
+}
+
+/* Una imagen del CPK con sus textos redibujados: PNG RGBA nuevo, o NULL. */
+static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items, int n, size_t *out_n, int (*texts)[3]) {
+    cpk_entry e;
+    uint8_t *orig = cpk_find(c, items[0].file, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL, *png = NULL;
+    int w, h;
+    uint8_t *rgba = orig ? png_read_rgba(orig, e.size, &w, &h) : NULL;
+    free(orig);
+    if (!rgba) { printf("  línea %d: no se pudo leer %s del CPK.\n", items[0].line, items[0].file); return NULL; }
+    for (int i = 0; i < n; i++) {
+        const lang_image_style *s = lang_image_style_find(items[i].style);
+        int cw, ch, base;
+        lang_image_erase(rgba, w, h, items[i].ex, items[i].ey, items[i].ew, items[i].eh);
+        uint8_t *raw = ttf_style_text(s, items[i].text, &cw, &ch, &base);
+        if (!raw) continue;
+        int fw;
+        uint8_t *cov = lang_image_fit(raw, cw, ch, items[i].ex + items[i].ew - items[i].x - s->edge_w, &fw);
+        free(raw);
+        if (!cov) continue;
+        lang_image_draw(rgba, w, h, cov, fw, ch, items[i].x, items[i].base - base, base, s);
+        free(cov);
+        texts[i][0] = items[i].x; texts[i][1] = items[i].base - 1; texts[i][2] = items[i].x + fw + s->edge_w;
+    }
+    *out_n = png_write_rgba(rgba, w, h, &png);
+    free(rgba);
+    return png;
+}
+
+/* Diva2ExData.cpk del idioma: el japonés enlazado más el parche `out`.divaex que el juego superpone
+ * (src/host/overlay.c), con la fuente redibujada y las imágenes con su texto. */
+static int build_lang_cpk(const char *jp_cpk, const char *out, const lang_letters *letters, const char *code) {
+    static const struct { const char *name; int cw, ch; } FONTS[] = { { "font01.png", 8, 16 }, { "font12dot_01.png", 6, 12 } };
+    enum { NF = sizeof FONTS / sizeof FONTS[0], MAX_ITEMS = 512, MAX_FILES = 128 };
+    static lang_image_item items[MAX_ITEMS];
+    const char *name[NF + MAX_FILES];
+    uint8_t *png[NF + MAX_FILES] = { 0 };
+    size_t png_n[NF + MAX_FILES] = { 0 };
+    int nrep = 0, ok = 0, nitems = 0;
+    char desc[PATH_MAX], ov[PATH_MAX];
+    snprintf(desc, sizeof desc, "%s/lang/%s_imagenes.txt", g_root, code);
+    snprintf(ov, sizeof ov, "%s" OVERLAY_EXT, out);
+    char *desc_text = slurp(desc, NULL);
+    if (desc_text) nitems = lang_images_parse(desc_text, items, MAX_ITEMS, image_bad_line, (void *)code);
+    free(desc_text);
+
+    FILE *f = fopen(jp_cpk, "rb");
+    cpk c = { 0 };
+    if (!f || !cpk_open(f, &c)) { printf("ERROR: no se pudo leer %s.\n", jp_cpk); goto done; }
+    for (int i = 0; i < NF; i++) {
+        cpk_entry e;
+        png_indexed p;
+        uint8_t *orig = cpk_find(&c, FONTS[i].name, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL;
+        if (!orig || !png_read(orig, e.size, &p)) { free(orig); printf("ERROR: no se pudo leer %s del CPK.\n", FONTS[i].name); goto done; }
+        const int n = lang_font_compose(p.px, p.w, p.h, FONTS[i].cw, FONTS[i].ch, p.alpha, p.gray, letters);
+        if (n < 0) printf("ERROR: no sé dibujar la letra U+%04X de letras.txt.\n", letters->cp[-n - 1]);
+        if (n > 0) png_n[nrep] = png_rewrite(orig, e.size, &p, &png[nrep]);
+        name[nrep++] = FONTS[i].name;
+        png_free(&p);
+        free(orig);
+        if (n <= 0 || !png_n[nrep - 1]) goto done;
+    }
+    static char log_name[MAX_FILES][72];
+    for (int i = 0; i < nitems && nrep + 1 < NF + MAX_FILES;) {
+        int j = i + 1;
+        while (j < nitems && !strcmp(items[j].file, items[i].file)) j++;
+        static int texts[MAX_ITEMS][3];
+        memset(texts, 0, sizeof texts);
+        png[nrep] = build_image(f, &c, items + i, j - i, &png_n[nrep], texts);
+        if (png[nrep]) {
+            name[nrep++] = items[i].file;
+            char *lg = log_name[nrep - NF - 1];
+            cpk_entry e;
+            for (int k = 0; k < 2; k++) {
+                snprintf(lg, 72, "%.*s%s", (int)strlen(items[i].file) - 4, items[i].file, k ? ".txt" : "_log.txt");
+                if (cpk_find(&c, lg, &e)) break;
+                lg[0] = 0;
+            }
+            uint8_t *t = lg[0] && e.size == e.extract ? cpk_read(f, &e) : NULL;
+            if (t) png[nrep] = (uint8_t *)lang_layout_widen((const char *)t, e.size, (const int (*)[3])texts, j - i, &png_n[nrep]);
+            free(t);
+            if (png[nrep]) name[nrep++] = lg;
+        }
+        i = j;
+    }
+    if (nitems) printf("  imágenes: %d archivos con texto redibujado.\n", nrep - NF);
+    unlink(out);   /* un enlace al japonés o una copia vieja: el original no se toca */
+    FILE *of = fopen(ov, "wb");
+    ok = of && cpk_write_overlay(f, &c, nrep, name, png, png_n, of);
+    if (of && fclose(of)) ok = 0;
+    if (!ok) printf("ERROR: no se pudo escribir %s.\n", ov);
+done:
+    cpk_close(&c);
+    if (f) fclose(f);
+    for (int i = 0; i < nrep; i++) free(png[i]);
+    if (!ok) unlink(ov);   /* queda el japonés tal cual */
+    return ok;
+}
+
+/* El disco del idioma: enlaces duros a game/jp (o copias si no se puede), sin pisar lo que ya hay. */
+static void link_tree(const char *from, const char *to) {
+    DIR *d = opendir(from);
+    if (!d) return;
+    mkdirs(to);
+    for (struct dirent *e; (e = readdir(d));) {
+        if (e->d_name[0] == '.') continue;
+        char a[PATH_MAX], b[PATH_MAX];
+        struct stat st;
+        join(a, from, e->d_name);
+        join(b, to, e->d_name);
+        if (stat(a, &st)) continue;
+        if (S_ISDIR(st.st_mode)) link_tree(a, b);
+        else if (!file_exists(b) && link(a, b)) {
+            size_t n;
+            uint8_t *data = read_all(a, &n);
+            if (data) write_all(b, data, n);
+            free(data);
+        }
+    }
+    closedir(d);
+}
+
+/* Arma game/lang/<código>/: el EBOOT japonés con las frases traducidas, el disco y lang.ini. */
+static int build_lang(const char *code) {
+    char table_path[PATH_MAX], letters_path[PATH_MAX], jp_elf[PATH_MAX], dir[PATH_MAX], elf[PATH_MAX], disc[PATH_MAX], jp[PATH_MAX], ini[PATH_MAX];
+    snprintf(table_path, sizeof table_path, "%s/lang/%s.txt", g_root, code);
+    join(letters_path, g_root, "lang/letras.txt");
+    join(jp_elf, g_root, "game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf");
+    snprintf(dir, sizeof dir, "%s/game/lang/%s", g_root, code);
+    join(elf, dir, "eboot.reloc.elf");
+    join(disc, dir, "disc");
+    join(jp, g_root, "game/jp");
+    join(ini, dir, "lang.ini");
+
+    int ok = 0;
+    size_t elf_size = 0;
+    char *table = slurp(table_path, NULL), *letters_text = slurp(letters_path, NULL);
+    uint8_t *img = (uint8_t *)slurp(jp_elf, &elf_size);
+    lang_letters letters;
+    if (!table || !letters_text) { printf("ERROR: falta %s o lang/letras.txt.\n", table_path); goto done; }
+    if (!img) { printf("ERROR: falta el EBOOT japonés reubicado: prepara el juego primero.\n"); goto done; }
+    if (lang_letters_parse(letters_text, &letters) < 0) { printf("ERROR: lang/letras.txt está mal escrito.\n"); goto done; }
+
+    uint32_t seg_off = 0, seg_size = 0, seg_addr = 0;   /* el segmento cargable: ahí están las frases */
+    if (elf_size >= 52 && !memcmp(img, "\x7f" "ELF", 4)) {
+        uint32_t phoff;
+        uint16_t phnum;
+        memcpy(&phoff, img + 28, 4);
+        memcpy(&phnum, img + 44, 2);
+        for (int i = 0; i < phnum && phoff + (i + 1) * 32u <= elf_size; i++) {
+            uint32_t ph[5];
+            memcpy(ph, img + phoff + i * 32, sizeof ph);
+            if (ph[0] == 1) { seg_off = ph[1]; seg_addr = ph[2]; seg_size = ph[4]; break; }
+        }
+    }
+    if (!seg_size || seg_off + (size_t)seg_size > elf_size) { printf("ERROR: el EBOOT reubicado no es válido.\n"); goto done; }
+
+    char name_u8[128];
+    const int n = lang_apply(table, &letters, img + seg_off, seg_size, seg_addr, name_u8, sizeof name_u8, lang_problem, NULL);
+    mkdirs(dir);
+    if (!write_all(elf, img, elf_size)) { printf("ERROR: no se pudo escribir %s.\n", elf); goto done; }
+    {
+        char jp_cpk[PATH_MAX], afs[PATH_MAX], out_cpk[PATH_MAX];
+        join(jp_cpk, jp, "PSP_GAME/USRDIR/media/afs/Diva2ExData.cpk");
+        join(afs, disc, "PSP_GAME/USRDIR/media/afs");
+        join(out_cpk, afs, "Diva2ExData.cpk");
+        mkdirs(afs);
+        printf("  fuente: %d letras nuevas en Diva2ExData.cpk...\n", letters.n);
+        if (!build_lang_cpk(jp_cpk, out_cpk, &letters, code)) printf("  Aviso: sin la fuente nueva, los acentos se verán como kana.\n");
+    }
+    link_tree(jp, disc);
+    FILE *f = fopen(ini, "wb");
+    if (f) {
+        fprintf(f, "# Generado por divaex desde lang/%s.txt. Se rehace al cambiar la traducción.\nnombre = %s\n", code, name_u8[0] ? name_u8 : "?");
+        fclose(f);
+    }
+    printf("Idioma %s: %d frases traducidas.\n", code, n);
+    ok = 1;
+done:
+    free(table); free(letters_text); free(img);
+    return ok;
+}
+
+static time_t mtime(const char *p) { struct stat st; return stat(p, &st) ? 0 : st.st_mtime; }
+
+/* Si un idioma incluido no está armado o algo de lo que sale es más nuevo (sus tablas, letras.txt, la
+ * fuente o el propio divaex, que puede componer distinto tras una actualización). */
+static int lang_stale(const char *code) {
+    char p[PATH_MAX];
+    snprintf(p, sizeof p, "%s/game/lang/%s/lang.ini", g_root, code);
+    const time_t built = mtime(p);
+    if (!built) return 1;
+    static const char *const DEPS[] = { "lang/%s.txt", "lang/%s_imagenes.txt", "lang/letras.txt", "fonts/MPLUSRounded1c-Bold.ttf", "divaex" };
+    for (size_t i = 0; i < sizeof DEPS / sizeof *DEPS; i++) {
+        char rel[128];
+        snprintf(rel, sizeof rel, DEPS[i], code);
+        join(p, g_root, rel);
+        if (mtime(p) > built) return 1;
+    }
+    return 0;
+}
+
+/* Arma los idiomas incluidos (todos, o solo los desactualizados). Devuelve cuántos armó. */
+static int build_builtin_langs(int only_stale) {
+    char dir[PATH_MAX];
+    join(dir, g_root, "lang");
+    DIR *d = opendir(dir);
+    int n = 0;
+    for (struct dirent *e; d && (e = readdir(d));) {
+        char code[64];
+        const size_t l = strlen(e->d_name);
+        if (l < 5 || l - 4 >= sizeof code || strcmp(e->d_name + l - 4, ".txt")) continue;
+        memcpy(code, e->d_name, l - 4);
+        code[l - 4] = 0;
+        if (!strcmp(code, "letras") || strchr(code, '_')) continue;   /* letras.txt y <código>_imagenes.txt */
+        if (only_stale && !lang_stale(code)) continue;
+        printf("  idioma %s...\n", code);
+        n += build_lang(code);
+    }
+    if (d) closedir(d);
+    return n;
+}
+
 /* ---- preparar --------------------------------------------------------------------------------------- */
 
 static int prepare(const char *iso) {
@@ -464,8 +738,23 @@ static int prepare(const char *iso) {
 
     printf("[6/6] Compilando el port (varios minutos la primera vez)...\n");
     if (!compile_game()) { printf("ERROR: falló la compilación.\n"); return 0; }
-    /* shortcut: los idiomas (español e inglés) aún no se arman en Linux: el juego sale en japonés */
-    printf("Listo: el juego está preparado. Ábrelo con «divaex play».\n");
+
+    printf("Idiomas incluidos (español e inglés)...\n");
+    build_builtin_langs(0);
+    char data[PATH_MAX];
+    join(data, g_root, "game/data");
+    mkdirs(data);
+    settings_load(data);
+    if (!g_settings.lang[0]) {   /* la primera vez, el idioma del sistema (el japonés sigue con «divaex lang ja») */
+        const char *l = getenv("LC_ALL");
+        if (!l || !*l) l = getenv("LC_MESSAGES");
+        if (!l || !*l) l = getenv("LANG");
+        if (!l || strncmp(l, "ja", 2)) {
+            snprintf(g_settings.lang, sizeof g_settings.lang, "%s", l && !strncmp(l, "es", 2) ? "es-MX" : "en");
+            settings_save(data);
+        }
+    }
+    printf("Listo: el juego está preparado. Ábrelo con «divaex play» (idioma: «divaex lang es-MX|en|ja»).\n");
     return 1;
 }
 
@@ -482,10 +771,10 @@ static int play(void) {
     if (!file_exists(exe) || !file_exists(elf)) { printf("El juego no está preparado: «divaex prepare <iso>».\n"); return 1; }
     mkdirs(data);
     settings_load(data);
+    build_builtin_langs(1);   /* un idioma incluido que falte o haya cambiado (actualización): ~1 s */
     if (g_settings.lang[0]) {   /* traducción instalada: su EBOOT (textos) y su disco */
         char dir[PATH_MAX], lelf[PATH_MAX], ldisc[PATH_MAX];
-        join(dir, g_root, "game/lang");
-        join(dir, dir, g_settings.lang);
+        snprintf(dir, sizeof dir, "%s/game/lang/%s", g_root, g_settings.lang);
         join(lelf, dir, "eboot.reloc.elf");
         join(ldisc, dir, "disc");
         if (file_exists(lelf)) { strcpy(elf, lelf); strcpy(disc, ldisc); }
@@ -518,6 +807,19 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc == 3 && !strcmp(argv[1], "prepare")) return prepare(argv[2]) ? 0 : 1;
     if (argc == 1 || (argc == 2 && !strcmp(argv[1], "play"))) return play();
-    fprintf(stderr, "Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n", argv[0], argv[0]);
+    if (argc == 3 && !strcmp(argv[1], "lang")) {   /* el idioma del juego, en settings.ini */
+        char data[PATH_MAX], tab[PATH_MAX];
+        join(data, g_root, "game/data");
+        snprintf(tab, sizeof tab, "%s/lang/%s.txt", g_root, argv[2]);
+        const int ja = !strcmp(argv[2], "ja");
+        if (!ja && (strchr(argv[2], '/') || strchr(argv[2], '_') || !file_exists(tab))) { fprintf(stderr, "divaex: no hay lang/%s.txt.\n", argv[2]); return 1; }
+        mkdirs(data);
+        settings_load(data);
+        snprintf(g_settings.lang, sizeof g_settings.lang, "%s", ja ? "" : argv[2]);
+        settings_save(data);
+        printf("Idioma: %s.\n", ja ? "japonés (original)" : argv[2]);
+        return 0;
+    }
+    fprintf(stderr, "Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|ja\n", argv[0], argv[0], argv[0]);
     return 2;
 }

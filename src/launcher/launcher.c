@@ -1390,7 +1390,7 @@ static void lang_problem(void *ctx, int line, uint32_t addr, enum lang_problem p
 
 /* Rasteriza un texto con GDI y la fuente del estilo (fonts\, cargada como privada): cobertura 0–255,
  * `*cw` × `*ch`, con la línea base en la fila `*base`. NULL si no se pudo.
- * shortcut: GDI solo existe en Windows; en Android hará falta otro rasterizador (stb_truetype o FreeType). */
+ * En Linux (y después Android) el texto lo dibuja src/lang/ttf.c. */
 static uint8_t *gdi_text(const lang_image_style *s, const char *utf8, int *cw, int *ch, int *base) {
     static wchar_t loaded[4][64];
     int known = 0;

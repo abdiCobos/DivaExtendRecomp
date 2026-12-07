@@ -12,6 +12,7 @@
 #ifndef DIVAEX_LANG_IMAGE_H
 #define DIVAEX_LANG_IMAGE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct {

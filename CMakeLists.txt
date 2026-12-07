@@ -57,7 +57,9 @@ endif()
 
 # divaex (Linux): preparar y jugar desde la terminal, el mismo flujo que el launcher de Windows.
 if(NOT WIN32)
-    add_executable(divaex src/launcher/divaex.c src/launcher/prxreloc.c src/lang/png.c src/host/settings.c)
+    add_executable(divaex src/launcher/divaex.c src/launcher/prxreloc.c src/host/settings.c
+                          src/lang/png.c src/lang/lang.c src/lang/cpk.c src/lang/font.c src/lang/image.c src/lang/ttf.c)
+    target_link_libraries(divaex PRIVATE m)
 endif()
 
 # Prueba de src/dlc (ctest, o test_dlc <carpeta> para revisar .EDAT reales).
@@ -70,6 +72,13 @@ add_executable(test_font src/lang/test_font.c src/lang/font.c src/lang/lang.c)
 add_test(NAME font COMMAND test_font)
 add_executable(test_png src/lang/test_png.c src/lang/png.c src/lang/cpk.c src/lang/image.c src/host/overlay.c)
 add_test(NAME png COMMAND test_png)
+add_executable(test_ttf src/lang/test_ttf.c src/lang/ttf.c)
+if(WIN32)
+    target_link_libraries(test_ttf PRIVATE gdi32)
+else()
+    target_link_libraries(test_ttf PRIVATE m)
+endif()
+add_test(NAME ttf COMMAND test_ttf "${CMAKE_SOURCE_DIR}/fonts/MPLUSRounded1c-Bold.ttf")
 
 # C generado desde tu EBOOT: nunca va a git.
 set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")

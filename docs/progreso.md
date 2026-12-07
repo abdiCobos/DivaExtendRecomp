@@ -180,6 +180,26 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: idiomas en Linux (español e inglés) con un rasterizador TTF propio
+
+- **`src/lang/ttf.c`:** lee y dibuja texto con una fuente TrueType, en C puro y sin GDI ni FreeType.
+  - Lee `cmap` (formatos 4 y 12), `loca`/`glyf` (contornos simples y compuestos: las letras con acento son compuestas) y `hmtx`.
+  - La cobertura sale de la acumulación de área con signo por segmento, como font-rs, con las curvas cuadráticas aplanadas.
+  - Imita a `CreateFont(-px)` + `TextOut(1, 1)` de GDI: ancho = suma de avances redondeados + 4, alto = `usWinAscent` + `usWinDescent` + 2, línea base en 1 + ascent.
+  - No hace hinting ni kerning (TextOut tampoco aplica kerning). Una gamma de 0,75 en el suavizado compensa que GDI engorda los trazos al aplicar el hinting.
+- **`test_ttf`** (ctest `ttf`) dibuja 6 textos de los estilos de las imágenes. En Windows además los compara con GDI:
+  - Ancho, alto y línea base coinciden en los 6.
+  - La tinta queda entre 1 % y 13 % por debajo, con una diferencia media de 3 a 9 sobre 255 por píxel.
+  - A ojo, son iguales salvo el grosor.
+- **`divaex`** arma los idiomas incluidos igual que el launcher de Windows: el EBOOT con las frases, el parche `Diva2ExData.cpk.divaex` con la fuente y las 68 imágenes redibujadas, el disco con enlaces duros y `lang.ini`.
+  - La primera vez elige el idioma del sistema (`LC_ALL`, `LC_MESSAGES` o `LANG`): `es*` → `es-MX`, `ja*` → japonés y el resto → `en`.
+  - `divaex lang es-MX|en|ja` lo cambia.
+  - `divaex play` rehace un idioma si cambió su tabla, `letras.txt`, la fuente o `divaex`.
+- **Probado en WSL desde cero** con `LANG=es_MX.UTF-8`:
+  - Se armaron los dos idiomas: 2595 frases cada uno y 16 letras nuevas.
+  - El aviso de autoguardado sale en español con acentos, y «○:Confirmar», que es una imagen redibujada con la fuente TTF, se ve bien.
+- **Atajo (shortcut):** el orden de los pasos de `build_lang` y `build_lang_cpk` está repetido en `launcher.c` (con `wchar_t` y GDI) y en `divaex.c`. Las piezas comunes (`lang.c`, `cpk.c`, `font.c`, `image.c`) son compartidas.
+
 ## 2026-12-07: preparar y jugar en Linux desde la terminal (Fase F, F4) y paquete de Linux
 
 - **`divaex` (`src/launcher/divaex.c`):** la orden de Linux, en C puro con rutas UTF-8.

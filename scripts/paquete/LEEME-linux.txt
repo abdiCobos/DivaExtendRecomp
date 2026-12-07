@@ -18,10 +18,12 @@ Cómo empezar (en una terminal, dentro de esta carpeta)
    - comprueba la ISO y la extrae en game/jp;
    - descarga Zig (ziglang.org, 57 MB) y el código de pspdecrypt (github.com/John-K/pspdecrypt),
      los comprueba con su huella SHA256 y compila con ellos el descifrador;
-   - descifra el ejecutable, lo traduce a C y lo compila.
+   - descifra el ejecutable, lo traduce a C y lo compila;
+   - arma las versiones en español de México y en inglés (la primera vez se elige la de tu sistema).
 2. ./divaex play   (o solo ./divaex)
 
-Por ahora el juego sale en japonés: las traducciones y el launcher gráfico llegarán después.
+Idioma: ./divaex lang es-MX   (o en, o ja para el japonés original).
+El launcher gráfico llegará después.
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START ·
 Retroceso = SELECT. Los mandos funcionan solos. F11 o Alt+Enter: pantalla completa.
 Tus partidas y opciones (settings.ini) están en game/data. El registro del juego: build/game/run.txt.
@@ -37,9 +39,10 @@ sudo apt install libsdl3-0; Arch/SteamOS: sudo pacman -S sdl3). FFmpeg 8 (libavc
 game's movies; without it they show black.
 
 1. ./divaex prepare /path/to/your.iso   (about 5 minutes, once; downloads Zig and the pspdecrypt
-   source code, verified by SHA256)
+   source code, verified by SHA256; it also builds the Mexican Spanish and English versions)
 2. ./divaex play   (or just ./divaex)
 
-For now the game is in Japanese: translations and the graphical launcher will come later.
+Language: ./divaex lang en   (or es-MX, or ja for the original Japanese). The graphical launcher
+will come later.
 Keys: arrows = d-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START ·
 Backspace = SELECT. Controllers work out of the box. F11 or Alt+Enter: fullscreen.
