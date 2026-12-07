@@ -1,4 +1,4 @@
-From 7ebc1ca58e903bb35bf503dd67ad0925dd8db118 Mon Sep 17 00:00:00 2001
+From cdd590238321f6310cd84d7165ab1ab39f65f1ba Mon Sep 17 00:00:00 2001
 From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
 Date: Mon, 7 Dec 2026 14:04:02 -0700
 Subject: [PATCH] CMake: cross-compiling for Linux with headers
@@ -11,7 +11,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 12 insertions(+)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index e63f03b..bc2a6dd 100644
+index e63f03b..e2437fb 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -97,6 +97,8 @@ if(PSPRECOMP_REAL_THREADS AND NOT WIN32)
@@ -34,7 +34,7 @@ index e63f03b..bc2a6dd 100644
 +        target_compile_definitions(psprecomp PRIVATE PSPRECOMP_HAS_GL=1 PSPRECOMP_SDL=1)
 +        target_include_directories(psprecomp SYSTEM PUBLIC "${PSPRECOMP_LINUX_INCLUDE}")
 +        if(PSPRECOMP_LINUX_LIB)   # libSDL3.so and libGL.so to link against (their SONAMEs go in the binary)
-+            target_link_directories(psprecomp PUBLIC "${PSPRECOMP_LINUX_LIB}")
++            target_link_options(psprecomp PUBLIC "-L${PSPRECOMP_LINUX_LIB}")   # -L, not a link directory: no RUNPATH to this machine
 +        endif()
 +        target_link_libraries(psprecomp PUBLIC SDL3 GL ${CMAKE_DL_LIBS})
      endif()

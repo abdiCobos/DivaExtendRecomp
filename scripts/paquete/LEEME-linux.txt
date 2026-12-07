@@ -1,0 +1,45 @@
+DivaExtendRecomp: Hatsune Miku -Project DIVA- extend, nativo para Linux (versión de prueba)
+==========================================================================================
+(English below)
+
+Necesitas TU copia del juego: la ISO japonesa NPJH50465 v1.01 (versión de PSN).
+Este paquete no trae nada del juego: ni archivos, ni claves, ni código generado a partir de él.
+
+Requisitos: Linux de 64 bits (x86_64, glibc 2.31 o posterior), SDL3 y OpenGL.
+  Ubuntu/Debian: sudo apt install libsdl3-0
+  Arch/SteamOS:  sudo pacman -S sdl3
+Para los vídeos del juego: FFmpeg 8 (libavcodec 62) de tu distribución. Sin él se ven en negro.
+También usa sha256sum, sha1sum, curl (o wget) y tar, que trae cualquier distribución.
+
+Cómo empezar (en una terminal, dentro de esta carpeta)
+------------------------------------------------------
+1. ./divaex prepare /ruta/a/tu.iso
+   Tarda unos 5 minutos y se hace una sola vez:
+   - comprueba la ISO y la extrae en game/jp;
+   - descarga Zig (ziglang.org, 57 MB) y el código de pspdecrypt (github.com/John-K/pspdecrypt),
+     los comprueba con su huella SHA256 y compila con ellos el descifrador;
+   - descifra el ejecutable, lo traduce a C y lo compila.
+2. ./divaex play   (o solo ./divaex)
+
+Por ahora el juego sale en japonés: las traducciones y el launcher gráfico llegarán después.
+Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START ·
+Retroceso = SELECT. Los mandos funcionan solos. F11 o Alt+Enter: pantalla completa.
+Tus partidas y opciones (settings.ini) están en game/data. El registro del juego: build/game/run.txt.
+
+
+English
+-------
+You need YOUR copy of the game: the Japanese ISO NPJH50465 v1.01 (PSN version). This package
+contains nothing from the game.
+
+Requirements: 64-bit Linux (x86_64, glibc 2.31 or newer), SDL3 and OpenGL (Ubuntu/Debian:
+sudo apt install libsdl3-0; Arch/SteamOS: sudo pacman -S sdl3). FFmpeg 8 (libavcodec 62) for the
+game's movies; without it they show black.
+
+1. ./divaex prepare /path/to/your.iso   (about 5 minutes, once; downloads Zig and the pspdecrypt
+   source code, verified by SHA256)
+2. ./divaex play   (or just ./divaex)
+
+For now the game is in Japanese: translations and the graphical launcher will come later.
+Keys: arrows = d-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START ·
+Backspace = SELECT. Controllers work out of the box. F11 or Alt+Enter: fullscreen.

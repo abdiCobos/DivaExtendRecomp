@@ -180,6 +180,32 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-07: preparar y jugar en Linux desde la terminal (Fase F, F4) y paquete de Linux
+
+- **`divaex` (`src/launcher/divaex.c`):** la orden de Linux, en C puro con rutas UTF-8.
+  - `divaex prepare <iso>` hace los mismos 6 pasos que «Preparar juego» en Windows: SHA1 de la ISO, extracción, descifrado, reubicación, generación del C y compilación con Zig en paralelo.
+  - `divaex play`, o `divaex` sin nada, abre el juego con el idioma de `settings.ini`, si está instalado, y deja su registro en `build/game/run.txt`.
+  - Usa `sha1sum`, `sha256sum`, `curl` o `wget`, y `tar`. Los `.zip` los abre ella misma, con el `inflate` de `png.c`, que ahora también ofrece `raw_inflate`.
+- **El EBOOT se descifra con pspdecrypt compilado en el equipo del jugador.** El binario oficial de Linux (1.0, de 2021) pide `libcrypto.so.1.1`, y las distribuciones actuales traen OpenSSL 3.
+  - Se descarga el código del commit `c156627` (el mismo de `refs/`, zip de 121 KB con SHA256 fijo).
+  - Con Zig se compila `PrxDecrypter.cpp` y `libkirk` junto con nuestro `scripts/prxdec/main.cpp`, que va en el paquete como `sdk/prxdec.cpp`. Es lo mismo que el `prxdec` del equipo de desarrollo, sin OpenSSL ni zlib.
+  - Por eso Zig se descarga en el paso 3 y no en el 6.
+- **El enlace en el equipo del jugador** toma `libSDL3.so.0` y `libGL.so.1` del sistema por su ruta completa: el `.so` sin número solo viene con los paquetes `-dev`. Si falta SDL3, `divaex` dice qué instalar.
+- **La reubicación del EBOOT** se separó del launcher en `src/launcher/prxreloc.c`, compartido por Windows y Linux. El `reloc.elf` que sale en Linux es idéntico al de Windows, y el C generado también, salvo los saltos de línea.
+- **Sin depuración:** con Zig para Linux se enlaza con `-s`, y el juego se compila con `-g0`. El ejecutable pasa de 246 MB a 54 MB, y los binarios no llevan rutas de esta máquina.
+  - El RUNPATH a `tools/linux-lib` que añadía CMake desapareció al pasar la carpeta con `-L` (parche `0023`).
+- **Paquete de Linux:** `package.ps1` arma también `build/package/DivaExtendRecomp-<versión>-linux.tar.gz` (2 MB). `scripts/tar_linux.py` le pone los permisos de Linux, que Windows no guarda.
+  - Lleva `divaex`, `bin/allegrexrecomp`, `sdk/` (runtime, host, cabeceras, hooks y `prxdec.cpp`), `lang/`, `fonts/`, `LEEME.txt` (de `scripts/paquete/LEEME-linux.txt`), los avisos y las licencias.
+  - Pasa las mismas comprobaciones que el de Windows: sin nombre de usuario ni archivos del juego.
+- **Probado en WSL:**
+  - Con el paquete descomprimido desde cero, `divaex prepare` terminó en 2 min 20 s, descargas de Zig y pspdecrypt incluidas.
+  - `divaex play` abre el juego.
+  - Si se vuelve a preparar, tarda 43 s: `allegrexrecomp` no reescribe el C que no cambia, así que no se recompila nada.
+- **Atajos (shortcut):**
+  - Los idiomas aún no se arman en Linux: las imágenes traducidas necesitan dibujar texto con una fuente TTF, y en Windows eso lo hace GDI. El juego sale en japonés.
+  - Faltan los DLC, la huella de «ya preparado» (`prepared.txt`), volver a enlazar cuando cambia el runtime (`sdk.txt`) y el actualizador.
+  - El texto de `divaex` solo está en español.
+
 ## 2026-12-07: el binario de Linux se compila desde Windows con Zig (Fase F, F3)
 
 - **`cmake/zig-linux.cmake`:** toolchain de CMake que usa el Zig del toolchain (`zcc.cmd`) con destino `x86_64-linux-gnu.2.31`. Con glibc 2.31 el binario sirve en Ubuntu 20.04 y en cualquier distribución posterior, Steam Deck incluida.

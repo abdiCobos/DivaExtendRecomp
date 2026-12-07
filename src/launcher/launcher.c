@@ -40,10 +40,10 @@
 #include "../lang/font.h"
 #include "../lang/image.h"
 #include "../lang/png.h"
+#include "prxreloc.h"
 
 #define APP_TITLE L"DivaExtendRecomp Launcher"
 #define EXPECTED_SHA1 "1549099B9C2254088B87853B8554AFA840949D9F"
-#define BASE_ADDR 0x08804000u
 
 #define WM_APP_LOG  (WM_APP + 1)
 #define WM_APP_DONE (WM_APP + 2)
@@ -431,92 +431,18 @@ static uint8_t *read_all(const wchar_t *p, uint32_t *n) {
     return b;
 }
 
-#define RD16(p) (*(uint16_t *)(p))
-#define RD32(p) (*(uint32_t *)(p))
-
 static int relocate_prx(const wchar_t *in, const wchar_t *out_path) {
-    uint32_t n;
+    uint32_t n, total, nrel, image;
     uint8_t *d = read_all(in, &n);
-    if (!d || n < 52 || memcmp(d, "\x7f" "ELF", 4)) { free(d); return 0; }
-    const uint16_t e_type = RD16(d + 16);
-    const uint32_t entry = RD32(d + 24), phoff = RD32(d + 28), shoff = RD32(d + 32);
-    const uint16_t phentsize = RD16(d + 42), phnum = RD16(d + 44), shentsize = RD16(d + 46), shnum = RD16(d + 48);
-
-    uint32_t seg_off[8], seg_va[8], seg_fs[8], seg_ms[8], modinfo = 0; int nseg = 0;
-    uint32_t mem_end = 0, file_end = 0;
-    for (int i = 0; i < phnum && nseg < 8; i++) {
-        const uint8_t *ph = d + phoff + i * phentsize;
-        if (i == 0) modinfo = RD32(ph + 12) & 0x7FFFFFFFu;
-        if (RD32(ph) != 1) continue;
-        seg_off[nseg] = RD32(ph + 4); seg_va[nseg] = RD32(ph + 8);
-        seg_fs[nseg] = RD32(ph + 16); seg_ms[nseg] = RD32(ph + 20);
-        uint32_t m = seg_va[nseg] + (seg_ms[nseg] > seg_fs[nseg] ? seg_ms[nseg] : seg_fs[nseg]);
-        if (m > mem_end) mem_end = m;
-        if (seg_va[nseg] + seg_fs[nseg] > file_end) file_end = seg_va[nseg] + seg_fs[nseg];
-        nseg++;
-    }
-    if (!nseg) { free(d); return 0; }
-    uint8_t *img = (uint8_t *)calloc(1, mem_end + 4), *orig;
-    for (int i = 0; i < nseg; i++) memcpy(img + seg_va[i], d + seg_off[i], seg_fs[i]);
-    orig = (uint8_t *)malloc(mem_end + 4); memcpy(orig, img, mem_end + 4);
-
-    /* Reubicaciones de tipo A (0x700000A0): R_MIPS_32/26/HI16/LO16, como el cargador. */
-    uint32_t nrel = 0, cap = 0, *rel_off = NULL, *rel_info = NULL;
-    for (int i = 0; i < shnum; i++) {
-        const uint8_t *sh = d + shoff + i * shentsize;
-        if (RD32(sh + 4) != 0x700000A0u) continue;
-        uint32_t o = RD32(sh + 16), sz = RD32(sh + 20);
-        for (uint32_t r = 0; r + 8 <= sz; r += 8) {
-            if (nrel == cap) { cap = cap ? cap * 2 : 4096; rel_off = realloc(rel_off, cap * 4); rel_info = realloc(rel_info, cap * 4); }
-            rel_off[nrel] = RD32(d + o + r); rel_info[nrel] = RD32(d + o + r + 4); nrel++;
-        }
-    }
-    uint32_t *abs_off = (uint32_t *)malloc((nrel + 1) * 4);
-    for (uint32_t i = 0; i < nrel; i++) {
-        const uint32_t type = rel_info[i] & 0xFF, ob = (rel_info[i] >> 8) & 0xFF, ab = (rel_info[i] >> 16) & 0xFF;
-        if (ob >= (uint32_t)nseg || ab >= (uint32_t)nseg) continue;
-        const uint32_t at = seg_va[ob] + rel_off[i], to = BASE_ADDR + seg_va[ab];
-        uint32_t op = RD32(img + at);
-        if (type == 2) op += to;
-        else if (type == 4) op = (op & 0xFC000000u) | (((op & 0x03FFFFFFu) + (to >> 2)) & 0x03FFFFFFu);
-        else if (type == 5) {
-            int16_t lo = 0;
-            for (uint32_t t = i + 1; t < nrel; t++)
-                if ((rel_info[t] & 0xFF) == 6) {
-                    lo = *(int16_t *)(orig + seg_va[(rel_info[t] >> 8) & 0xFF] + rel_off[t]);
-                    break;
-                }
-            const uint32_t full = ((op & 0xFFFFu) << 16) + (uint32_t)(int32_t)lo + to;
-            op = (op & 0xFFFF0000u) | (((full + 0x8000u) >> 16) & 0xFFFFu);
-        } else if (type == 6) op = (op & 0xFFFF0000u) | ((op + to) & 0xFFFFu);
-        *(uint32_t *)(img + at) = op;
-        abs_off[i] = BASE_ADDR + at;
-    }
-
-    /* ELF de salida: un solo PT_LOAD contiguo en 0x100 y las reubicaciones ya absolutas. */
-    const uint32_t IMG = 0x100, rel_at = (IMG + file_end + 3) & ~3u, sh_at = (rel_at + nrel * 8 + 3) & ~3u;
-    const uint32_t total = sh_at + 3 * 40 + 1;
-    uint8_t *o = (uint8_t *)calloc(1, total);
-    memcpy(o, "\x7f" "ELF\x01\x01\x01", 7);
-    *(uint16_t *)(o + 16) = e_type; *(uint16_t *)(o + 18) = 8; *(uint32_t *)(o + 20) = 1;
-    *(uint32_t *)(o + 24) = BASE_ADDR + entry; *(uint32_t *)(o + 28) = 52; *(uint32_t *)(o + 32) = sh_at;
-    *(uint32_t *)(o + 36) = 0x10A23001u; *(uint16_t *)(o + 40) = 52; *(uint16_t *)(o + 42) = 32;
-    *(uint16_t *)(o + 44) = 1; *(uint16_t *)(o + 46) = 40; *(uint16_t *)(o + 48) = 3; *(uint16_t *)(o + 50) = 1;
-    uint32_t *ph = (uint32_t *)(o + 52);
-    ph[0] = 1; ph[1] = IMG; ph[2] = BASE_ADDR; ph[3] = IMG + (modinfo - seg_off[0]);
-    ph[4] = file_end; ph[5] = mem_end; ph[6] = 7; ph[7] = 0x40;
-    memcpy(o + IMG, img, file_end);
-    for (uint32_t i = 0; i < nrel; i++) { *(uint32_t *)(o + rel_at + i * 8) = abs_off[i]; *(uint32_t *)(o + rel_at + i * 8 + 4) = rel_info[i] & 0xFF; }
-    uint32_t *sh = (uint32_t *)(o + sh_at);
-    sh[10 + 1] = 3; sh[10 + 4] = sh_at + 120; sh[10 + 5] = 1; sh[10 + 8] = 1;            /* .shstrtab vacía */
-    sh[20 + 1] = 0x700000A0u; sh[20 + 4] = rel_at; sh[20 + 5] = nrel * 8; sh[20 + 8] = 4; sh[20 + 9] = 8;
-
+    uint8_t *o = prx_relocate(d, n, &total, &nrel, &image);
+    free(d);
+    if (!o) return 0;
     HANDLE f = CreateFileW(out_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     DWORD put = 0;
     int ok = f != INVALID_HANDLE_VALUE && WriteFile(f, o, total, &put, NULL) && put == total;
     if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
-    logf_(L"  %u reubicaciones aplicadas, imagen de %u bytes", nrel, file_end);
-    free(d); free(img); free(orig); free(rel_off); free(rel_info); free(abs_off); free(o);
+    logf_(L"  %u reubicaciones aplicadas, imagen de %u bytes", nrel, image);
+    free(o);
     return ok;
 }
 

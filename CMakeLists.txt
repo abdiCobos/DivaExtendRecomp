@@ -20,6 +20,10 @@ if(CMAKE_C_COMPILER MATCHES "zcc")   # Zig (Windows, o Linux desde Windows)
 else()
     add_compile_options(-march=x86-64-v2)   # lo mismo con gcc o clang (Linux)
 endif()
+# Linux con Zig: sin símbolos ni depuración en los binarios (Zig los deja, con las rutas de quien compila).
+if(NOT WIN32 AND CMAKE_C_COMPILER MATCHES "zcc")
+    add_link_options(-s)
+endif()
 
 # psprecomp: de momento la copia parcheada en refs/ (ver patches/). Más adelante,
 # un submódulo en third_party/psprecomp.
@@ -42,13 +46,18 @@ endif()
 
 # Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
 if(WIN32)
-    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c src/lang/font.c src/lang/png.c src/lang/cpk.c src/lang/image.c ${DIVAEX_ICON_RES})
+    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/prxreloc.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c src/lang/font.c src/lang/png.c src/lang/cpk.c src/lang/image.c ${DIVAEX_ICON_RES})
     # La versión que muestra el launcher y compara con los Releases; scripts\package.ps1 la fija.
     set(DIVAEX_VERSION "dev" CACHE STRING "Versión del paquete (dev: sin buscar actualizaciones)")
     target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE "DIVAEX_VERSION=\"${DIVAEX_VERSION}\"")
     # zig cc ignora el -mwindows que pone WIN32: sin el subsistema explícito sale una terminal al abrirlo
     target_link_options(diva_launcher PRIVATE -municode -Wl,--subsystem,windows)
     target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid urlmon xinput9_1_0)
+endif()
+
+# divaex (Linux): preparar y jugar desde la terminal, el mismo flujo que el launcher de Windows.
+if(NOT WIN32)
+    add_executable(divaex src/launcher/divaex.c src/launcher/prxreloc.c src/lang/png.c src/host/settings.c)
 endif()
 
 # Prueba de src/dlc (ctest, o test_dlc <carpeta> para revisar .EDAT reales).

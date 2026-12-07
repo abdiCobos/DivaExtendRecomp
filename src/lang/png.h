@@ -28,5 +28,7 @@ size_t png_write_rgba(const uint8_t *rgba, int w, int h, uint8_t **out);
 
 /* inflate de zlib (RFC 1950/1951). Devuelve los bytes escritos o -1. */
 long zlib_inflate(const uint8_t *in, size_t n, uint8_t *out, size_t cap);
+/* deflate sin la cabecera de zlib (el de los .zip). */
+long raw_inflate(const uint8_t *in, size_t n, uint8_t *out, size_t cap);
 
 #endif

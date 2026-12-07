@@ -56,7 +56,11 @@ static const uint8_t DEXTRA[30] = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6,
 
 long zlib_inflate(const uint8_t *in, size_t n, uint8_t *out, size_t cap) {
     if (n < 2 || (in[0] & 0x0F) != 8 || ((in[0] << 8) | in[1]) % 31) return -1;
-    bits s = { in, n, 2, 0, 0, 0 };
+    return raw_inflate(in + 2, n - 2, out, cap);
+}
+
+long raw_inflate(const uint8_t *in, size_t n, uint8_t *out, size_t cap) {
+    bits s = { in, n, 0, 0, 0, 0 };
     size_t o = 0;
     int last;
     do {

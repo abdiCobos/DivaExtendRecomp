@@ -46,7 +46,8 @@ Remove-Item -Recurse "$P\sdl-tmp"
 # compile sin depuración: se tapa el usuario con «x» del mismo largo (COFF no lleva suma de control y
 # en el .a no se mueve ningún desplazamiento).
 $user = [Text.Encoding]::ASCII.GetBytes($env:USERNAME)
-foreach ($f in Get-ChildItem "$P\sdk" -Recurse -Include *.obj, *.a) {
+function Hide-User($Dir) {
+foreach ($f in Get-ChildItem "$Dir\sdk" -Recurse -Include *.obj, *.o, *.a) {
     $b = [IO.File]::ReadAllBytes($f.FullName)
     for ($i = 0; $i -le $b.Length - $user.Length; $i++) {
         $j = 0; while ($j -lt $user.Length -and $b[$i + $j] -eq $user[$j]) { $j++ }
@@ -54,15 +55,51 @@ foreach ($f in Get-ChildItem "$P\sdk" -Recurse -Include *.obj, *.a) {
     }
     [IO.File]::WriteAllBytes($f.FullName, $b)
 }
-$leak = Get-ChildItem $P -Recurse -File | Where-Object { [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains($env:USERNAME) }
+$leak = Get-ChildItem $Dir -Recurse -File | Where-Object { [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains($env:USERNAME) }
 if ($leak) { "ERROR: el paquete lleva el nombre de usuario:"; $leak.FullName; exit 1 }
 
 # Comprobación: que no se cuele nada del juego (EBOOT, CPK, ISO, C generado, claves).
-$bad = Get-ChildItem $P -Recurse -File | Where-Object { $_.Extension -match '^\.(iso|cpk|edat|elf|pmf|xdelta)$' -or $_.Name -match '^divaex_' -or $_.Name -match 'EBOOT' }
+$bad = Get-ChildItem $Dir -Recurse -File | Where-Object { $_.Extension -match '^\.(iso|cpk|edat|elf|pmf|xdelta)$' -or $_.Name -match '^divaex_' -or $_.Name -match 'EBOOT' }
 if ($bad) { "ERROR: el paquete lleva archivos que no debe:"; $bad.FullName; exit 1 }
+}
+Hide-User $P
 
 $zip = "$R\build\package\DivaExtendRecomp-$Version.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path $P -DestinationPath $zip
 $size = (Get-Item $zip).Length / 1MB
 "Paquete: $zip ({0:N1} MB)" -f $size
+
+# ---- Linux (Fase F): la orden divaex, allegrexrecomp, el runtime y el host para Linux, con Zig ----------
+# Las cabeceras de SDL3 y GL y las bibliotecas para enlazar (tools\linux-include, tools\linux-lib) se
+# copian de una distribución (ver docs\progreso.md); no van en el paquete.
+$Li = "$R\tools\linux-include"; $Ll = "$R\tools\linux-lib"
+if (-not (Test-Path "$Li\SDL3\SDL.h") -or -not (Test-Path "$Ll\libSDL3.so")) { "ERROR: faltan $Li o $Ll"; exit 1 }
+cmake -S $R -B "$R\build\linux" -G Ninja --toolchain "$R\cmake\zig-linux.cmake" -DCMAKE_BUILD_TYPE=Release `
+    "-DPSPRECOMP_LINUX_INCLUDE=$($Li -replace '\\', '/')" "-DPSPRECOMP_LINUX_LIB=$($Ll -replace '\\', '/')" `
+    "-DPSPRECOMP_FFMPEG_INCLUDE=$($Ff -replace '\\', '/')" | Out-Null
+$o = "CMakeFiles/diva_extend.dir/src/host"
+ninja -C "$R\build\linux" divaex allegrexrecomp psprecomp "$o/main.c.o" "$o/audio_out.c.o" "$o/settings.c.o" "$o/sampler.c.o" "$o/overlay.c.o" | Select-String " error"
+if ($LASTEXITCODE -ne 0) { "ERROR: la compilación para Linux falló"; exit 1 }
+
+$L = "$R\build\package\DivaExtendRecomp-linux"
+if (Test-Path $L) { Remove-Item -Recurse -Force $L }
+New-Item -ItemType Directory "$L\bin", "$L\sdk\include", "$L\sdk\lib", "$L\sdk\host", "$L\licencias" | Out-Null
+Copy-Item "$R\build\linux\divaex" "$L\"
+Copy-Item "$R\build\linux\psprecomp\tools\allegrexrecomp\allegrexrecomp" "$L\bin\"
+Copy-Item -Recurse "$R\refs\Rhalekey_psprecomp-diva\include\psprecomp" "$L\sdk\include\"
+Copy-Item "$R\build\linux\psprecomp\libpsprecomp.a" "$L\sdk\lib\"
+Get-ChildItem "$R\build\linux\$o\*.o" | Copy-Item -Destination "$L\sdk\host\"
+Copy-Item "$R\src\host\hooks.txt" "$L\sdk\"
+Copy-Item "$R\scripts\prxdec\main.cpp" "$L\sdk\prxdec.cpp"   # nuestro main: el resto de pspdecrypt se descarga
+Copy-Item -Recurse "$R\lang" "$L\lang"
+Copy-Item -Recurse "$R\fonts" "$L\fonts"
+Copy-Item "$R\scripts\paquete\LEEME-linux.txt" "$L\LEEME.txt"
+Copy-Item "$R\scripts\paquete\AVISOS.txt" $L
+Copy-Item "$R\LICENSE" "$L\LICENSE.txt"
+Copy-Item "$R\docs\licencias\*" "$L\licencias\"
+Hide-User $L
+$tgz = "$R\build\package\DivaExtendRecomp-$Version-linux.tar.gz"
+python "$R\scripts\tar_linux.py" $L $tgz
+if ($LASTEXITCODE -ne 0) { "ERROR: no se pudo armar el .tar.gz"; exit 1 }
+"Paquete de Linux: $tgz ({0:N1} MB)" -f ((Get-Item $tgz).Length / 1MB)
