@@ -141,6 +141,21 @@ Hoy el port solo funciona en Linux con Proton/Wine. El objetivo es un paquete `.
 - **F5. Launcher gráfico en Linux:** la misma interfaz dibujada con SDL3, con el texto rasterizado con la fuente libre que ya va en `fonts/`. Actualizador para el `.tar.gz`.
 - **F6. Pruebas** en WSL y, cuando se pueda, en una distribución real (Bazzite/Steam Deck, de donde llegó el aviso de un usuario).
 
+## Fase G. Pantalla ancha (ultrawide) en las escenas 3D
+
+Lo pidió la comunidad en Reddit (2026-12-08): «ultrawide option in 3d scenes». Ese usuario buscó trucos de pantalla ancha para PPSSPP y no encontró ninguno, así que sería algo que solo tiene este port. También importa para Android: los móviles son de 19,5:9 a 21:9, y hoy el juego sale ahí con franjas negras a los lados.
+
+**Lo que ya hay:** el runtime heredado de ProjectDivaRecomp trae un lienzo ancho (`psp_render_gl_set_wide`, hasta 976×512, «un poco más que 32:9») y `psp_render_gl_set_wide_view`. Con él, lo que la escena 3D dibuja fuera de los 480 px de la PSP cae en el lienzo en vez de recortarse. También recoloca la banda de abajo con las indicaciones de botones contra el borde de la ventana. Todo eso se hizo para el primer DIVA, y nuestro host **no lo activa**.
+
+- **G0. Investigar (corto):**
+  - Activar el lienzo ancho en el host (`main.c`) y ver qué pasa en Extend en menús, en el DIVA Room y en una canción.
+  - Buscar dónde arma el juego la proyección de la cámara 3D (con `DIVAEX_HOOKS`, en las llamadas que cargan la matriz de proyección en la GE). Ensanchar la vista es cambiar su relación de aspecto de 480:272 a la de la ventana sin tocar la altura, con un hook como el de 60 FPS.
+  - Ver qué piezas 2D deben ir pegadas a un borde (la interfaz de la canción, las notas, los marcadores) y cuáles se quedan en el centro.
+- **G1. 3D ancho en las canciones:** el hook de la proyección. El vídeo de fondo (PMF) y las capas 2D se quedan en 16:9 en medio, porque no tienen más imagen. Las notas y el texto, en su sitio.
+- **G2. Opción en el launcher y en `settings.ini`:** «Relación de aspecto: Original (PSP), Ventana (16:9, 21:9, 32:9…)». Con «Ventana», la imagen sigue la forma de la ventana o de la pantalla completa.
+- **G3. Menús y DIVA Room:** el mismo hook si usan la misma cámara. Donde se vea raro, se dejan en 16:9.
+- **Riesgo:** el juego puede descartar los modelos que caen fuera de la vista de la PSP antes de mandarlos a la GE. Entonces los bordes saldrían vacíos, y habría que desactivar ese descarte o ensancharlo también.
+
 ## Orden propuesto
 
 1. A0 y B0, que son investigación corta.
@@ -150,6 +165,7 @@ Hoy el port solo funciona en Linux con Proton/Wine. El objetivo es un paquete `.
 5. D (mods) y B3 (nuestra traducción).
 6. E1–E3 (opciones gráficas).
 7. F (Linux nativo).
-8. Android.
+8. G (pantalla ancha): antes de Android o junto con él, porque los móviles son más anchos que 16:9.
+9. Android.
 
 **Sigue pendiente de Windows:** Ad hoc (necesita red) y empaquetar el launcher para otros PC.
