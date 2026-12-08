@@ -581,6 +581,16 @@ static int divaex_main(int argc, char **argv) {
             m.base, m.mem_end, m.entry, m.gp, m.nctors, psp_dispatch_count());
 
     settings_load(g_data_dir);
+#ifndef _WIN32
+    /* En WSL, Mesa dibuja por defecto con la CPU (llvmpipe), que le quita tiempo a WSLg para copiar
+     * la ventana a Windows y el juego se ve trabado. /dev/dxg es la GPU de Windows: Mesa la usa con
+     * d3d12, si la distribución lo trae (con uno que no existe, Mesa no abre nada). Lo que ponga el
+     * usuario en el entorno gana. */
+    if (access("/dev/dxg", F_OK) == 0 && !getenv("GALLIUM_DRIVER") && !getenv("LIBGL_ALWAYS_SOFTWARE") &&
+        (access("/usr/lib/x86_64-linux-gnu/dri/d3d12_dri.so", F_OK) == 0 ||
+         access("/usr/lib64/dri/d3d12_dri.so", F_OK) == 0 || access("/usr/lib/dri/d3d12_dri.so", F_OK) == 0))
+        setenv("GALLIUM_DRIVER", "d3d12", 0);
+#endif
     if (psp_window_start("DivaExtendRecomp", 2) != 0) {
         fprintf(stderr, "[host] no se pudo abrir la ventana\n");
         return 1;

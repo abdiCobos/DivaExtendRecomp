@@ -180,6 +180,19 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-08: en WSL el juego se veía trabado (ahora dibuja con la GPU)
+
+- **Síntoma:** en WSLg el juego se veía como a 10 FPS.
+- **Lo que medimos:**
+  - El juego en sí va bien: en los menús (pasando el aviso con `DIVAEX_AUTO`) da 30 flips/s, con un intervalo de 33,4 ms (p99 33,5) y presentes de ~4 ms, igual que en Windows.
+  - Da lo mismo con llvmpipe que con d3d12, así que el problema no estaba en lo que mide el juego.
+  - Se descartaron el audio (SDL `dummy`, `pulseaudio`, `pipewire`), leer el disco por `/mnt/c` (9P) y el ritmo de los vblanks.
+  - El aviso de autoguardado va a 20 flips/s en Linux y a 30 en Windows. No se investigó.
+- **Causa probable:** WSLg copia cada fotograma de la ventana a Windows con la CPU («COPY MODE»), y Mesa dibujaba por defecto también con la CPU (llvmpipe).
+- **Arreglo (`src/host/main.c`):** si existe `/dev/dxg` (la GPU de Windows en WSL) y Mesa trae `d3d12_dri.so`, el juego pone `GALLIUM_DRIVER=d3d12` antes de abrir la ventana. Si el usuario ya puso `GALLIUM_DRIVER` o `LIBGL_ALWAYS_SOFTWARE`, eso manda.
+  - Se comprueba que el controlador exista porque con uno inexistente Mesa no hace respaldo y GLX falla con `BadValue`.
+  - El usuario confirmó que con la GPU se ve fluido.
+
 ## 2026-12-07: la ventana de Linux se veía vacía en WSLg
 
 - **Síntoma:** el usuario oía el juego, pero la ventana no aparecía, o aparecía vacía con «[WARN:COPY MODE]» en el título. Las capturas del modo de prueba sí salían bien, porque se leen de la imagen del juego en la GPU y no de la ventana.
