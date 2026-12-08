@@ -77,4 +77,10 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
      - **Progreso:** barra de los 6 pasos y registro desplegable («Registro»).
      - **Colores:** turquesa `#39C5BB`, rosa `#E4007F` y azul marino.
      - **Prueba sin ventana:** `diva_launcher.exe --shot salida.png` dibuja un frame y lo guarda.
+   - **Rediseño (2026-12-08)**, a petición del usuario («que no parezca hecho por IA»). Sustituye lo de arriba en el aspecto; la estructura y los controles son los mismos.
+     - **Fondo:** una franja casi opaca a la izquierda (donde se lee) que se abre hacia el arte; arriba y abajo oscurece un poco para leer las pestañas y las opciones.
+     - **Sin adornos:** fuera las notas flotantes, el brillo que late, los contornos turquesa, las formas de píldora y las etiquetas «HATSUNE MIKU» / «TU COPIA DEL JUEGO».
+     - **Letra:** Bahnschrift (viene con Windows 10 y después) para el título, los botones y los encabezados en mayúsculas; Segoe UI para leer.
+     - **Botones:** JUGAR es el único bloque de color (turquesa plano, esquinas de 4 px). Los demás son bloques claros sin contorno. Registro, DLC y Controles son pestañas de texto con una raya debajo cuando están abiertas.
+     - **Opciones:** un panel oscuro liso con filas separadas por líneas finas, valores con ‹ ›, casillas de verificación en vez de interruptores y un deslizador fino. Los paneles de DLC y controles siguen el mismo estilo.
 4. Android y Linux.

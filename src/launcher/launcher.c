@@ -111,7 +111,6 @@ static const wchar_t *const UI_EN[][2] = {
     { L"Suavizado", L"Smoothing" },
     { L"Mostrar FPS", L"Show FPS" },
     { L"Volumen", L"Volume" },
-    { L"Port nativo para PC  ·  DivaExtendRecomp", L"Native PC port  ·  DivaExtendRecomp" },
     { L"Preparada", L"Ready" },
     { L"Elige tu ISO para empezar", L"Choose your ISO to begin" },
     { L"Opciones", L"Options" },
@@ -149,7 +148,6 @@ static const wchar_t *const UI_EN[][2] = {
     { L"La preparación falló: mira el registro.", L"Preparing failed: check the log." },
     { L"Se está preparando el juego. ¿Salir de todos modos?", L"The game is being prepared. Quit anyway?" },
     { L"Tu juego está preparado. ¡Pulsa JUGAR!", L"Your game is ready. Click PLAY!" },
-    { L"TU COPIA DEL JUEGO", L"YOUR COPY OF THE GAME" },
     { L"Elige tu ISO para empezar.", L"Choose your ISO to begin." },
     { L"\x25B6  JUGAR", L"\x25B6  PLAY" },
     /* el registro (logf_ traduce su formato) */
@@ -1803,9 +1801,11 @@ static void play(void) {
 #define C_TEAL  0x39C5BBu
 #define C_TEAL2 0x86CECBu
 #define C_PINK  0xE4007Fu
-#define C_NAVY  0x0B1220u
 #define C_WHITE 0xFFFFFFu
 #define C_GREY  0xAAB4C8u
+#define C_DIM   0x6E7787u   /* textos secundarios y deshabilitados */
+#define C_INK   0x0C1016u   /* paneles: casi negro, sin tinte azul */
+#define C_TEAL3 0x2A9990u   /* turquesa pulsado */
 
 typedef struct { int w, h; uint32_t *px; HBITMAP bmp; HDC dc; } surf;
 
@@ -1878,7 +1878,7 @@ static void stroke_rrect(surf *s, int x, int y, int w, int h, int r, uint32_t rg
     }
 }
 
-static HFONT g_f_title, g_f_sub, g_f_btn, g_f_big, g_f_txt, g_f_small, g_f_note;
+static HFONT g_f_title, g_f_sub, g_f_btn, g_f_big, g_f_txt, g_f_small, g_f_check;
 
 static HFONT font(const wchar_t *face, int px, int weight) {
     return CreateFontW(-px, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -1891,6 +1891,30 @@ static void text(surf *s, HFONT f, uint32_t rgb, int x, int y, int w, int h, UIN
     SetTextColor(s->dc, RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
     RECT r = { x, y, x + w, y + h };
     DrawTextW(s->dc, t, -1, &r, fmt | DT_NOPREFIX);
+}
+
+/* Etiqueta en mayúsculas y con algo de aire entre letras (encabezados y pestañas). */
+static void caps(surf *s, HFONT f, uint32_t rgb, int x, int y, int w, int h, UINT fmt, const wchar_t *t) {
+    wchar_t u[96];
+    wcsncpy(u, t, 95); u[95] = 0;
+    CharUpperW(u);
+    SetTextCharacterExtra(s->dc, 1);
+    text(s, f, rgb, x, y, w, h, fmt, u);
+    SetTextCharacterExtra(s->dc, 0);
+}
+
+/* Botón secundario: un bloque claro y plano, sin contorno. */
+static void flat_button(surf *s, int x, int y, int w, int h, const wchar_t *label, int on, int hov, int prs) {
+    fill_rrect(s, x, y, w, h, 4, C_WHITE, !on ? 10 : prs ? 22 : hov ? 46 : 26);
+    text(s, g_f_btn, on ? C_WHITE : C_DIM, x, y, w, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+}
+
+/* Casilla de verificación: llena de turquesa con su marca, o solo el borde. */
+static void draw_check(surf *s, int x, int y, int on, int hov) {
+    if (on) {
+        fill_rrect(s, x, y, 18, 18, 3, hov ? C_TEAL2 : C_TEAL, 255);
+        text(s, g_f_check, C_INK, x, y, 18, 18, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x2713");
+    } else stroke_rrect(s, x, y, 18, 18, 3, C_WHITE, hov ? 200 : 110, 2);
 }
 
 /* ---- imágenes con WIC ---------------------------------------------------------- */
@@ -1934,7 +1958,7 @@ static uint32_t sample(const uint32_t *img, int iw, int ih, float u, float v, in
 
 /* ---- escena ----------------------------------------------------------------- */
 
-static surf g_back, g_bg, g_glyph;
+static surf g_back, g_bg;
 static uint32_t *g_icon; static int g_icon_w, g_icon_h;
 static int g_has_art;
 
@@ -2007,55 +2031,20 @@ static void build_background(void) {
                 const float u = ((x - (WIN_W - iw * sc) / 2) / sc) / iw, v = ((y - (WIN_H - ih * sc) / 2) / sc) / ih;
                 int a;
                 c = sample(img, iw, ih, u < 0 ? 0 : u > 1 ? 1 : u, v < 0 ? 0 : v > 1 ? 1 : v, &a);
-            } else {
-                const float t = (float)(x + y) / (WIN_W + WIN_H);
-                c = mix(0x0E3B4Au, C_NAVY, (int)(t * 255));
-            }
-            /* velo: oscuro a la izquierda y abajo */
-            const float lx = (float)x / WIN_W, ly = (float)y / WIN_H;
-            int veil = (int)(200 * (1.0f - lx * 1.4f));
-            if (veil < 40) veil = 40;
-            veil += (int)(70 * ly * ly);
-            if (veil > 235) veil = 235;
-            g_bg.px[y * WIN_W + x] = mix(c, C_NAVY, img ? veil : veil / 3);
+            } else c = mix(0x1A2230u, C_INK, y * 255 / WIN_H);
+            /* La franja de la izquierda casi tapa el arte (ahí se lee); después se abre en
+             * un tramo corto, y abajo oscurece un poco para el panel de opciones. */
+            int veil = x < 420 ? 236 : x < 560 ? 236 - (x - 420) * 176 / 140 : 60;
+            const int low = y > 300 ? (y - 300) * 60 / (WIN_H - 300) : 0;
+            const int top = y < 84 ? (84 - y) * 190 / 84 : 0;   /* para leer las pestañas de arriba */
+            veil += low > top ? low : top;
+            if (veil > 240) veil = 240;
+            g_bg.px[y * WIN_W + x] = mix(c, C_INK, img ? veil : 0);
         }
     free(img);
 }
 
-/* Notas musicales flotando. */
-typedef struct { float x, y, vy, phase, size; int glyph; uint32_t color; } note;
-#define NOTES 18
-static note g_notes[NOTES];
-static float g_time;
-
-static void note_reset(note *n, int anywhere) {
-    n->x = (float)(rand() % WIN_W);
-    n->y = anywhere ? (float)(rand() % WIN_H) : (float)(WIN_H + 20 + rand() % 60);
-    n->vy = 0.25f + (rand() % 100) / 160.0f;
-    n->phase = (rand() % 628) / 100.0f;
-    n->size = 0.6f + (rand() % 100) / 120.0f;
-    n->glyph = rand() % 3;
-    n->color = (rand() % 3) ? C_TEAL : C_PINK;
-}
-
-/* Dibuja un glifo como máscara (texto blanco sobre negro) y lo mezcla con color. */
-static void draw_glyph(surf *s, int cx, int cy, int glyph, float size, uint32_t rgb, int alpha) {
-    static const wchar_t *const G[3] = { L"\x266A", L"\x266B", L"\x2669" };
-    const int box = 64;
-    memset(g_glyph.px, 0, (size_t)g_glyph.w * g_glyph.h * 4);
-    text(&g_glyph, g_f_note, C_WHITE, 0, 0, box, box, DT_CENTER | DT_VCENTER | DT_SINGLELINE, G[glyph]);
-    const int d = (int)(box * size);
-    for (int j = 0; j < d; j++)
-        for (int i = 0; i < d; i++) {
-            const int px = cx - d / 2 + i, py = cy - d / 2 + j;
-            if (px < 0 || py < 0 || px >= s->w || py >= s->h) continue;
-            const int gx = i * box / d, gy = j * box / d;
-            const int cov = (int)(g_glyph.px[gy * box + gx] & 255);
-            if (!cov) continue;
-            uint32_t *p = &s->px[py * s->w + px];
-            *p = mix(*p, rgb, alpha * cov / 255);
-        }
-}
+static float g_time;   /* para la barra de progreso mientras se prepara */
 
 /* ---- widgets ----------------------------------------------------------------- */
 
@@ -2153,24 +2142,24 @@ static void add_widget(int kind, int id, int x, int y, int w, int h) {
 
 static void layout(void) {
     g_nw = 0;
-    add_widget(W_BUTTON, A_PLAY, 52, 262, 332, 62);
-    add_widget(W_BUTTON, A_PREPARE, 52, 336, 332, 42);
-    add_widget(W_BUTTON, A_PICK, 52, 388, 162, 38);
-    add_widget(W_BUTTON, A_SAVES, 222, 388, 162, 38);
-    add_widget(W_SELECT, A_LANG, 600, 224, 316, 30);
-    add_widget(W_SELECT, A_BG, 600, 258, 316, 30);
-    add_widget(W_SELECT, A_RENDER, 600, 294, 316, 30);
-    add_widget(W_SELECT, A_SCALE, 600, 328, 316, 30);
-    add_widget(W_SELECT, A_WINDOW, 600, 362, 316, 30);
-    add_widget(W_TOGGLE, A_SMOOTH, 600, 398, 152, 28);
-    add_widget(W_TOGGLE, A_FPS, 764, 398, 152, 28);
-    add_widget(W_TOGGLE, A_FPS60, 600, 432, 152, 28);
-    add_widget(W_TOGGLE, A_VSYNC, 764, 432, 152, 28);
-    add_widget(W_SLIDER, A_VOLUME, 600, 472, 316, 28);
-    add_widget(W_BUTTON, A_LOG, 846, 24, 90, 30);
-    add_widget(W_BUTTON, A_DLC, 748, 24, 90, 30);
-    add_widget(W_BUTTON, A_CTL, 650, 24, 90, 30);
-    if (g_update_tag[0]) add_widget(W_BUTTON, A_UPDATE, 452, 24, 190, 30);
+    add_widget(W_BUTTON, A_PLAY, 48, 270, 340, 56);
+    add_widget(W_BUTTON, A_PREPARE, 48, 336, 340, 40);
+    add_widget(W_BUTTON, A_PICK, 48, 384, 166, 38);
+    add_widget(W_BUTTON, A_SAVES, 222, 384, 166, 38);
+    add_widget(W_SELECT, A_LANG, 592, 150, 324, 30);
+    add_widget(W_SELECT, A_BG, 592, 188, 324, 30);
+    add_widget(W_SELECT, A_RENDER, 592, 226, 324, 30);
+    add_widget(W_SELECT, A_SCALE, 592, 264, 324, 30);
+    add_widget(W_SELECT, A_WINDOW, 592, 302, 324, 30);
+    add_widget(W_TOGGLE, A_SMOOTH, 592, 344, 156, 28);
+    add_widget(W_TOGGLE, A_FPS, 760, 344, 156, 28);
+    add_widget(W_TOGGLE, A_FPS60, 592, 376, 156, 28);
+    add_widget(W_TOGGLE, A_VSYNC, 760, 376, 156, 28);
+    add_widget(W_SLIDER, A_VOLUME, 592, 418, 324, 28);
+    add_widget(W_BUTTON, A_LOG, 846, 22, 90, 30);
+    add_widget(W_BUTTON, A_DLC, 756, 22, 90, 30);
+    add_widget(W_BUTTON, A_CTL, 652, 22, 104, 30);
+    if (g_update_tag[0]) add_widget(W_BUTTON, A_UPDATE, 452, 22, 190, 30);
 }
 
 static int enabled(int id) {
@@ -2212,31 +2201,35 @@ static void draw_button(surf *s, const widget *w, int i) {
                          : w->id == A_CTL ? (g_show_ctl ? T(L"Cerrar") : T(L"Controles"))
                          : w->id == A_UPDATE ? update_label
                          : g_show_log ? T(L"Ocultar") : T(L"Registro");
-    if (w->id == A_PLAY) {
-        /* botón principal: turquesa con brillo que late */
-        const float pulse = 0.5f + 0.5f * sinf(g_time * 2.6f);
-        if (on) for (int k = 6; k >= 1; k--) stroke_rrect(s, x - k, y - k, bw + 2 * k, bh + 2 * k, 16 + k, C_TEAL, (int)((40 - k * 6) * (0.4f + 0.6f * pulse)), 1);
-        fill_rrect(s, x, y + (prs ? 2 : 0), bw, bh, 16, on ? (hov ? C_TEAL2 : C_TEAL) : 0x3A4558u, 255);
-        fill_rrect(s, x, y + (prs ? 2 : 0), bw, bh / 2, 16, C_WHITE, on ? 28 : 8);
-        text(s, g_f_big, on ? C_NAVY : C_GREY, x, y + (prs ? 2 : 0), bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+    if (w->id == A_PLAY) {   /* el único bloque de color de la pantalla */
+        fill_rrect(s, x, y, bw, bh, 4, !on ? 0x262D38u : prs ? C_TEAL3 : hov ? C_TEAL2 : C_TEAL, 255);
+        caps(s, g_f_big, on ? C_INK : C_DIM, x, y, bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
         return;
     }
-    const uint32_t accent = w->id == A_PREPARE || w->id == A_UPDATE ? C_PINK : C_TEAL;
-    fill_rrect(s, x, y + (prs ? 1 : 0), bw, bh, 12, hov ? accent : C_NAVY, hov ? 200 : 150);
-    stroke_rrect(s, x, y + (prs ? 1 : 0), bw, bh, 12, on ? accent : 0x3A4558u, on ? 230 : 160, 2);
-    text(s, g_f_btn, on ? C_WHITE : C_GREY, x, y + (prs ? 1 : 0), bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+    if (w->id == A_LOG || w->id == A_DLC || w->id == A_CTL || w->id == A_UPDATE) {
+        /* pestañas de arriba: solo texto; la abierta lleva una raya debajo */
+        const int open = (w->id == A_LOG && g_show_log) || (w->id == A_DLC && g_show_dlc) || (w->id == A_CTL && g_show_ctl);
+        const uint32_t c = w->id == A_UPDATE ? C_PINK : open || hov ? C_WHITE : C_GREY;
+        caps(s, g_f_btn, on ? c : C_DIM, x, y, bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+        if (open || (hov && w->id != A_UPDATE)) fill_rrect(s, x + 18, y + bh, bw - 36, 2, 0, open ? C_TEAL : C_GREY, open ? 255 : 120);
+        return;
+    }
+    flat_button(s, x, y, bw, bh, label, on, hov, prs);
 }
 
 static void draw_select(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
     wchar_t v[64]; select_text(w->id, v);
+    const int hov = g_hover == i, on = enabled(w->id);
+    /* label a la izquierda (100 px: click() y el mando cuentan con ese ancho), valor con ‹ › a la derecha */
     text(s, g_f_txt, C_GREY, x, y, 96, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, select_label(w->id));
     const int bx = x + 100, bwid = bw - 100;
-    fill_rrect(s, bx, y, bwid, bh, bh / 2, C_NAVY, g_hover == i ? 230 : 170);
-    stroke_rrect(s, bx, y, bwid, bh, bh / 2, C_TEAL, g_hover == i ? 220 : 110, 1);
-    text(s, g_f_btn, C_TEAL, bx + 6, y, 24, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x25C0");
-    text(s, g_f_btn, C_TEAL, bx + bwid - 30, y, 24, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x25B6");
-    text(s, g_f_txt, C_WHITE, bx + 28, y, bwid - 56, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, v);
+    if (hov && on) fill_rrect(s, bx, y, bwid, bh, 4, C_WHITE, 16);
+    const uint32_t arrow = !on ? C_DIM : hov ? C_TEAL : C_GREY;
+    text(s, g_f_big, arrow, bx + 4, y - 2, 22, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x2039");
+    text(s, g_f_big, arrow, bx + bwid - 26, y - 2, 22, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x203A");
+    text(s, g_f_txt, on ? C_WHITE : C_DIM, bx + 28, y, bwid - 56, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, v);
+    fill_rrect(s, x, y + bh + 3, bw, 1, 0, C_WHITE, 18);   /* separador */
 }
 
 /* La opción que cambia cada interruptor. */
@@ -2252,47 +2245,33 @@ static int *toggle_value(int id) {
 static void draw_toggle(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bh = w->r.bottom - y;
     const int on = *toggle_value(w->id);
-    const int px = x, pw = 46, ph = 24, py = y + (bh - ph) / 2;
-    fill_rrect(s, px, py, pw, ph, ph / 2, on ? C_TEAL : 0x3A4558u, g_hover == i ? 255 : 220);
-    fill_rrect(s, px + (on ? pw - ph + 2 : 2), py + 2, ph - 4, ph - 4, (ph - 4) / 2, C_WHITE, 255);
-    text(s, g_f_txt, C_WHITE, x + pw + 10, y, 110, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+    draw_check(s, x, y + (bh - 18) / 2, on, g_hover == i);
+    text(s, g_f_txt, on ? C_WHITE : C_GREY, x + 28, y, 124, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
          w->id == A_SMOOTH ? T(L"Suavizado") : w->id == A_FPS ? T(L"Mostrar FPS") : w->id == A_FPS60 ? L"60 FPS" : L"VSync");
 }
 
 static void draw_slider(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
     text(s, g_f_txt, C_GREY, x, y, 96, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, T(L"Volumen"));
-    const int tx = x + 100, tw = bw - 100 - 50, ty = y + bh / 2 - 3;
-    fill_rrect(s, tx, ty, tw, 6, 3, 0x3A4558u, 255);
-    const int fill = tw * g_settings.volume / 100;
-    fill_rrect(s, tx, ty, fill, 6, 3, C_PINK, 255);
-    fill_rrect(s, tx + fill - 9, y + bh / 2 - 9, 18, 18, 9, C_WHITE, g_hover == i || g_drag == i ? 255 : 230);
+    const int tx = x + 100, tw = bw - 100 - 50;
+    const int fill = tw * g_settings.volume / 100, act = g_hover == i || g_drag == i;
+    fill_rrect(s, tx, y + bh / 2 - 1, tw, 2, 0, C_WHITE, 50);
+    fill_rrect(s, tx, y + bh / 2 - 1, fill, 2, 0, C_TEAL, 255);
+    fill_rrect(s, tx + fill - 3, y + bh / 2 - 8, 6, 16, 2, act ? C_TEAL2 : C_WHITE, 255);
     wchar_t t[16]; _snwprintf(t, 16, L"%d%%", g_settings.volume);
-    text(s, g_f_txt, C_WHITE, tx + tw + 10, y, 44, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, t);
+    text(s, g_f_txt, C_GREY, tx + tw + 10, y, 44, bh, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, t);
 }
 
 static void paint(HDC out) {
     surf *s = &g_back;
     memcpy(s->px, g_bg.px, (size_t)WIN_W * WIN_H * 4);
 
-    for (int k = 0; k < NOTES; k++) {
-        const note *n = &g_notes[k];
-        const float x = n->x + sinf(g_time * 0.9f + n->phase) * 18.0f;
-        const float fade = n->y < 80 ? n->y / 80.0f : 1.0f;
-        draw_glyph(s, (int)x, (int)n->y, n->glyph, n->size, n->color, (int)(95 * fade));
-    }
-
-    /* panel izquierdo */
-    fill_rrect(s, 28, 24, 380, 492, 22, C_NAVY, 165);
-    stroke_rrect(s, 28, 24, 380, 492, 22, C_TEAL, 70, 1);
-    text(s, g_f_small, C_TEAL, 52, 44, 330, 18, DT_LEFT | DT_SINGLELINE, L"HATSUNE MIKU");
-    text(s, g_f_small, C_GREY, 52, 44, 332, 18, DT_RIGHT | DT_SINGLELINE, L"v" DIVAEX_VERSION);
-    text(s, g_f_title, C_WHITE, 52, 60, 340, 44, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"Project DIVA");
-    text(s, g_f_title, C_PINK, 52, 100, 340, 44, DT_LEFT | DT_SINGLELINE, L"extend");
-    text(s, g_f_sub, C_GREY, 52, 148, 340, 20, DT_LEFT | DT_SINGLELINE, T(L"Port nativo para PC  ·  DivaExtendRecomp"));
-    if (g_icon) {   /* ICON0.PNG de tu copia, en una tarjeta */
-        const int iw = 144, ih = 80, ix = 52, iy = 176;
-        fill_rrect(s, ix - 4, iy - 4, iw + 8, ih + 8, 10, C_TEAL, 120);
+    /* columna izquierda, sobre la franja oscura del fondo */
+    text(s, g_f_title, C_WHITE, 46, 42, 360, 52, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"Project DIVA");
+    text(s, g_f_sub, C_PINK, 46, 88, 360, 52, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"extend");
+    text(s, g_f_small, C_DIM, 48, 510, 340, 16, DT_LEFT | DT_SINGLELINE, L"DivaExtendRecomp  v" DIVAEX_VERSION);
+    if (g_icon) {   /* ICON0.PNG de tu copia */
+        const int iw = 144, ih = 80, ix = 48, iy = 166;
         for (int j = 0; j < ih; j++)
             for (int i = 0; i < iw; i++) {
                 int a; const uint32_t c = sample(g_icon, g_icon_w, g_icon_h, (i + 0.5f) / iw, (j + 0.5f) / ih, &a);
@@ -2302,8 +2281,8 @@ static void paint(HDC out) {
     }
     {
         const wchar_t *fn = g_iso_path[0] ? wcsrchr(g_iso_path, L'\\') : NULL;
-        text(s, g_f_small, C_GREY, g_icon ? 210 : 52, 186, g_icon ? 180 : 330, 18, DT_LEFT | DT_SINGLELINE, T(L"TU COPIA DEL JUEGO"));
-        text(s, g_f_txt, fn ? C_WHITE : C_GREY, g_icon ? 210 : 52, 206, g_icon ? 180 : 330, 38,
+        const int tx = g_icon ? 206 : 48, tw = g_icon ? 182 : 340;
+        text(s, g_f_txt, fn ? C_GREY : C_DIM, tx, 170, tw, 76,
              DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, fn ? fn + 1 : game_ready() ? T(L"Preparada") : T(L"Elige tu ISO para empezar"));
     }
 
@@ -2314,17 +2293,16 @@ static void paint(HDC out) {
 
     /* progreso */
     if (g_busy || g_step) {
-        const int px = 52, py = 442, pw = 332;
-        fill_rrect(s, px, py, pw, 8, 4, 0x3A4558u, 255);
+        const int px = 48, py = 440, pw = 340;
+        fill_rrect(s, px, py, pw, 2, 0, C_WHITE, 40);
         const int done = g_busy ? g_step - 1 : g_step;
-        fill_rrect(s, px, py, pw * (done < 0 ? 0 : done) / 6 + (g_busy ? (int)(pw / 6 * (0.5f + 0.5f * sinf(g_time * 4))) : 0), 8, 4, C_PINK, 255);
+        fill_rrect(s, px, py, pw * (done < 0 ? 0 : done) / 6 + (g_busy ? (int)(pw / 6 * (0.5f + 0.5f * sinf(g_time * 4))) : 0), 2, 0, C_TEAL, 255);
     }
-    text(s, g_f_txt, C_WHITE, 52, 456, 332, 48, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
+    text(s, g_f_txt, C_WHITE, 48, 452, 340, 48, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
 
-    /* panel de opciones */
-    fill_rrect(s, 580, 184, 356, 332, 22, C_NAVY, 175);
-    stroke_rrect(s, 580, 184, 356, 332, 22, C_TEAL, 70, 1);
-    text(s, g_f_btn, C_WHITE, 600, 192, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"Opciones"));
+    /* panel de opciones: un bloque oscuro liso, sin contorno */
+    fill_rrect(s, 572, 96, 364, 368, 6, C_INK, 225);
+    caps(s, g_f_small, C_DIM, 592, 112, 300, 18, DT_LEFT | DT_SINGLELINE, T(L"Opciones"));
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
         if (w->kind == W_SELECT) draw_select(s, w, i);
@@ -2334,14 +2312,13 @@ static void paint(HDC out) {
 
     /* registro */
     if (g_show_log) {
-        fill_rrect(s, 580, 64, 356, 216, 18, 0x05080Fu, 215);
-        stroke_rrect(s, 580, 64, 356, 216, 18, C_PINK, 90, 1);
+        fill_rrect(s, 572, 64, 364, 232, 6, 0x07090Du, 245);
         const int first = g_nlines > 12 ? g_nlines - 12 : 0;
         for (int i = first, row = 0; i < g_nlines; i++, row++)
-            text(s, g_f_small, C_GREY, 594, 74 + row * 17, 330, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
+            text(s, g_f_small, C_GREY, 588, 76 + row * 17, 332, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
     }
-    if (!g_has_art && !g_show_dlc && !g_show_ctl)
-        text(s, g_f_small, C_GREY, 580, 162, 356, 18, DT_RIGHT | DT_SINGLELINE, T(L"Al elegir tu ISO se mostrará su arte"));
+    if (!g_has_art && !g_show_dlc && !g_show_ctl && !g_show_log)
+        text(s, g_f_small, C_DIM, 572, 72, 364, 18, DT_RIGHT | DT_SINGLELINE, T(L"Al elegir tu ISO se mostrará su arte"));
     if (g_show_dlc) draw_dlc(s);
     if (g_show_ctl) draw_ctl(s);
 
@@ -2351,16 +2328,13 @@ static void paint(HDC out) {
 
 static void dlc_button(surf *s, int x, int y, int w, int h, const wchar_t *label, int action) {
     const int hov = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == action && !g_dlc_busy;
-    fill_rrect(s, x, y, w, h, 12, hov ? C_TEAL : C_NAVY, hov ? 200 : 150);
-    stroke_rrect(s, x, y, w, h, 12, g_dlc_busy ? 0x3A4558u : C_TEAL, 230, 2);
-    text(s, g_f_btn, g_dlc_busy ? C_GREY : C_WHITE, x, y, w, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+    flat_button(s, x, y, w, h, label, !g_dlc_busy, hov, 0);
     dlc_hit_add(x, y, w, h, action, 0);
 }
 
 static void draw_dlc(surf *s) {
     g_ndh = 0;
-    fill_rrect(s, 28, 64, 904, 452, 22, 0x05080Fu, 252);
-    stroke_rrect(s, 28, 64, 904, 452, 22, C_TEAL, 110, 1);
+    fill_rrect(s, 28, 64, 904, 452, 6, C_INK, 255);
     text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"DLC y contenido extra"));
     text(s, g_f_small, C_GREY, 52, 100, 480, 16, DT_LEFT | DT_SINGLELINE,
          T(L"Arrastra aquí carpetas o .zip con archivos .EDAT. Nada se descarga ni se sube."));
@@ -2380,8 +2354,8 @@ static void draw_dlc(surf *s) {
         wchar_t label[48];
         _snwprintf(label, 48, L"%s  %d/%d", TABS[t], on, all);
         const int x = 52 + t * 150, sel = t == g_dlc_tab;
-        fill_rrect(s, x, 122, 140, 28, 14, sel ? C_TEAL : C_NAVY, sel ? 230 : 150);
-        text(s, g_f_txt, sel ? C_NAVY : C_WHITE, x, 122, 140, 28, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+        text(s, g_f_txt, sel ? C_WHITE : C_GREY, x, 122, 140, 28, DT_LEFT | DT_VCENTER | DT_SINGLELINE, label);
+        fill_rrect(s, x, 150, 140, sel ? 2 : 1, 0, sel ? C_TEAL : C_WHITE, sel ? 255 : 30);
         dlc_hit_add(x, 122, 140, 28, DH_TAB, t);
     }
     /* filas: cabecera por paquete y sus elementos */
@@ -2406,9 +2380,8 @@ static void draw_dlc(surf *s) {
         if (r < 0 || r >= rows) continue;
         const int y = top + r * rh, on = it[i].enabled;
         const int hov = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_TOGGLE && g_dh[g_dlc_hover].arg == i;
-        fill_rrect(s, 64, y + 4, 40, 20, 10, on ? C_TEAL : 0x3A4558u, hov ? 255 : 220);
-        fill_rrect(s, 64 + (on ? 22 : 2), y + 6, 16, 16, 8, C_WHITE, 255);
-        text(s, g_f_txt, on ? C_WHITE : C_GREY, 116, y, 640, rh, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, it[i].name);
+        draw_check(s, 64, y + 4, on, hov);
+        text(s, g_f_txt, on ? C_WHITE : C_GREY, 96, y, 640, rh, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, it[i].name);
         wchar_t slot[24];
         _snwprintf(slot, 24, L"%c/%03d", it[i].category, it[i].number);
         text(s, g_f_small, C_GREY, 780, y, 128, rh, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, slot);
@@ -2418,7 +2391,7 @@ static void draw_dlc(surf *s) {
         text(s, g_f_txt, C_GREY, 52, top + 40, 856, 30, DT_CENTER | DT_SINGLELINE, T(L"Nada aquí todavía."));
     if (row > rows) {   /* barra de desplazamiento */
         const int track = rows * rh, bar = track * rows / row, pos = (track - bar) * g_dlc_scroll / (row - rows);
-        fill_rrect(s, 916, top + pos, 6, bar, 3, C_TEAL, 160);
+        fill_rrect(s, 918, top + pos, 4, bar, 2, C_WHITE, 70);
     }
     text(s, g_f_small, g_dlc_msg[0] ? C_WHITE : C_GREY, 52, 454, 856, 50, DT_LEFT | DT_WORDBREAK,
          g_dlc_msg[0] ? g_dlc_msg : T(L"Después de activar o desactivar algo, en el juego: Opciones → Importar cont. adic. (en japonés, 追加データインポート). "
@@ -2452,8 +2425,7 @@ static void key_name(int vk, wchar_t *out, int n) {
 
 static void draw_ctl(surf *s) {
     g_ndh = 0;
-    fill_rrect(s, 28, 64, 904, 452, 22, 0x05080Fu, 252);
-    stroke_rrect(s, 28, 64, 904, 452, 22, C_TEAL, 110, 1);
+    fill_rrect(s, 28, 64, 904, 452, 6, C_INK, 255);
     text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"Controles"));
     text(s, g_f_small, C_GREY, 52, 100, 680, 16, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
          T(L"Elige una casilla y pulsa la tecla o el botón del mando que quieras. ◀ ▶ dan más opciones (L1 o L2…). Se guarda al momento."));
@@ -2461,25 +2433,25 @@ static void draw_ctl(surf *s) {
     const wchar_t *const PSP[DIVAEX_BUTTONS] = { T(L"Arriba"), T(L"Derecha"), T(L"Abajo"), T(L"Izquierda"), T(L"Cruz"), T(L"Círculo"),
                                                  T(L"Cuadrado"), T(L"Triángulo"), L"L", L"R", L"START", L"SELECT" };
     const int top = 148, rh = 26, kx = 240, kw = 250, px = 520, pw = 388;
-    text(s, g_f_small, C_TEAL, 52, 126, 170, 18, DT_LEFT | DT_SINGLELINE, T(L"Botón de la PSP"));
-    text(s, g_f_small, C_TEAL, kx, 126, kw, 18, DT_LEFT | DT_SINGLELINE, T(L"Teclado"));
-    text(s, g_f_small, C_TEAL, px, 126, pw, 18, DT_LEFT | DT_SINGLELINE, T(L"Mando"));
+    caps(s, g_f_small, C_DIM, 52, 126, 170, 18, DT_LEFT | DT_SINGLELINE, T(L"Botón de la PSP"));
+    caps(s, g_f_small, C_DIM, kx, 126, kw, 18, DT_LEFT | DT_SINGLELINE, T(L"Teclado"));
+    caps(s, g_f_small, C_DIM, px, 126, pw, 18, DT_LEFT | DT_SINGLELINE, T(L"Mando"));
     for (int i = 0; i < DIVAEX_BUTTONS; i++) {
         const int y = top + i * rh;
         text(s, g_f_txt, C_WHITE, 52, y, 170, rh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, PSP[i]);
         const int hk = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_KEY && g_dh[g_dlc_hover].arg == i, wait = g_ctl_wait == i;
-        fill_rrect(s, kx, y + 2, kw, rh - 4, (rh - 4) / 2, C_NAVY, hk || wait ? 230 : 170);
-        stroke_rrect(s, kx, y + 2, kw, rh - 4, (rh - 4) / 2, wait ? C_PINK : C_TEAL, hk || wait ? 220 : 110, 1);
+        fill_rrect(s, kx, y + 2, kw, rh - 4, 4, C_WHITE, hk ? 34 : 14);
+        if (wait) stroke_rrect(s, kx, y + 2, kw, rh - 4, 4, C_PINK, 230, 1);
         wchar_t name[64];
         if (wait) wcscpy(name, T(L"Pulsa una tecla… (Esc cancela)"));
         else key_name(g_settings.keys[i], name, 64);
         text(s, g_f_txt, wait ? C_PINK : C_WHITE, kx, y, kw, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, name);
         dlc_hit_add(kx, y + 2, kw, rh - 4, DH_KEY, i);
         const int hp = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_PAD && g_dh[g_dlc_hover].arg == i, pwait = g_ctl_pad_wait == i;
-        fill_rrect(s, px, y + 2, pw, rh - 4, (rh - 4) / 2, C_NAVY, hp || pwait ? 230 : 170);
-        stroke_rrect(s, px, y + 2, pw, rh - 4, (rh - 4) / 2, pwait ? C_PINK : C_TEAL, hp || pwait ? 220 : 110, 1);
-        text(s, g_f_btn, C_TEAL, px + 6, y, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x25C0");
-        text(s, g_f_btn, C_TEAL, px + pw - 30, y, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x25B6");
+        fill_rrect(s, px, y + 2, pw, rh - 4, 4, C_WHITE, hp ? 34 : 14);
+        if (pwait) stroke_rrect(s, px, y + 2, pw, rh - 4, 4, C_PINK, 230, 1);
+        text(s, g_f_big, hp ? C_TEAL : C_GREY, px + 6, y - 2, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x2039");
+        text(s, g_f_big, hp ? C_TEAL : C_GREY, px + pw - 30, y - 2, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x203A");
         const int k = pad_opt(g_settings.pads[i]);
         text(s, g_f_txt, pwait ? C_PINK : C_WHITE, px + 28, y, pw - 56, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE,
              pwait ? T(L"Pulsa un botón del mando…") : k >= 0 ? T(PAD_OPT[k].name) : T(L"Personalizado"));
@@ -2862,8 +2834,8 @@ static void nav_draw(surf *s) {
     nav_focus(&t[cur]);   /* sigue a su casilla si el panel se rehízo */
     const RECT r = t[cur].r;
     /* rosa: elegido; turquesa más grueso: cambiando su valor con izquierda/derecha */
-    if (g_nav_edit) stroke_rrect(s, r.left - 5, r.top - 5, r.right - r.left + 10, r.bottom - r.top + 10, 17, C_TEAL, 255, 3);
-    else stroke_rrect(s, r.left - 4, r.top - 4, r.right - r.left + 8, r.bottom - r.top + 8, 16, C_PINK, 235, 2);
+    if (g_nav_edit) stroke_rrect(s, r.left - 5, r.top - 5, r.right - r.left + 10, r.bottom - r.top + 10, 7, C_TEAL, 255, 3);
+    else stroke_rrect(s, r.left - 4, r.top - 4, r.right - r.left + 8, r.bottom - r.top + 8, 6, C_PINK, 235, 2);
 }
 
 /* El mando: SDL3 (junto al juego, en build\game) para PlayStation, Nintendo y demás; si no está, XInput. */
@@ -3028,7 +3000,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
         g_time += 1.0f / 30.0f;
         pad_poll();
-        for (int k = 0; k < NOTES; k++) { g_notes[k].y -= g_notes[k].vy; if (g_notes[k].y < -40) note_reset(&g_notes[k], 0); }
         InvalidateRect(h, NULL, FALSE);
         return 0;
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); paint(dc); EndPaint(h, &ps); return 0; }
@@ -3254,15 +3225,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&g_wic);
     srand(GetTickCount());
-    g_f_title = font(L"Segoe UI Light", 40, FW_LIGHT);
-    g_f_sub = font(L"Segoe UI", 14, FW_NORMAL);
-    g_f_btn = font(L"Segoe UI Semibold", 16, FW_SEMIBOLD);
-    g_f_big = font(L"Segoe UI Black", 24, FW_BLACK);
+    /* Bahnschrift (Windows 10 y después) para títulos y botones; Segoe UI para leer. */
+    g_f_title = font(L"Bahnschrift SemiBold", 46, FW_SEMIBOLD);
+    g_f_sub = font(L"Bahnschrift Light", 46, FW_LIGHT);
+    g_f_btn = font(L"Bahnschrift SemiBold", 15, FW_SEMIBOLD);
+    g_f_big = font(L"Bahnschrift Bold", 22, FW_BOLD);
     g_f_txt = font(L"Segoe UI", 14, FW_NORMAL);
-    g_f_small = font(L"Segoe UI Semibold", 11, FW_SEMIBOLD);
-    g_f_note = font(L"Segoe UI Symbol", 44, FW_NORMAL);
-    surf_make(&g_back, WIN_W, WIN_H); surf_make(&g_bg, WIN_W, WIN_H); surf_make(&g_glyph, 64, 64);
-    for (int k = 0; k < NOTES; k++) note_reset(&g_notes[k], 1);
+    g_f_small = font(L"Bahnschrift SemiBold", 12, FW_SEMIBOLD);
+    g_f_check = font(L"Segoe UI Symbol", 14, FW_BOLD);
+    surf_make(&g_back, WIN_W, WIN_H); surf_make(&g_bg, WIN_W, WIN_H);
     load_options();
     recall_iso();
     scan_langs();
