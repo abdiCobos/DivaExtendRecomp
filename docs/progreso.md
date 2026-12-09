@@ -1345,3 +1345,11 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
   - **Sin repetir:** la vía de la ISO traducida completa, porque aquí no está el archivo `.iso` español.
 - **Revisión del launcher (capturas con `--shot`):** inicio, foco en el volumen, registro, controles y DLC se ven bien.
 - **Fallo encontrado (desde `fbe5b96`, no está en la v0.8):** con Texturas, Anisotrópico y Pantalla ancha la pantalla llegó a 20 controles, justo el tamaño de `g_w`. El botón «Actualizar a…» era el 21 y escribía fuera del array, así que el launcher 0.9 se habría cerrado al abrirse en cuanto saliera una versión más nueva. Lo descubrió `--shot … actualizar`, que se cerraba con un acceso inválido. Ahora `g_w` tiene 32 sitios y `add_widget` ignora uno de más. La v0.8 tiene 18 controles con el botón, así que sí puede avisar de la 0.9.
+
+## 2026-12-09: pantalla ancha en menús y DIVA Room (G3, parche 0028)
+
+- **Revisados en 21:9** (copia de una partida, `DIVAEX_AUTO`): título, aviso de autoguardado, menú principal, juego rítmico, lista de canciones, DIVA Room, habitación de Miku, diálogos de confirmación y de partida nueva, pantallas de carga.
+- **Barra de los avisos:** detrás del aviso de autoguardado el juego dibuja una imagen que ocupa toda la pantalla, sin alfa todavía (aparecerá con un fundido). El renderizador la tomaba por el fondo de la pantalla y dejaba todo en 16:9: la barra no llegaba a los bordes y «○:確認» no iba a la derecha. Ahora una imagen así, invisible, no cuenta.
+- **«GAME DATA INSTALL»** del título empieza en el borde izquierdo, pero su centro pasa de `BOTTOM_LEFT_END`, así que iba a la derecha, encima del copyright. Ahora lo que empieza en el borde izquierdo abajo se queda a la izquierda, como en la PSP (comprobado con la pantalla ancha apagada).
+- **Se quedan como estaban:** las pantallas con un fondo de imagen entera (diálogos de partida nueva, cargas) siguen en 16:9 con los lados difuminados; ya era así antes del cambio. El destello blanco al entrar en la habitación de Miku también sale sin pantalla ancha: es del juego.
+- **`DIVAEX_TRACE_MS`** acepta varios momentos separados por comas, y cada traza abarca dos *flips*, porque el título se dibuja en dos.

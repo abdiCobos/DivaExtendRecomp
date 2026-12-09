@@ -156,14 +156,15 @@ Lo pidió la comunidad en Reddit (2026-12-08): «ultrawide option in 3d scenes»
 - **G1, descripción original. 3D ancho en las canciones:** el hook de la proyección. El vídeo de fondo (PMF) y las capas 2D se quedan en 16:9 en medio, porque no tienen más imagen. Las notas y el texto, en su sitio.
 - **G2. ✅ Hecho (2026-12-08), como experimental:** interruptor «Pantalla ancha» en el launcher y `pantalla_ancha = 0|1` en `settings.ini` (desactivado por defecto; `DIVAEX_WIDE` para pruebas). La forma la da la ventana o la pantalla completa.
 - **G2, descripción original. Opción en el launcher y en `settings.ini`:** «Relación de aspecto: Original (PSP), Ventana (16:9, 21:9, 32:9…)». Con «Ventana», la imagen sigue la forma de la ventana o de la pantalla completa.
-- **G3. Menús y DIVA Room:** el mismo hook si usan la misma cámara. Donde se vea raro, se dejan en 16:9.
+- **G3. ✅ Hecho (2026-12-09, parche `0028`):** revisados en 21:9 el título, los avisos, el menú principal, el de juego rítmico, la lista de canciones, la DIVA Room y la habitación de Miku. Arreglados: la barra de los avisos (no llegaba a los bordes) y «GAME DATA INSTALL» del título (se iba a la derecha, encima del copyright). Las pantallas con un fondo de imagen entera (los diálogos de partida nueva, las de carga) se quedan en 16:9 con los lados difuminados.
+- **G3, descripción original. Menús y DIVA Room:** el mismo hook si usan la misma cámara. Donde se vea raro, se dejan en 16:9.
 - **Riesgo:** el juego puede descartar los modelos que caen fuera de la vista de la PSP antes de mandarlos a la GE. Entonces los bordes saldrían vacíos, y habría que desactivar ese descarte o ensancharlo también.
 
 ## Orden propuesto
 
 Actualizado el 2026-12-08. Ya están hechos A0–A2, B0–B3.6, C, D0, E1, E2, F0–F4 y G0, G2. Lo que queda, en este orden:
 
-1. **G (pantalla ancha), pulir:** ✅ la etiqueta «ITEM» (G1, parche `0027`). Faltan menús y DIVA Room (G3), y probarla en Linux. Así queda lista para Android.
+1. **G (pantalla ancha), pulir:** ✅ la etiqueta «ITEM» (G1, parche `0027`). ✅ menús y DIVA Room (G3, parche `0028`). Falta probarla en Linux. Así queda lista para Android.
 2. **F (Linux), cerrar:** ✅ SDL3 dentro del paquete (2026-12-09, `scripts/linux-sdl3.sh`). Publicar la versión de prueba y corregir con los registros de quien la pruebe (F6). El launcher gráfico (F5) puede esperar.
 3. **B3.7:** revisar la traducción pantalla por pantalla con el usuario, antes de publicar.
 4. **Android:** primero una exploración (compilar para arm64 con el NDK y medir cuánto cambia el renderizador para OpenGL ES 3). Después, decidir si el juego se prepara en el móvil o en el PC.

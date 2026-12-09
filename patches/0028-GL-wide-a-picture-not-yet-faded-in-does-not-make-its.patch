@@ -1,0 +1,80 @@
+From 4eb67e7fc1ffa8febd57c12097ea70bcf0d312d0 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 01:00:00 -0700
+Subject: [PATCH] GL wide: a picture not yet faded in does not make its screen
+ flat, and what starts at the bottom's left edge stays at the left
+
+Extend's notices draw a whole-screen picture with no alpha behind them, so the bar under them and its
+hint stayed 16:9. On the title, GAME DATA INSTALL starts at the left edge but its middle is past the
+left part, so it went right, over the copyright. DIVAEX_TRACE_MS traces two flips, as a screen can be
+drawn over both.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/render_gl.c | 19 +++++++++++++++----
+ 1 file changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/src/render_gl.c b/src/render_gl.c
+index c9298ae..7469bbf 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -2571,6 +2571,12 @@ static int place_flat_piece(int prim, int n, const psp_draw_state *st) {
+     if (frame_kind != NOT_FRAME) widen_frame_piece(frame_kind, n, left, right, top, bottom);
+     const int quad = prim == PSP_PRIM_TRIANGLES && n == 6;
+     const int covers = quad && left <= COVERS_NEAR && top <= COVERS_NEAR && right >= PSP_W - COVERS_NEAR && bottom >= PSP_H - COVERS_NEAR;
++    /* A picture over the whole screen that is not seen yet (blended, with no alpha at any corner: one
++     * that will fade in, as behind Extend's notices) is not the screen's picture, and leaves the rest
++     * as it would be without it. */
++    int unseen = covers && st->blend;
++    for (int i = 0; unseen && i < n; i++) unseen = (g_vb[i].rgba >> 24) == 0;
++    if (unseen) return n;
+     if (covers && (!st->tex_enable || u_high - u_low < PICTURE_SPAN || v_high - v_low < PICTURE_SPAN)) {
+         /* A veil over the whole screen is over the whole canvas. What comes after it is a dialog. */
+         for (int i = 0; i < n; i++) {
+@@ -2739,7 +2745,9 @@ static int place_flat_piece(int prim, int n, const psp_draw_state *st) {
+              * belong to the panel at the right, and only the very left stays at the left. */
+             if (n == 6 && g_song_frames <= 0 && (left < -1.0f || right > (float)PSP_W + 1.0f)) g_ticker_now = 1;
+             if (n == 6 && g_song_frames <= 0 && (g_ticker_now || g_ticker_last)) side = 0.0f;
+-            else if (n == 6) side = across_middle < BOTTOM_LEFT_END ? -extra_side : extra_side;
++            /* What starts at the screen's left edge is the left's too, however far it runs: Extend's
++             * title has GAME DATA INSTALL there, under LOAD GAME, with its middle past BOTTOM_LEFT_END. */
++            else if (n == 6) side = across_middle < BOTTOM_LEFT_END || left <= 1.0f ? -extra_side : extra_side;
+             /* In a song the lyrics start beside the meter, and go to the left with it. */
+             else if (g_song_frames > 0) side = -extra_side;
+         } else if (bottom <= PIN_TOP && across_middle >= (float)PSP_W / 2.0f && !score_digit) {
+@@ -2757,11 +2765,11 @@ static int place_flat_piece(int prim, int n, const psp_draw_state *st) {
+     return n;
+ }
+ 
+-/* 2 asks for a frame to be written down, and 1 is that frame. */
++/* 3 asks for two frames to be written down (a screen may be drawn over two flips), 2 and 1 are them. */
+ static volatile int g_trace_draws;
+ static int g_traces;
+ 
+-void psp_render_gl_trace_frame(void) { g_trace_draws = 2; }
++void psp_render_gl_trace_frame(void) { g_trace_draws = 3; }
+ 
+ static void trace_draw(int prim, const psp_vertex *v, int count, const psp_draw_state *st) {
+     float left = 1e9f, top = 1e9f, right = -1e9f, bottom = -1e9f;
+@@ -3037,7 +3045,7 @@ static int note_target_drawn(int n, const psp_draw_state *st) {
+ }
+ 
+ static void gl_draw(int prim, const psp_vertex *v, int count, const psp_draw_state *st) {
+-    if (g_trace_draws == 1 && count > 0) trace_draw(prim, v, count, st);
++    if ((g_trace_draws == 1 || g_trace_draws == 2) && count > 0) trace_draw(prim, v, count, st);
+     if (count <= 0 || st->sc_x1 < st->sc_x0 || st->sc_y1 < st->sc_y0) return;
+ 
+     bind_target();
+@@ -3384,6 +3392,9 @@ static void gl_flip(uint32_t addr, uint32_t stride, int fmt) {
+         fprintf(stderr, "gl: end of trace %d, shown from %08X\n", g_traces, addr);
+     } else if (g_trace_draws == 2) {
+         g_trace_draws = 1;
++        fprintf(stderr, "gl: trace %d, second flip, shown from %08X\n", g_traces, addr);
++    } else if (g_trace_draws == 3) {
++        g_trace_draws = 2;
+         fprintf(stderr, "gl: trace %d\n", ++g_traces);
+     }
+     g_flat_last = g_flat_now;
+-- 
+2.53.0.windows.1
+

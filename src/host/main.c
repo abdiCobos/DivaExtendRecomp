@@ -445,11 +445,16 @@ static unsigned __stdcall watchdog(void *arg) {
             if (poke && now - g_started_ms >= poke_from) psp_write32(poke_at, poke_val);
         }
         turbo_poll();
-        /* DIVAEX_TRACE_MS=<ms>: el renderizador GL anota cada dibujo de un frame (caja, w, textura) desde ese momento. */
+        /* DIVAEX_TRACE_MS=<ms>[,<ms>...]: el renderizador GL anota cada dibujo de un frame (caja, w, textura)
+         * en cada uno de esos momentos («gl: trace N» separa uno de otro). */
         {
             static int traced;
-            const char *t = traced ? NULL : getenv("DIVAEX_TRACE_MS");
-            if (t && now - g_started_ms >= (ULONGLONG)atoi(t)) { psp_render_gl_trace_frame(); traced = 1; }
+            const char *t = getenv("DIVAEX_TRACE_MS");
+            for (int k = 0; t && *t; k++) {
+                const long at = strtol(t, (char **)&t, 10);
+                if (k == traced && now - g_started_ms >= (ULONGLONG)at) { psp_render_gl_trace_frame(); traced++; break; }
+                if (*t == ',') t++; else break;
+            }
         }
         if (prof_env && !prof_started && now - g_started_ms >= prof_at) { psp_prof_reset(); prof_started = 1; }
         if (now >= next && !g_test_mode) next = now + 3600000ull;   /* jugando: sin capturas ni estadísticas */
