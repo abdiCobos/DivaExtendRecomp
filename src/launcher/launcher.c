@@ -90,6 +90,7 @@ static int find_root(void) {
 /* La interfaz del launcher en inglés . */
 static const wchar_t *const UI_EN[][2] = {
     { L"¡A cantar! El juego está en marcha.", L"Let's sing! The game is running." },
+    { L"El juego ya está en marcha.", L"The game is already running." },
     { L"No se pudo iniciar el juego.", L"The game could not be started." },
     { L"Aquí verás el progreso al preparar el juego.", L"Progress shows up here while the game is prepared." },
     { L"Después de jugar, aquí aparece lo que escribió el juego.", L"After playing, the game's own log shows up here." },
@@ -1270,8 +1271,10 @@ static DWORD WINAPI lang_thread(LPVOID arg) {
     wchar_t *dot = wcsrchr(name, L'.'); if (dot) *dot = 0;
     int k = 0;
     for (const wchar_t *c = name; *c && k < 31; c++)
-        id[k++] = (*c >= L'a' && *c <= L'z') || (*c >= L'A' && *c <= L'Z') || (*c >= L'0' && *c <= L'9') || *c == L'.' || *c == L'-' ? *c : L'_';
+        id[k++] = (*c >= L'a' && *c <= L'z') || (*c >= L'A' && *c <= L'Z') || (*c >= L'0' && *c <= L'9') || *c == L'-' ? *c : L'_';
     id[k] = 0;
+    /* sin puntos: «...xdelta» daría «..», y al fallar se borraría game\ con las partidas */
+    if (!k) { logf_(L"ERROR: el nombre del archivo no sirve como nombre de idioma; renómbralo."); g_lang_ok = 0; PostMessageW(g_wnd, WM_APP_DONE, 3, 0); return 0; }
     wchar_t langs[MAX_PATH], dir[MAX_PATH], tmp[MAX_PATH], tool[MAX_PATH], cmd[4 * MAX_PATH], ini[MAX_PATH], eboot[MAX_PATH], elf[MAX_PATH];
     path_join(langs, MAX_PATH, g_root, L"game\\lang");
     path_join(dir, MAX_PATH, langs, id);
@@ -1754,7 +1757,10 @@ static DWORD WINAPI relink_thread(LPVOID arg) {
     return 0;
 }
 
+static HANDLE g_game;   /* el juego lanzado, para no abrir otro encima (las dos copias pisarían las partidas) */
+
 static void play(void) {
+    if (g_game && WaitForSingleObject(g_game, 0) == WAIT_TIMEOUT) { set_status(T(L"El juego ya está en marcha.")); return; }
     /* una actualización trajo otro runtime (el exe viejo podría no arrancar) o faltan las DLL de los
      * vídeos (instalaciones anteriores a la 0.8; se intenta una vez por sesión) */
     if (sdk_changed() || (package_mode() && !g_ffmpeg_tried && !ffmpeg_ready())) {
@@ -1794,7 +1800,9 @@ static void play(void) {
     PROCESS_INFORMATION pi;
     /* el juego es de consola (escribe su registro en run.txt): sin CREATE_NO_WINDOW abriría una terminal */
     if (CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, cwd, &si, &pi)) {
-        CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+        if (g_game) CloseHandle(g_game);
+        g_game = pi.hProcess;
+        CloseHandle(pi.hThread);
         set_status(T(L"¡A cantar! El juego está en marcha."));
     } else set_status(T(L"No se pudo iniciar el juego."));
     if (lf != INVALID_HANDLE_VALUE) CloseHandle(lf);

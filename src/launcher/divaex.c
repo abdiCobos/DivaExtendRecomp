@@ -395,7 +395,7 @@ static int compile_game(void) {
             o[strlen(o) - 1] = 'o';
             struct stat ss, so;   /* ya compilado y más nuevo que su .c: se salta */
             if (!stat(o, &so) && !stat(src, &ss) && so.st_mtime > ss.st_mtime) { done++; continue; }
-            char *argv[] = { zig, "cc", "-target", TARGET, "-mcpu=native", "-O2", "-g0", "-w", "-std=gnu11", "-fno-sanitize=undefined",
+            char *argv[] = { zig, "cc", "-target", TARGET, "-O2", "-g0", "-w", "-std=gnu11", "-fno-sanitize=undefined",
                              "-fwrapv", "-fno-strict-aliasing", "-DNDEBUG", "-DPSPRECOMP_REAL_THREADS=1", "-DPSPRECOMP_FAST_MEMORY",
                              "-I", gen, "-I", inc, "-c", src, "-o", o, NULL };
             pid_t pid;
