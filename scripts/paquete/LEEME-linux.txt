@@ -4,7 +4,8 @@ DivaExtendRecomp: Hatsune Miku -Project DIVA- extend, nativo para Linux (EN DESA
 
 AVISO: la versión de Linux sigue en desarrollo. Solo se ha probado en WSL (Windows) y en
 contenedores, todavía no en un Linux real. Para terminarla necesitamos tus resultados, funcione
-o no. Al probarla, manda junto con lo que viste:
+o no. Al probarla, abre un issue en https://github.com/abdiCobos/DivaExtendRecomp/issues
+(en español o inglés) con lo que viste y adjunta:
   - la salida de prepare:   ./divaex prepare /ruta/a/tu.iso 2>&1 | tee prepare.txt
   - el registro del juego:  build/game/run.txt   (se rehace en cada partida: cópialo antes de volver a jugar)
   - tu distribución y gráfica:  cat /etc/os-release   y el modelo de tu tarjeta (o: glxinfo -B)
@@ -46,7 +47,8 @@ English
 -------
 NOTICE: the Linux version is still in development. It has only been tested on WSL (Windows) and
 in containers, not yet on a real Linux machine. We need your results to finish it, whether it
-works or not. Please send along with what you saw:
+works or not. Please open an issue at https://github.com/abdiCobos/DivaExtendRecomp/issues
+with what you saw, and attach:
   - the prepare output:  ./divaex prepare /path/to/your.iso 2>&1 | tee prepare.txt
   - the game log:        build/game/run.txt   (rewritten every run: copy it before playing again)
   - your distro and GPU: cat /etc/os-release   and your graphics card model (or: glxinfo -B)

@@ -907,8 +907,9 @@ static int play(void) {
         _exit(127);
     }
     printf("¡A cantar! El juego está en marcha (su registro: build/game/run.txt).\n"
-           "La versión de Linux sigue en desarrollo: si algo falla (o todo va bien), manda ese registro\n"
-           "con tu distribución y gráfica. Detalles en LEEME-linux.txt.\n");
+           "La versión de Linux sigue en desarrollo: si algo falla (o todo va bien), abre un issue en\n"
+           "https://github.com/abdiCobos/DivaExtendRecomp/issues con ese registro, tu distribución y\n"
+           "tu gráfica. Detalles en LEEME.txt.\n");
     int st;
     waitpid(pid, &st, 0);
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
