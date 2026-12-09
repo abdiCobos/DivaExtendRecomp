@@ -103,6 +103,11 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - El costo de CPU y GPU, que casi se duplica, en el portátil de pruebas y en la iGPU.
 - **C2. ✅ Hecho (2026-11-28):** interruptor «60 FPS» en el launcher (`60fps` en `settings.ini`, desactivado por defecto; `DIVAEX_60FPS` lo anula en las pruebas). También se añadió «VSync», que ya existía sin control. En los menús también va a 60.
 - **C2, descripción original:** Casilla «60 FPS (experimental)», desactivada por defecto. Los equipos modestos y Android se quedan en 30.
+- **C3. Más de 60 FPS para monitores de 120/144 Hz (pendiente, pedido en el issue 2 el 2026-12-09):** un usuario notó que con Tab ve 144 FPS estables. Tab es el avance rápido (×4), y la lógica del juego avanza una vez por refresco, así que todo va más rápido, no solo la imagen.
+  - **Idea:** que la lógica siga a 60 Hz y el renderizador dibuje fotogramas intermedios (interpolación). Para la cámara y los modelos, interpolando las matrices que el juego manda a la GE entre dos fotogramas; para la interfaz 2D y las notas, las posiciones de los vértices de piezas que se puedan emparejar.
+  - **Riesgos:** emparejar lo mismo entre dos fotogramas sin identificadores (lo que aparece o desaparece salta), un fotograma de retraso en la entrada (importa en un juego de ritmo) y el costo extra de GPU.
+  - **Primer paso:** medir si cada fotograma de 60 Hz da a la GE las mismas matrices en el mismo orden, para ver si se pueden emparejar.
+  - Opción aparte, desactivada por defecto, y solo con el renderizador OpenGL.
 
 ## Fase D. Cargador de mods
 
@@ -168,6 +173,6 @@ Actualizado el 2026-12-08. Ya están hechos A0–A2, B0–B3.6, C, D0, E1, E2, F
 2. **F (Linux), cerrar:** ✅ SDL3 dentro del paquete (2026-12-09, `scripts/linux-sdl3.sh`). Publicar la versión de prueba y corregir con los registros de quien la pruebe (F6). El launcher gráfico (F5) puede esperar.
 3. **B3.7:** revisar la traducción pantalla por pantalla con el usuario, antes de publicar.
 4. **Android:** primero una exploración (compilar para arm64 con el NDK y medir cuánto cambia el renderizador para OpenGL ES 3). Después, decidir si el juego se prepara en el móvil o en el PC.
-5. **Más adelante:** el cargador de mods (D), MSAA (E3), importar DLC sin el menú del juego (A3) y F5.
+5. **Más adelante:** el cargador de mods (D), más de 60 FPS (C3), MSAA (E3), importar DLC sin el menú del juego (A3) y F5.
 
 **Sigue pendiente de Windows:** Ad hoc (necesita red) y empaquetar el launcher para otros PC.
