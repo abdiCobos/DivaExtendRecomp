@@ -180,6 +180,21 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-08: canción completa en Linux (WSL), audio de WSLg y paquete 0.9-prueba
+
+- **Canción completa:** con partida nueva y ○ cada 3 s (`DIVAEX_AUTO`, como `scripts/soak.ps1`), el juego de Linux en WSL jugó ねこみみスイッチ hasta los resultados y siguió 6 min sin caídas.
+  - En la canción y en los resultados: 30 FPS estables, como máximo 5 pausas de más de 50 ms por minuto.
+- **Menús lentos a veces:** en «Traspaso de datos» y en la lista de canciones bajó a 5–9 FPS en tres corridas, con d3d12 y con llvmpipe por igual. En otra corrida idéntica fue a 30 FPS todo el tiempo.
+  - En Windows la misma secuencia va a 30 FPS.
+  - Los tiempos por hilo (`DIVAEX_DUMP`) se parecen a los de Windows, sin ningún hilo ocupado.
+  - Lo más probable es que sea la máquina virtual de WSL y no el juego. **Pendiente:** confirmarlo en un Linux real.
+- **Audio con ruido en WSLg:** el usuario oía ruido y sonido a ratos.
+  - Un tono limpio con SDL3, sin el juego (`tono.c`: S16 estéreo a 44,1 kHz con callback, como `audio_out.c`), también sonaba con ruido. Cambiar el tamaño de bloque (384 a 2931 frames) no dio un resultado repetible.
+  - El juego produce el mismo audio en los dos sistemas (~172 bloques/s), pero en WSL la cola de `audio_out.c` se llena hasta su tope (1000 ms) y en Windows se queda en 20–30 ms. O sea, la salida de WSLg (PulseAudio por escritorio remoto) consume menos de lo que debe.
+  - **Conclusión:** es el audio de WSLg y no el port. No se cambió nada. En un Linux real el sonido va directo a la tarjeta.
+- **Paquete `DivaExtendRecomp-0.9-prueba-linux.tar.gz`** (solo local, 2 MB), con los arreglos de la ventana en WSLg (parche `0024`) y la GPU automática.
+  - Probado desde cero en WSL: `prepare` con la ISO tardó 5 min (incluye bajar Zig y pspdecrypt), y el juego arrancó con D3D12 sin variables de entorno.
+
 ## 2026-12-08: en WSL el juego se veía trabado (ahora dibuja con la GPU)
 
 - **Síntoma:** en WSLg el juego se veía como a 10 FPS.
