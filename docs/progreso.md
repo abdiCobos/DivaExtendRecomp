@@ -1313,3 +1313,11 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Comprobado:** con una ventana de 21:9 y una partida nueva hasta la lista de canciones, «ITEM — — — — —» queda como en la PSP y las rayas de arriba van con la puntuación. Los 27 parches aplicados sobre `4dd4242` dan el mismo árbol que el fork.
 - **Visto de paso:** en los avisos de la primera partida (traspaso de datos, autoguardado) la barra del título de arriba no llega al borde derecho de la ventana. Pendiente para G3.
 - **Sin comprobar:** la pantalla de resultados. Si mostrara algo de esa hoja y en esas filas fuera de `g_song_frames`, ahora se movería con su lado de la pantalla.
+
+## 2026-12-09: actualizaciones más seguras (auditoría 2, 3 y 6)
+
+- **Versiones de prueba (6):** `version_cmp` pasa a `src/launcher/version.h` y tiene prueba (`test_version`, en ctest). Con los mismos números, una versión con sufijo es anterior: quien tenga `0.9-prueba` recibe el aviso de `v0.9`, y quien tenga `0.9` no lo recibe de una de prueba. Antes las dos eran iguales.
+- **Cabeceras del runtime (2):** si una actualización cambia `sdk/include/psprecomp`, el C generado se compila entero otra vez (en Windows solo en el paquete; fuera de él lo hace CMake). La huella va en `build/game/sdk_inc.txt`. Sin ese archivo (paquetes hasta 0.9) no se recompila, porque hasta ahí las cabeceras no cambiaron. Las cabeceras también cuentan en `sdk.txt`, así que fuerzan un nuevo enlace.
+- **Objetos viejos (3):**
+  - **Windows:** el actualizador borra `sdk\` antes de copiar el nuevo, porque viene entero en el zip.
+  - **Linux:** el host va en `sdk/lib/libhost.a`. Si alguien descomprime el paquete nuevo encima del viejo, los `.o` sueltos de `sdk/host` ya no se enlazan.

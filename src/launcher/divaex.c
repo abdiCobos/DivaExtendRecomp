@@ -316,16 +316,11 @@ static int find_lib(const char *name, char *out) {
 
 static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
-/* Huella de lo que se enlaza (sdk/lib y sdk/host, como sdk.txt en Windows). Va en build/game/sdk.txt al
- * enlazar; si una actualización la cambia, «play» vuelve a enlazar. */
-
-static int sdk_stamp(char *out, size_t n) {
-    char p[PATH_MAX], dir[PATH_MAX], hex[129];
-    out[0] = 0;
-    join(p, g_root, "sdk/lib/libpsprecomp.a");
-    if (!hash_file("sha256sum", p, hex, sizeof hex)) return 0;
-    strncat(out, hex, n - strlen(out) - 1);
-    join(dir, g_root, "sdk/host");
+/* Huella de los archivos de una carpeta del paquete (rel, bajo g_root), en orden de nombre, 64 bits cada
+ * uno: basta para notar un cambio. La añade a out. */
+static int stamp_dir(const char *rel, char *out, size_t n) {
+    char dir[PATH_MAX], p[PATH_MAX], hex[129];
+    join(dir, g_root, rel);
     static char *names[64];
     int k = 0;
     DIR *d = opendir(dir);
@@ -337,13 +332,20 @@ static int sdk_stamp(char *out, size_t n) {
     for (int i = 0; i < k; i++) {
         join(p, dir, names[i]);
         if (ok && hash_file("sha256sum", p, hex, sizeof hex)) {
-            hex[16] = 0;   /* 64 bits por archivo bastan para notar un cambio */
-            strncat(out, " ", n - strlen(out) - 1);
+            hex[16] = 0;
+            strncat(out, out[0] ? " " : "", n - strlen(out) - 1);
             strncat(out, hex, n - strlen(out) - 1);
         } else ok = 0;
         free(names[i]);
     }
     return ok;
+}
+
+/* Lo que se enlaza (sdk/lib: el runtime, el host y SDL3) y las cabeceras con que se compila el C generado.
+ * Va en build/game/sdk.txt al enlazar; si una actualización la cambia, «play» vuelve a enlazar. */
+static int sdk_stamp(char *out, size_t n) {
+    out[0] = 0;
+    return stamp_dir("sdk/lib", out, n) && stamp_dir("sdk/include/psprecomp", out, n);
 }
 
 /* 1 si el juego se enlazó con otro runtime (o antes de que existiera sdk.txt: paquetes hasta 0.9). */
@@ -357,7 +359,7 @@ static int sdk_changed(void) {
 }
 
 /* Compila cada .c de build/generated a su .o en build/obj con Zig, en paralelo (uno por núcleo), y enlaza
- * build/game/diva_extend con el runtime y los objetos del host del paquete. */
+ * build/game/diva_extend con el runtime y el host del paquete (sdk/lib). */
 static int compile_game(void) {
     char zig[PATH_MAX], gen[PATH_MAX], obj[PATH_MAX], inc[PATH_MAX], exe_dir[PATH_MAX], sdl[PATH_MAX], gl[PATH_MAX];
     join(zig, g_root, ZIG_DIR "/zig");
@@ -367,6 +369,24 @@ static int compile_game(void) {
     join(exe_dir, g_root, "build/game");
     mkdirs(obj);
     mkdirs(exe_dir);
+    /* Si una actualización cambia las cabeceras del runtime, el C generado se compila entero otra vez: un .o
+     * hecho con otra forma de la memoria o del despachador fallaría sin avisar. Sin sdk_inc.txt (paquetes
+     * hasta 0.9) se dan por iguales, porque hasta ahí no cambiaron. */
+    char inc_now[1024] = "", inc_was[1024] = "", inc_path[PATH_MAX];
+    join(inc_path, exe_dir, "sdk_inc.txt");
+    stamp_dir("sdk/include/psprecomp", inc_now, sizeof inc_now);
+    FILE *fi = fopen(inc_path, "rb");
+    if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
+    if (fi && strcmp(inc_now, inc_was)) {
+        printf("  las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).\n");
+        DIR *od = opendir(obj);
+        for (struct dirent *e; od && (e = readdir(od));) {
+            const size_t l = strlen(e->d_name);
+            char p[PATH_MAX];
+            if (l > 2 && !strcmp(e->d_name + l - 2, ".o")) { join(p, obj, e->d_name); unlink(p); }
+        }
+        if (od) closedir(od);
+    }
     /* La SDL3 del sistema si la hay; si no (SteamOS, Ubuntu 24.04, Debian 12), la del paquete, junto al
      * juego, que la encuentra por LD_LIBRARY_PATH como a FFmpeg. */
     char own_sdl[PATH_MAX];
@@ -431,8 +451,9 @@ static int compile_game(void) {
     if (failed >= 0) { printf("ERROR: falló la compilación de %s.\n", names[failed]); return 0; }
 
     /* enlace */
-    char host_dir[PATH_MAX], lib[PATH_MAX], exe[PATH_MAX];
-    join(host_dir, g_root, "sdk/host");
+    char host[PATH_MAX], lib[PATH_MAX], exe[PATH_MAX];
+    /* el host en un solo archivo: un .o suelto de una versión anterior descomprimida debajo no se enlaza */
+    join(host, g_root, "sdk/lib/libhost.a");
     join(lib, g_root, "sdk/lib/libpsprecomp.a");
     join(exe, exe_dir, "diva_extend");
     char **argv = calloc((size_t)total + 64 + 64, sizeof *argv);
@@ -444,13 +465,7 @@ static int compile_game(void) {
         o[strlen(o) - 1] = 'o';
         argv[n++] = o;
     }
-    d = opendir(host_dir);
-    for (struct dirent *e; d && (e = readdir(d)) && n < total + 64;) {
-        const size_t l = strlen(e->d_name);
-        if (l > 2 && !strcmp(e->d_name + l - 2, ".o")) { char *o = malloc(PATH_MAX); join(o, host_dir, e->d_name); argv[n++] = o; }
-    }
-    if (d) closedir(d);
-    argv[n++] = lib; argv[n++] = sdl; argv[n++] = gl;
+    argv[n++] = host; argv[n++] = lib; argv[n++] = sdl; argv[n++] = gl;
     argv[n++] = "-lm"; argv[n++] = "-lpthread"; argv[n++] = "-ldl";
     /* la SDL3 del paquete pide glibc 2.34 y Zig enlaza contra la 2.31: lo resuelve el sistema al arrancar */
     argv[n++] = "-Wl,--allow-shlib-undefined";
@@ -464,6 +479,7 @@ static int compile_game(void) {
     char stamp[2048], sp[PATH_MAX];
     join(sp, exe_dir, "sdk.txt");
     if (sdk_stamp(stamp, sizeof stamp)) write_all(sp, stamp, strlen(stamp));
+    write_all(inc_path, inc_now, strlen(inc_now));
     return 1;
 }
 

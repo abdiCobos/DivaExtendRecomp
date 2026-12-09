@@ -84,12 +84,14 @@ if ($LASTEXITCODE -ne 0) { "ERROR: la compilación para Linux falló"; exit 1 }
 
 $L = "$R\build\package\DivaExtendRecomp-linux"
 if (Test-Path $L) { Remove-Item -Recurse -Force $L }
-New-Item -ItemType Directory "$L\bin", "$L\sdk\include", "$L\sdk\lib", "$L\sdk\host", "$L\licencias" | Out-Null
+New-Item -ItemType Directory "$L\bin", "$L\sdk\include", "$L\sdk\lib", "$L\licencias" | Out-Null
 Copy-Item "$R\build\linux\divaex" "$L\"
 Copy-Item "$R\build\linux\psprecomp\tools\allegrexrecomp\allegrexrecomp" "$L\bin\"
 Copy-Item -Recurse "$R\refs\Rhalekey_psprecomp-diva\include\psprecomp" "$L\sdk\include\"
 Copy-Item "$R\build\linux\psprecomp\libpsprecomp.a" "$L\sdk\lib\"
-Get-ChildItem "$R\build\linux\$o\*.o" | Copy-Item -Destination "$L\sdk\host\"
+# el host en un solo libhost.a: un .o suelto de una versión anterior descomprimida debajo no se enlaza
+& "$env:LOCALAPPDATA\DivaExtendRecomp\toolchain\Scripts\zar.cmd" rcs "$L\sdk\lib\libhost.a" (Get-ChildItem "$R\build\linux\$o\*.o").FullName
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$L\sdk\lib\libhost.a")) { "ERROR: no se pudo armar libhost.a"; exit 1 }
 Copy-Item "$R\src\host\hooks.txt" "$L\sdk\"
 Copy-Item "$R\scripts\prxdec\main.cpp" "$L\sdk\prxdec.cpp"   # nuestro main: el resto de pspdecrypt se descarga
 Copy-Item -Recurse "$R\lang" "$L\lang"

@@ -34,6 +34,7 @@
 
 #include "../host/settings.h"   /* las mismas opciones que lee el juego */
 #include "dlc_lib.h"
+#include "version.h"
 #include "../lang/lang.h"
 #include "../lang/cpk.h"
 #include "../host/overlay.h"   /* solo el nombre del parche: lo lee el juego */
@@ -596,20 +597,6 @@ static const char *json_str(const char *from, const char *key, char *out, size_t
     return e + 1;
 }
 
-/* "v0.10.1" contra "0.9": por números, no como texto. */
-static int version_cmp(const char *a, const char *b) {
-    if (*a == 'v') a++;
-    if (*b == 'v') b++;
-    for (int i = 0; i < 3; i++) {
-        char *ea, *eb;
-        const long x = strtol(a, &ea, 10), y = strtol(b, &eb, 10);
-        if (x != y) return x < y ? -1 : 1;
-        a = *ea == '.' ? ea + 1 : ea;
-        b = *eb == '.' ? eb + 1 : eb;
-    }
-    return 0;
-}
-
 /* Pregunta a GitHub por el último Release. 1 si es más nuevo que este launcher y trae un .zip con su
  * SHA256 (sin huella no se ofrece). DIVAEX_UPDATE_API cambia la dirección (pruebas con un servidor local). */
 static int update_check(void) {
@@ -728,6 +715,11 @@ static int update_install(void) {
     GetModuleFileNameW(NULL, self, MAX_PATH);
     _snwprintf(old, MAX_PATH + 8, L"%s.old", self);
     if (!MoveFileExW(self, old, MOVEFILE_REPLACE_EXISTING)) { logf_(L"ERROR: no se pudo apartar el launcher en uso."); return 0; }
+    /* sdk\ viene entero en el zip: sin borrarlo antes, un objeto del host que una versión quite o renombre
+     * se quedaría y se enlazaría junto al nuevo (símbolos repetidos: el juego no volvería a enlazar) */
+    wchar_t sdk[MAX_PATH];
+    path_join(sdk, MAX_PATH, g_root, L"sdk");
+    delete_tree(sdk);
     if (!copy_tree(src, g_root)) {
         path_join(cmd, MAX_PATH, g_root, L"DivaExtendRecomp.exe");
         if (!file_exists(cmd)) MoveFileExW(old, self, 0);   /* sin exe nuevo, vuelve el viejo */
@@ -767,31 +759,38 @@ static int emit_c(const wchar_t *elf) {
 
 /* Compila cada build\generated\*.c a build\obj\*.o con Zig, en paralelo (uno por núcleo), y
  * enlaza build\game\diva_extend.exe con el runtime y los objetos del host del paquete. */
-/* Huella del runtime y del host que trae el paquete (sdk\lib, sdk\host). Va en build\game\sdk.txt al
- * enlazar: si una actualización la cambia, JUGAR vuelve a enlazar. No sirve la fecha, porque al
- * descomprimir el zip los archivos conservan la del paquete, que puede ser anterior a la del exe. */
-static int sdk_stamp(char *out, size_t n) {
-    wchar_t p[MAX_PATH], pat[MAX_PATH];
+/* Añade a out la huella de cada archivo de <raíz>\rel (64 bits cada uno: basta para notar un cambio). */
+static int stamp_dir(const wchar_t *rel, char *out, size_t n) {
+    wchar_t dir[MAX_PATH], p[MAX_PATH], pat[MAX_PATH];
     char hex[65];
-    out[0] = 0;
-    path_join(p, MAX_PATH, g_root, L"sdk\\lib\\libpsprecomp.a");
-    if (!hash_file(p, BCRYPT_SHA256_ALGORITHM, 32, hex, 0)) return 0;
-    strncat(out, hex, n - strlen(out) - 1);
-    path_join(pat, MAX_PATH, g_root, L"sdk\\host\\*");
+    path_join(dir, MAX_PATH, g_root, rel);
+    path_join(pat, MAX_PATH, dir, L"*");
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return 0;
     do {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        path_join(p, MAX_PATH, g_root, L"sdk\\host");
-        path_join(p, MAX_PATH, p, fd.cFileName);
+        path_join(p, MAX_PATH, dir, fd.cFileName);
         if (!hash_file(p, BCRYPT_SHA256_ALGORITHM, 32, hex, 0)) { FindClose(h); return 0; }
-        hex[16] = 0;   /* 64 bits por archivo bastan para notar un cambio */
+        hex[16] = 0;
         strncat(out, " ", n - strlen(out) - 1);
         strncat(out, hex, n - strlen(out) - 1);
     } while (FindNextFileW(h, &fd));
     FindClose(h);
     return 1;
+}
+
+/* Huella del runtime y del host que trae el paquete (sdk\lib, sdk\host) y de sus cabeceras. Va en build\game\sdk.txt al
+ * enlazar: si una actualización la cambia, JUGAR vuelve a enlazar. No sirve la fecha, porque al
+ * descomprimir el zip los archivos conservan la del paquete, que puede ser anterior a la del exe. */
+static int sdk_stamp(char *out, size_t n) {
+    wchar_t p[MAX_PATH];
+    char hex[65];
+    out[0] = 0;
+    path_join(p, MAX_PATH, g_root, L"sdk\\lib\\libpsprecomp.a");
+    if (!hash_file(p, BCRYPT_SHA256_ALGORITHM, 32, hex, 0)) return 0;
+    strncat(out, hex, n - strlen(out) - 1);
+    return stamp_dir(L"sdk\\host", out, n) && stamp_dir(L"sdk\\include\\psprecomp", out, n);
 }
 
 static void sdk_stamp_path(wchar_t *out) { path_join(out, MAX_PATH, g_root, L"build\\game\\sdk.txt"); }
@@ -815,6 +814,29 @@ static int compile_game(void) {
     path_join(inc, MAX_PATH, g_root, L"sdk\\include");
     path_join(exe_dir, MAX_PATH, g_root, L"build\\game");
     mkdirs(obj); mkdirs(exe_dir);
+    /* Si una actualización cambia las cabeceras del runtime, el C generado se compila entero otra vez: un .o
+     * hecho con otra forma de la memoria o del despachador fallaría sin avisar. Sin sdk_inc.txt (paquetes
+     * hasta 0.9) se dan por iguales, porque hasta ahí no cambiaron. Fuera del paquete lo hace CMake. */
+    char inc_now[1024] = "", inc_was[1024] = "";
+    wchar_t inc_path[MAX_PATH];
+    path_join(inc_path, MAX_PATH, exe_dir, L"sdk_inc.txt");
+    const int pkg = package_mode();
+    if (pkg) {
+        stamp_dir(L"sdk\\include\\psprecomp", inc_now, sizeof inc_now);
+        FILE *fi = _wfopen(inc_path, L"rb");
+        if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
+        if (fi && strcmp(inc_now, inc_was)) {
+            logf_(L"  Las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).");
+            WIN32_FIND_DATAW od;
+            wchar_t op[MAX_PATH];
+            path_join(op, MAX_PATH, obj, L"*.o");
+            HANDLE oh = FindFirstFileW(op, &od);
+            if (oh != INVALID_HANDLE_VALUE) {
+                do { path_join(op, MAX_PATH, obj, od.cFileName); DeleteFileW(op); } while (FindNextFileW(oh, &od));
+                FindClose(oh);
+            }
+        }
+    }
     /* la lista de archivos */
     static wchar_t names[1024][64];
     int total = 0;
@@ -903,6 +925,10 @@ static int compile_game(void) {
         sdk_stamp_path(rsp);
         FILE *sf = _wfopen(rsp, L"wb");
         if (sf) { fputs(stamp, sf); fclose(sf); }
+    }
+    if (pkg) {
+        FILE *fi = _wfopen(inc_path, L"wb");
+        if (fi) { fputs(inc_now, fi); fclose(fi); }
     }
     return 1;
 }

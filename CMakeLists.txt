@@ -79,6 +79,8 @@ else()
     target_link_libraries(test_ttf PRIVATE m)
 endif()
 add_test(NAME ttf COMMAND test_ttf "${CMAKE_SOURCE_DIR}/fonts/MPLUSRounded1c-Bold.ttf")
+add_executable(test_version src/launcher/test_version.c)
+add_test(NAME version COMMAND test_version)
 
 # C generado desde tu EBOOT: nunca va a git.
 set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")
