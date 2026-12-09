@@ -103,11 +103,12 @@ Escrito el 2026-11-28. El detalle de cada hallazgo está en `docs/progreso.md`.
   - El costo de CPU y GPU, que casi se duplica, en el portátil de pruebas y en la iGPU.
 - **C2. ✅ Hecho (2026-11-28):** interruptor «60 FPS» en el launcher (`60fps` en `settings.ini`, desactivado por defecto; `DIVAEX_60FPS` lo anula en las pruebas). También se añadió «VSync», que ya existía sin control. En los menús también va a 60.
 - **C2, descripción original:** Casilla «60 FPS (experimental)», desactivada por defecto. Los equipos modestos y Android se quedan en 30.
-- **C3. Más de 60 FPS para monitores de 120/144 Hz (pendiente, pedido en el issue 2 el 2026-12-09):** un usuario notó que con Tab ve 144 FPS estables. Tab es el avance rápido (×4), y la lógica del juego avanza una vez por refresco, así que todo va más rápido, no solo la imagen.
-  - **Idea:** que la lógica siga a 60 Hz y el renderizador dibuje fotogramas intermedios (interpolación). Para la cámara y los modelos, interpolando las matrices que el juego manda a la GE entre dos fotogramas; para la interfaz 2D y las notas, las posiciones de los vértices de piezas que se puedan emparejar.
-  - **Riesgos:** emparejar lo mismo entre dos fotogramas sin identificadores (lo que aparece o desaparece salta), un fotograma de retraso en la entrada (importa en un juego de ritmo) y el costo extra de GPU.
-  - **Primer paso:** medir si cada fotograma de 60 Hz da a la GE las mismas matrices en el mismo orden, para ver si se pueden emparejar.
-  - Opción aparte, desactivada por defecto, y solo con el renderizador OpenGL.
+- **C3. Más de 60 FPS para monitores de 120/144 Hz (pendiente, pedido en el issue 2 el 2026-12-09):** un usuario notó que con Tab (el avance rápido, refresco ×4) ve 144 FPS estables, y que en una canción el ritmo y el vídeo no cambian.
+  - **Medido el 2026-12-09:** es así. Con 60 FPS y el turbo desde que empieza *ねこみみスイッチ*, el juego dibuja unas 240 imágenes por segundo (4 veces los comandos de GE) y la canción va a su velocidad: en los mismos segundos salen las mismas notas y escenas que sin turbo, y las dos pruebas pierden a la vez (hacia el segundo 8 de la canción). Las notas, el baile y el vídeo siguen al reloj real; lo que depende de los fotogramas son los menús, los logos y las cargas, que es para lo que sirve Tab.
+  - **Idea:** en las canciones, subir el refresco a la frecuencia del monitor (con el hook de 60 FPS, que no espera el vblank extra). Fuera de ellas se queda en 59,94, porque los menús irían más rápido. No hace falta interpolar.
+  - **Falta comprobar:** que el juicio de las notas (COOL/FINE) no cambie al pulsar a 144 Hz, las animaciones de la interfaz dentro de la canción (barra de vida, Chance Time, la tarjeta del título, los resultados), y el paso de una canción al menú sin un salto de velocidad. También cómo sabe el host que hay una canción (el renderizador lo sabe, `g_song_frames`) y la frecuencia del monitor (SDL).
+  - **Si algo falla:** la vía cara es interpolar fotogramas en el renderizador.
+  - Opción aparte, desactivada por defecto. Con el renderizador por software cuesta 4 veces más CPU, así que solo con OpenGL.
 
 ## Fase D. Cargador de mods
 
