@@ -2014,7 +2014,7 @@ static float g_time;   /* para la barra de progreso mientras se prepara */
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
 enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE };
 typedef struct { int kind, id; RECT r; } widget;
-static widget g_w[20]; static int g_nw;
+static widget g_w[32]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
 static int g_show_log;
 
@@ -2098,6 +2098,8 @@ static void log_fill_idle(void) {
 }
 
 static void add_widget(int kind, int id, int x, int y, int w, int h) {
+    /* con 20 sitios y 20 controles, «Actualizar a…» escribía fuera y el launcher se cerraba al abrir */
+    if (g_nw >= (int)(sizeof g_w / sizeof g_w[0])) return;
     g_w[g_nw].kind = kind; g_w[g_nw].id = id;
     SetRect(&g_w[g_nw].r, x, y, x + w, y + h);
     g_nw++;
