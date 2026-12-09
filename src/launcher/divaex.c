@@ -367,7 +367,20 @@ static int compile_game(void) {
     join(exe_dir, g_root, "build/game");
     mkdirs(obj);
     mkdirs(exe_dir);
-    if (!find_lib("libSDL3.so.0", sdl)) { printf("ERROR: falta SDL3 (libSDL3.so.0). Instálala: «sudo apt install libsdl3-0» (Ubuntu 25.04+, Debian 13), «sudo dnf install SDL3», «sudo pacman -S sdl3». Ubuntu 24.04 y Debian 12 aún no la traen (ver LEEME.txt).\n"); return 0; }
+    /* La SDL3 del sistema si la hay; si no (SteamOS, Ubuntu 24.04, Debian 12), la del paquete, junto al
+     * juego, que la encuentra por LD_LIBRARY_PATH como a FFmpeg. */
+    char own_sdl[PATH_MAX];
+    join(own_sdl, exe_dir, "libSDL3.so.0");
+    if (find_lib("libSDL3.so.0", sdl)) unlink(own_sdl);
+    else {
+        size_t n;
+        uint8_t *b;
+        join(sdl, g_root, "sdk/lib/libSDL3.so.0");
+        if (!(b = read_all(sdl, &n)) || !write_all(own_sdl, b, n)) { free(b); printf("ERROR: falta SDL3 (libSDL3.so.0) en el sistema y en el paquete (sdk/lib).\n"); return 0; }
+        free(b);
+        printf("  SDL3: el sistema no la trae; se usa la del paquete.\n");
+        snprintf(sdl, PATH_MAX, "%s", own_sdl);
+    }
     if (!find_lib("libGL.so.1", gl)) { printf("ERROR: falta OpenGL (libGL.so.1). Instala los controladores de Mesa o los de tu tarjeta.\n"); return 0; }
 
     static char *names[1024];
@@ -439,6 +452,8 @@ static int compile_game(void) {
     if (d) closedir(d);
     argv[n++] = lib; argv[n++] = sdl; argv[n++] = gl;
     argv[n++] = "-lm"; argv[n++] = "-lpthread"; argv[n++] = "-ldl";
+    /* la SDL3 del paquete pide glibc 2.34 y Zig enlaza contra la 2.31: lo resuelve el sistema al arrancar */
+    argv[n++] = "-Wl,--allow-shlib-undefined";
     argv[n++] = "-o"; argv[n++] = exe; argv[n] = NULL;
     printf("  enlazando...\n");
     fflush(stdout);

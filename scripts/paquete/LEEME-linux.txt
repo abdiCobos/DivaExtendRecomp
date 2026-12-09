@@ -15,11 +15,9 @@ Los registros no llevan nada del juego ni datos personales aparte de rutas de ca
 Necesitas TU copia del juego: la ISO japonesa NPJH50465 v1.01 (versión de PSN).
 Este paquete no trae nada del juego: ni archivos, ni claves, ni código generado a partir de él.
 
-Requisitos: Linux de 64 bits (x86_64, glibc 2.31 o posterior), SDL3 y OpenGL.
-  Ubuntu 25.04 o posterior, Debian 13: sudo apt install libsdl3-0
-  Fedora 42 o posterior:               sudo dnf install SDL3
-  Arch/SteamOS:                        sudo pacman -S sdl3
-  Ubuntu 24.04 y Debian 12 todavía no traen SDL3: hay que compilarla (libsdl.org) o actualizar.
+Requisitos: Linux de 64 bits (x86_64, glibc 2.34 o posterior: Ubuntu 22.04, Debian 12, Fedora 35
+o posteriores, y cualquier SteamOS reciente) y OpenGL (los controladores de Mesa o los de tu tarjeta).
+SDL3 va incluida (sdk/lib): si tu sistema ya la trae se usa la suya; si no, la del paquete.
 También usa sha256sum, sha1sum, curl (o wget) y tar, que trae cualquier distribución.
 Para los vídeos, «prepare» descarga FFmpeg 8.1 (github.com/BtbN/FFmpeg-Builds, LGPL, 63 MB) y deja
 junto al juego solo las cuatro bibliotecas que usa (build/game/libav*.so.*).
@@ -58,9 +56,8 @@ The logs contain nothing from the game and no personal data besides folder paths
 You need YOUR copy of the game: the Japanese ISO NPJH50465 v1.01 (PSN version). This package
 contains nothing from the game.
 
-Requirements: 64-bit Linux (x86_64, glibc 2.31 or newer), SDL3 and OpenGL (Ubuntu 25.04+ and
-Debian 13: sudo apt install libsdl3-0; Fedora: sudo dnf install SDL3; Arch/SteamOS: sudo pacman -S
-sdl3). Ubuntu 24.04 and Debian 12 don't ship SDL3 yet: build it (libsdl.org) or upgrade.
+Requirements: 64-bit Linux (x86_64, glibc 2.34 or newer: Ubuntu 22.04, Debian 12, Fedora 35
+or later, and any recent SteamOS) and OpenGL. SDL3 is included (sdk/lib); your system's own is used if it has one.
 
 1. ./divaex prepare /path/to/your.iso   (about 5 minutes, once; downloads Zig, the pspdecrypt
    source code and FFmpeg 8.1 for the movies, all verified by SHA256; it also builds the Mexican

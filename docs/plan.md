@@ -164,7 +164,7 @@ Lo pidió la comunidad en Reddit (2026-12-08): «ultrawide option in 3d scenes»
 Actualizado el 2026-12-08. Ya están hechos A0–A2, B0–B3.6, C, D0, E1, E2, F0–F4 y G0, G2. Lo que queda, en este orden:
 
 1. **G (pantalla ancha), pulir:** la etiqueta «ITEM» de la lista de canciones (G1), menús y DIVA Room (G3), y probarla en Linux. Así queda lista para Android.
-2. **F (Linux), cerrar:** SDL3 dentro del paquete (para Ubuntu 24.04 y Debian 12), publicar la versión de prueba y corregir con los registros de quien la pruebe (F6). El launcher gráfico (F5) puede esperar.
+2. **F (Linux), cerrar:** ✅ SDL3 dentro del paquete (2026-12-09, `scripts/linux-sdl3.sh`). Publicar la versión de prueba y corregir con los registros de quien la pruebe (F6). El launcher gráfico (F5) puede esperar.
 3. **B3.7:** revisar la traducción pantalla por pantalla con el usuario, antes de publicar.
 4. **Android:** primero una exploración (compilar para arm64 con el NDK y medir cuánto cambia el renderizador para OpenGL ES 3). Después, decidir si el juego se prepara en el móvil o en el PC.
 5. **Más adelante:** el cargador de mods (D), MSAA (E3), importar DLC sin el menú del juego (A3) y F5.

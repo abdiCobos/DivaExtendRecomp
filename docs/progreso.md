@@ -1289,3 +1289,16 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 2. Primer `emit` a `build/generated/` y un host mínimo que cargue el módulo.
 3. Stubs para los 42 NIDs que faltan, delegando los triviales (scePower, sceRtc) a Command Code.
 4. Documentar el formato `.dsc` de extend (`docs/formats/dsc.md`).
+
+## 2026-12-09: SDL3 dentro del paquete de Linux, y arreglos de la auditoría
+
+- **Por qué:** un usuario aceptó probar la versión de Linux en CachyOS y en SteamOS (Steam Deck). En SteamOS el sistema es de solo lectura, y Ubuntu 24.04 y Debian 12 no traen SDL3 (comprobado en Docker), así que ahí `prepare` se detenía con «falta SDL3».
+- **`scripts/linux-sdl3.sh`:** compila SDL 3.4.18 (la misma versión que la `SDL3.dll` de Windows) en un contenedor `ubuntu:22.04`. Comprueba su SHA256 `9c75cf16…34a3` y deja `tools/linux-sdl3/libSDL3.so.0` (3,7 MB, solo necesita `libc` y `libm`, glibc 2.34). X11, Wayland y el audio los abre SDL al vuelo. `package.ps1` la mete en `sdk/lib/` y su licencia en `licencias/`.
+- **`divaex`:** usa la SDL3 del sistema si la hay. Si no, copia la del paquete a `build/game/`, donde el juego la encuentra por `LD_LIBRARY_PATH`, como a FFmpeg. Enlaza con `-Wl,--allow-shlib-undefined`, porque Zig apunta a glibc 2.31 y la SDL3 pide funciones de la 2.34. Esas funciones las resuelve el sistema al arrancar.
+- **Probado en Docker con Ubuntu 24.04 limpio, sin SDL3:** `prepare` completo («SDL3: el sistema no la trae; se usa la del paquete»). `ldd` encuentra `build/game/libSDL3.so.0`, y con Xvfb el juego arranca (`module_start` 0, GL 4.5 llvmpipe).
+- **Requisito nuevo:** glibc 2.34 o posterior (Ubuntu 22.04, Debian 12, Fedora 35 y posteriores). Lo dice el LEEME.
+- **Auditoría (commit `488b447`):**
+  - el id de una traducción instalada ya no admite puntos («...xdelta» daba `game\lang\..` y al fallar se borraba `game\`);
+  - JUGAR no abre un segundo juego;
+  - `divaex` compila sin `-mcpu=native`. Es el mismo tipo de cierre que el issue #1 en Windows.
+- **El repositorio es público** desde el 2026-12-02. El aviso de Linux pide abrir un issue con los registros.

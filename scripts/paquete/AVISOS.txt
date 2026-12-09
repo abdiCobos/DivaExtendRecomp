@@ -11,6 +11,8 @@ Incluidos en este paquete
 - SDL 3.4.18 (build/game/SDL3.dll, la versión oficial win32-x64), de Sam Lantinga y
   colaboradores, para los mandos que no son de Xbox (PlayStation, Nintendo y otros). Licencia
   zlib: licencias/SDL3-LICENSE.txt. https://github.com/libsdl-org/SDL
+  En el paquete de Linux va sdk/lib/libSDL3.so.0, la misma versión compilada desde su código
+  (scripts/linux-sdl3.sh); solo se usa si el sistema no trae SDL3.
 - M PLUS Rounded 1c Bold (fonts/), de The Rounded M+ Project Authors, para las imágenes
   traducidas. Licencia SIL Open Font License 1.1: fonts/OFL.txt.
   https://github.com/google/fonts/tree/main/ofl/mplusrounded1c

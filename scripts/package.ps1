@@ -98,6 +98,11 @@ Copy-Item "$R\scripts\paquete\LEEME-linux.txt" "$L\LEEME.txt"
 Copy-Item "$R\scripts\paquete\AVISOS.txt" $L
 Copy-Item "$R\LICENSE" "$L\LICENSE.txt"
 Copy-Item "$R\docs\licencias\*" "$L\licencias\"
+# SDL3 para las distribuciones que no la traen (scripts\linux-sdl3.sh, en Docker); divaex usa la del sistema si la hay
+$S3 = "$R\tools\linux-sdl3"
+if (-not (Test-Path "$S3\libSDL3.so.0")) { "ERROR: falta $S3\libSDL3.so.0 (scripts\linux-sdl3.sh)"; exit 1 }
+Copy-Item "$S3\libSDL3.so.0" "$L\sdk\lib\"
+Copy-Item "$S3\SDL3-LICENSE.txt" "$L\licencias\"
 Hide-User $L
 $tgz = "$R\build\package\DivaExtendRecomp-$Version-linux.tar.gz"
 python "$R\scripts\tar_linux.py" $L $tgz
