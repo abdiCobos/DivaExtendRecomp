@@ -41,6 +41,8 @@ Launcher options
 - DLC: add .EDAT packs (folders or .zip). Then import them in the game:
   Options → Import Additional Data (in Japanese, 追加データインポート).
 - 60 FPS (experimental), VSync, 1x–8x resolution, fullscreen, volume.
+- Textures (as the game, smooth or sharp pixels), anisotropic filtering and widescreen
+  (experimental: in a 21:9 window or monitor, songs show more of the stage).
 
 Your saves are in game\data\ms\PSP\SAVEDATA ("Saves" button).
 

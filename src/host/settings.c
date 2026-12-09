@@ -22,6 +22,7 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
 
 void settings_save(const char *data_dir) {
     static const char *const WIN[] = { "ventana", "sin_bordes", "completa" };
+    static const char *const TEX[] = { "juego", "suave", "pixel" };
     char path[1100];
     snprintf(path, sizeof path, "%s/settings.ini", data_dir);
     char keys[DIVAEX_BUTTONS * 12] = "", pads[DIVAEX_BUTTONS * 12] = "";
@@ -50,6 +51,13 @@ void settings_save(const char *data_dir) {
         "vsync = %d\n"
         "# 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la gráfica): 1 sí, 0 no.\n"
         "60fps = %d\n"
+        "# Filtro de texturas (solo OpenGL): juego (el que pide el juego, como la PSP), suave o pixel.\n"
+        "texturas = %s\n"
+        "# Filtrado anisotrópico (solo OpenGL; el suelo y el escenario vistos en ángulo): 0 no, o 2, 4, 8, 16.\n"
+        "anisotropico = %d\n"
+        "# Pantalla ancha (experimental, solo OpenGL): 1 la imagen sigue la forma de la ventana (21:9, 32:9...)\n"
+        "# y las canciones muestran más escenario a los lados; 0 la pantalla de la PSP con franjas.\n"
+        "pantalla_ancha = %d\n"
         "# Idioma: vacío para el japonés original, o el nombre de una traducción instalada (game\\lang).\n"
         "idioma = %s\n"
         "# Controles (los edita el launcher), en este orden: arriba, derecha, abajo, izquierda, cruz, círculo,\n"
@@ -60,7 +68,8 @@ void settings_save(const char *data_dir) {
         "# Fondo del launcher: 0 portada, -1 una pantalla de carga al azar, 1 a 32 esa pantalla de carga.\n"
         "fondo = %d\n",
         g_settings.software ? "software" : "gl", g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
-        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.lang, keys, pads, g_settings.background);
+        g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60,
+        TEX[clampi(g_settings.tex_filter, 0, 2)], g_settings.aniso, g_settings.wide, g_settings.lang, keys, pads, g_settings.background);
     fclose(f);
 }
 
@@ -81,6 +90,12 @@ static void apply(const char *key, const char *val) {
     else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
     else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
     else if (!strcmp(key, "60fps")) g_settings.fps60 = atoi(val) != 0;
+    else if (!strcmp(key, "pantalla_ancha")) g_settings.wide = atoi(val) != 0;
+    else if (!strcmp(key, "texturas")) g_settings.tex_filter = !strcmp(val, "suave") ? 1 : !strcmp(val, "pixel") ? 2 : 0;
+    else if (!strcmp(key, "anisotropico")) {   /* una potencia de 2 hasta 16; lo demás, el escalón de abajo */
+        const int v = clampi(atoi(val), 0, 16);
+        g_settings.aniso = v >= 16 ? 16 : v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 0;
+    }
     else if (!strcmp(key, "teclas") || !strcmp(key, "mando")) {
         /* una lista incompleta o con basura no cambia nada: mejor los controles de siempre que unos rotos */
         unsigned v[DIVAEX_BUTTONS];
@@ -124,7 +139,7 @@ void settings_load(const char *data_dir) {
         apply(trim(s), trim(eq + 1));
     }
     fclose(f);
-    fprintf(stderr, "[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d\n",
+    fprintf(stderr, "[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d, texturas %d, anisotropico %d\n",
             path, g_settings.software ? "software" : "gl", g_settings.scale, g_settings.window_mode,
-            g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60);
+            g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.tex_filter, g_settings.aniso);
 }

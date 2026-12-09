@@ -42,6 +42,17 @@ extern char **environ;
 #define ZIG_URL "https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz"
 #define ZIG_SHA256 "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
 #define ZIG_DIR "tools/zig/zig-x86_64-linux-0.17.1"
+/* FFmpeg 8.1 LGPL de BtbN, el mismo lanzamiento que usa el launcher de Windows. El de las distribuciones
+ * no sirve: casi ninguna trae aún libavcodec 62, y Fedora quita el H.264 de los vídeos. Pide glibc 2.28. */
+#define FFMPEG_NAME "ffmpeg-n8.1.3-9-g29e619e767-linux64-lgpl-shared-8.1"
+#define FFMPEG_URL "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/" FFMPEG_NAME ".tar.xz"
+#define FFMPEG_SHA256 "d4d7b6936f492c0b866b1cb4a29a1bbae09d6a064b4ec4eb90c95bed7969535a"
+/* El nombre con el que el juego las abre (dlopen) y el archivo real dentro del .tar.xz. */
+static const char *const FFMPEG_LIBS[][2] = {
+    { "libavcodec.so.62", "libavcodec.so.62.28.103" }, { "libavutil.so.60", "libavutil.so.60.26.103" },
+    { "libswresample.so.6", "libswresample.so.6.3.103" }, { "libavformat.so.62", "libavformat.so.62.12.103" },
+};
+#define FFMPEG_NLIBS (sizeof FFMPEG_LIBS / sizeof *FFMPEG_LIBS)
 /* El mismo destino con el que se compilan el runtime y el host del paquete (cmake/zig-linux.cmake). */
 #define TARGET "x86_64-linux-gnu.2.31"
 
@@ -174,8 +185,9 @@ static int zip_extract(const char *zip, const char *dir) {
     return ok;
 }
 
-/* Descarga url en dir/name (si no está ya con la huella correcta) y la descomprime en dir. */
-static int fetch_tool(const char *url, const char *sha256, const char *dir, const char *name) {
+/* Descarga url en dir/name (si no está ya con la huella correcta) y la descomprime en dir: todo, o solo
+ * los miembros de la lista (terminada en NULL) si es un .tar.xz. */
+static int fetch_tool(const char *url, const char *sha256, const char *dir, const char *name, char *const *members) {
     char file[PATH_MAX], hex[129];
     mkdirs(dir);
     join(file, dir, name);
@@ -191,7 +203,10 @@ static int fetch_tool(const char *url, const char *sha256, const char *dir, cons
     }
     const size_t len = strlen(name);
     if (len > 4 && !strcmp(name + len - 4, ".zip")) return zip_extract(file, dir);
-    char *tar[] = { "tar", "-xJf", file, "-C", (char *)dir, NULL };
+    char *tar[16] = { "tar", "-xJf", file, "-C", (char *)dir };
+    int n = 5;
+    for (; members && *members && n < 15; members++) tar[n++] = *members;
+    tar[n] = NULL;
     return run(tar) == 0;
 }
 
@@ -301,6 +316,46 @@ static int find_lib(const char *name, char *out) {
 
 static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
+/* Huella de lo que se enlaza (sdk/lib y sdk/host, como sdk.txt en Windows). Va en build/game/sdk.txt al
+ * enlazar; si una actualización la cambia, «play» vuelve a enlazar. */
+
+static int sdk_stamp(char *out, size_t n) {
+    char p[PATH_MAX], dir[PATH_MAX], hex[129];
+    out[0] = 0;
+    join(p, g_root, "sdk/lib/libpsprecomp.a");
+    if (!hash_file("sha256sum", p, hex, sizeof hex)) return 0;
+    strncat(out, hex, n - strlen(out) - 1);
+    join(dir, g_root, "sdk/host");
+    static char *names[64];
+    int k = 0;
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    for (struct dirent *e; (e = readdir(d)) && k < 64;) if (e->d_name[0] != '.') names[k++] = strdup(e->d_name);
+    closedir(d);
+    qsort(names, (size_t)k, sizeof *names, by_name);   /* readdir no da un orden fijo */
+    int ok = 1;
+    for (int i = 0; i < k; i++) {
+        join(p, dir, names[i]);
+        if (ok && hash_file("sha256sum", p, hex, sizeof hex)) {
+            hex[16] = 0;   /* 64 bits por archivo bastan para notar un cambio */
+            strncat(out, " ", n - strlen(out) - 1);
+            strncat(out, hex, n - strlen(out) - 1);
+        } else ok = 0;
+        free(names[i]);
+    }
+    return ok;
+}
+
+/* 1 si el juego se enlazó con otro runtime (o antes de que existiera sdk.txt: paquetes hasta 0.9). */
+static int sdk_changed(void) {
+    char now[2048], was[2048] = "", p[PATH_MAX];
+    if (!sdk_stamp(now, sizeof now)) return 0;
+    join(p, g_root, "build/game/sdk.txt");
+    FILE *f = fopen(p, "rb");
+    if (f) { was[fread(was, 1, sizeof was - 1, f)] = 0; fclose(f); }
+    return strcmp(now, was) != 0;
+}
+
 /* Compila cada .c de build/generated a su .o en build/obj con Zig, en paralelo (uno por núcleo), y enlaza
  * build/game/diva_extend con el runtime y los objetos del host del paquete. */
 static int compile_game(void) {
@@ -312,7 +367,7 @@ static int compile_game(void) {
     join(exe_dir, g_root, "build/game");
     mkdirs(obj);
     mkdirs(exe_dir);
-    if (!find_lib("libSDL3.so.0", sdl)) { printf("ERROR: falta SDL3 (libSDL3.so.0). Instálala: «sudo apt install libsdl3-0», «sudo pacman -S sdl3»...\n"); return 0; }
+    if (!find_lib("libSDL3.so.0", sdl)) { printf("ERROR: falta SDL3 (libSDL3.so.0). Instálala: «sudo apt install libsdl3-0» (Ubuntu 25.04+, Debian 13), «sudo dnf install SDL3», «sudo pacman -S sdl3». Ubuntu 24.04 y Debian 12 aún no la traen (ver LEEME.txt).\n"); return 0; }
     if (!find_lib("libGL.so.1", gl)) { printf("ERROR: falta OpenGL (libGL.so.1). Instala los controladores de Mesa o los de tu tarjeta.\n"); return 0; }
 
     static char *names[1024];
@@ -390,7 +445,11 @@ static int compile_game(void) {
     pid_t pid;
     int st = 1;
     const int ok = !posix_spawn(&pid, zig, NULL, NULL, argv, environ) && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && !WEXITSTATUS(st);
-    return ok && file_exists(exe);
+    if (!ok || !file_exists(exe)) return 0;
+    char stamp[2048], sp[PATH_MAX];
+    join(sp, exe_dir, "sdk.txt");
+    if (sdk_stamp(stamp, sizeof stamp)) write_all(sp, stamp, strlen(stamp));
+    return 1;
 }
 
 /* ---- Zig y prxdec -------------------------------------------------------------------------------- */
@@ -401,10 +460,55 @@ static int fetch_zig(void) {
     join(zexe, g_root, ZIG_DIR "/zig");
     if (file_exists(zexe)) return 1;
     printf("  primera vez: el compilador Zig (57 MB) se descarga de ziglang.org.\n");
-    if (!fetch_tool(ZIG_URL, ZIG_SHA256, zdir, "zig-x86_64-linux-0.17.1.tar.xz")) return 0;
+    if (!fetch_tool(ZIG_URL, ZIG_SHA256, zdir, "zig-x86_64-linux-0.17.1.tar.xz", NULL)) return 0;
     join(zfile, zdir, "zig-x86_64-linux-0.17.1.tar.xz");
     unlink(zfile);
     return file_exists(zexe);
+}
+
+/* ---- FFmpeg (los vídeos del juego) ----------------------------------------------------------------- */
+
+static int ffmpeg_ready(void) {
+    char p[PATH_MAX];
+    for (size_t i = 0; i < FFMPEG_NLIBS; i++) {
+        snprintf(p, sizeof p, "%s/build/game/%s", g_root, FFMPEG_LIBS[i][0]);
+        if (!file_exists(p)) return 0;
+    }
+    return 1;
+}
+
+/* Las cuatro bibliotecas que usa el juego van a build/game con el nombre que abre, y la licencia a su
+ * lado; el resto del .tar.xz (programas, cabeceras, 300 MB) no se extrae. El juego las encuentra por
+ * LD_LIBRARY_PATH (ver play). Sin ellas el juego funciona igual, con los vídeos en negro. */
+static int fetch_ffmpeg(void) {
+    if (ffmpeg_ready()) return 1;
+    char dir[PATH_MAX], game[PATH_MAX], a[PATH_MAX], b[PATH_MAX];
+    join(dir, g_root, "tools/ffmpeg");
+    join(game, g_root, "build/game");
+    mkdirs(game);
+    static char members[FFMPEG_NLIBS + 1][160];
+    char *list[FFMPEG_NLIBS + 2];
+    for (size_t i = 0; i < FFMPEG_NLIBS; i++) {
+        snprintf(members[i], sizeof members[i], FFMPEG_NAME "/lib/%s", FFMPEG_LIBS[i][1]);
+        list[i] = members[i];
+    }
+    snprintf(members[FFMPEG_NLIBS], sizeof members[FFMPEG_NLIBS], FFMPEG_NAME "/LICENSE.txt");
+    list[FFMPEG_NLIBS] = members[FFMPEG_NLIBS];
+    list[FFMPEG_NLIBS + 1] = NULL;
+    printf("  FFmpeg 8.1 para los vídeos (63 MB, LGPL) se descarga de github.com/BtbN/FFmpeg-Builds.\n");
+    int ok = fetch_tool(FFMPEG_URL, FFMPEG_SHA256, dir, FFMPEG_NAME ".tar.xz", list);
+    for (size_t i = 0; ok && i < FFMPEG_NLIBS; i++) {
+        snprintf(a, sizeof a, "%s/" FFMPEG_NAME "/lib/%s", dir, FFMPEG_LIBS[i][1]);
+        join(b, game, FFMPEG_LIBS[i][0]);
+        ok = rename(a, b) == 0;
+    }
+    snprintf(a, sizeof a, "%s/" FFMPEG_NAME "/LICENSE.txt", dir);
+    join(b, game, "FFMPEG-LICENSE.txt");
+    if (ok) rename(a, b);
+    char *rm[] = { "rm", "-rf", dir, NULL };   /* el .tar.xz y lo extraído: ya no hacen falta */
+    run(rm);
+    if (!ok || !ffmpeg_ready()) { printf("  AVISO: sin FFmpeg el juego funciona, pero los vídeos se verán en negro.\n"); return 0; }
+    return 1;
 }
 
 /* tools/pspdecrypt/prxdec: el código de pspdecrypt descargado y compilado con Zig (una sola vez). */
@@ -413,7 +517,7 @@ static int build_prxdec(char *out) {
     join(dir, g_root, "tools/pspdecrypt");
     join(out, dir, "prxdec");
     if (file_exists(out)) return 1;
-    if (!fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, "pspdecrypt-" PSPDECRYPT_COMMIT ".zip")) return 0;
+    if (!fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, "pspdecrypt-" PSPDECRYPT_COMMIT ".zip", NULL)) return 0;
     join(src, dir, "pspdecrypt-" PSPDECRYPT_COMMIT);
     join(zig, g_root, ZIG_DIR "/zig");
     join(main_cpp, g_root, "sdk/prxdec.cpp");
@@ -738,6 +842,7 @@ static int prepare(const char *iso) {
 
     printf("[6/6] Compilando el port (varios minutos la primera vez)...\n");
     if (!compile_game()) { printf("ERROR: falló la compilación.\n"); return 0; }
+    fetch_ffmpeg();
 
     printf("Idiomas incluidos (español e inglés)...\n");
     build_builtin_langs(0);
@@ -771,6 +876,13 @@ static int play(void) {
     if (!file_exists(exe) || !file_exists(elf)) { printf("El juego no está preparado: «divaex prepare <iso>».\n"); return 1; }
     mkdirs(data);
     settings_load(data);
+    if (sdk_changed()) {   /* una actualización trajo otro runtime u otra receta de enlace: solo se enlaza */
+        printf("Actualizando el juego al runtime nuevo (unos segundos)...\n");
+        if (!fetch_zig() || !compile_game()) { printf("ERROR: no se pudo volver a enlazar; prueba «divaex prepare <iso>».\n"); return 1; }
+    }
+    /* preparado con una versión que aún no lo bajaba.
+     * shortcut: sin internet lo reintenta en cada arranque (unos segundos); recordar el fallo si molesta. */
+    if (!ffmpeg_ready()) fetch_ffmpeg();
     build_builtin_langs(1);   /* un idioma incluido que falte o haya cambiado (actualización): ~1 s */
     if (g_settings.lang[0]) {   /* traducción instalada: su EBOOT (textos) y su disco */
         char dir[PATH_MAX], lelf[PATH_MAX], ldisc[PATH_MAX];
@@ -785,10 +897,18 @@ static int play(void) {
         const int fd = open(logp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
         if (chdir(cwd)) _exit(127);
+        /* El FFmpeg de junto al juego antes que el del sistema, también para lo que pide libavcodec al
+         * abrirse (un RUNPATH del ejecutable no llega a las dependencias de lo abierto con dlopen). */
+        const char *old = getenv("LD_LIBRARY_PATH");
+        char lp[PATH_MAX * 2];
+        snprintf(lp, sizeof lp, "%s%s%s", cwd, old && *old ? ":" : "", old && *old ? old : "");
+        setenv("LD_LIBRARY_PATH", lp, 1);
         execl(exe, exe, elf, disc, data, (char *)NULL);
         _exit(127);
     }
-    printf("¡A cantar! El juego está en marcha (su registro: build/game/run.txt).\n");
+    printf("¡A cantar! El juego está en marcha (su registro: build/game/run.txt).\n"
+           "La versión de Linux sigue en desarrollo: si algo falla (o todo va bien), manda ese registro\n"
+           "con tu distribución y gráfica. Detalles en LEEME-linux.txt.\n");
     int st;
     waitpid(pid, &st, 0);
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1;

@@ -58,7 +58,7 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
 2. ✅ (2026-11-18) `settings.ini` en la carpeta de datos (`src/host/settings.c`): `renderizador` (gl/software), `escala` (1–8), `ventana` (ventana/sin_bordes/completa), `suavizado`, `mostrar_fps` y `volumen` (0–100). Desde el 2026-11-19 también `vsync` (1 por defecto): evita los cortes de imagen en pantalla completa y no cuesta rendimiento, porque los flips siguen sin bloquear. Se crea con valores por defecto y comentarios si no existe; las variables `DIVAEX_RENDERER` y `DIVAEX_SCALE` lo anulan. Verificado: con `escala = 1` el renderizado va a 480×272.
 3. 🚧 (2026-11-18) **Launcher en Windows, primera versión**: `src/launcher/launcher.c`, Win32 nativo sin dependencias, objetivo CMake `diva_launcher`; se abre con `Launcher.bat`.
    - Botones: **Elegir ISO…**, **Preparar juego**, **Jugar** y **Partidas guardadas**.
-   - Opciones: renderizador, resolución (1x–8x), ventana, suavizado, FPS y volumen; las guarda en `settings.ini`.
+   - Opciones: renderizador, resolución (1x–8x), ventana, suavizado, FPS y volumen; las guarda en `settings.ini`. Desde el 2026-12-08 también «Texturas» (selector), «Anisotrópico» y «Pantalla ancha» (interruptores; se apagan con el renderizador por software). El panel creció hasta y = 500 para que quepan.
    - «Preparar juego», en 6 pasos con registro en pantalla:
      1. SHA1 de la ISO con BCrypt; solo admite NPJH50465 v1.01.
      2. Extracción ISO9660 propia a `game\jp`.

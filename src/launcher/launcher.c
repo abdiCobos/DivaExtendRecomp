@@ -110,6 +110,12 @@ static const wchar_t *const UI_EN[][2] = {
     { L"Registro", L"Log" },
     { L"Suavizado", L"Smoothing" },
     { L"Mostrar FPS", L"Show FPS" },
+    { L"Texturas", L"Textures" },
+    { L"Como el juego", L"As the game" },
+    { L"Suaves", L"Smooth" },
+    { L"Píxel nítido", L"Sharp pixels" },
+    { L"Anisotrópico", L"Anisotropic" },
+    { L"Pantalla ancha", L"Widescreen" },
     { L"Volumen", L"Volume" },
     { L"Preparada", L"Ready" },
     { L"Elige tu ISO para empezar", L"Choose your ISO to begin" },
@@ -2049,7 +2055,7 @@ static float g_time;   /* para la barra de progreso mientras se prepara */
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[20]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
@@ -2146,16 +2152,19 @@ static void layout(void) {
     add_widget(W_BUTTON, A_PREPARE, 48, 336, 340, 40);
     add_widget(W_BUTTON, A_PICK, 48, 384, 166, 38);
     add_widget(W_BUTTON, A_SAVES, 222, 384, 166, 38);
-    add_widget(W_SELECT, A_LANG, 592, 150, 324, 30);
-    add_widget(W_SELECT, A_BG, 592, 188, 324, 30);
-    add_widget(W_SELECT, A_RENDER, 592, 226, 324, 30);
-    add_widget(W_SELECT, A_SCALE, 592, 264, 324, 30);
-    add_widget(W_SELECT, A_WINDOW, 592, 302, 324, 30);
-    add_widget(W_TOGGLE, A_SMOOTH, 592, 344, 156, 28);
-    add_widget(W_TOGGLE, A_FPS, 760, 344, 156, 28);
-    add_widget(W_TOGGLE, A_FPS60, 592, 376, 156, 28);
-    add_widget(W_TOGGLE, A_VSYNC, 760, 376, 156, 28);
-    add_widget(W_SLIDER, A_VOLUME, 592, 418, 324, 28);
+    add_widget(W_SELECT, A_LANG, 592, 140, 324, 30);
+    add_widget(W_SELECT, A_BG, 592, 176, 324, 30);
+    add_widget(W_SELECT, A_RENDER, 592, 212, 324, 30);
+    add_widget(W_SELECT, A_SCALE, 592, 248, 324, 30);
+    add_widget(W_SELECT, A_WINDOW, 592, 284, 324, 30);
+    add_widget(W_SELECT, A_TEXF, 592, 320, 324, 30);
+    add_widget(W_TOGGLE, A_SMOOTH, 592, 360, 156, 28);
+    add_widget(W_TOGGLE, A_FPS, 760, 360, 156, 28);
+    add_widget(W_TOGGLE, A_FPS60, 592, 390, 156, 28);
+    add_widget(W_TOGGLE, A_VSYNC, 760, 390, 156, 28);
+    add_widget(W_TOGGLE, A_ANISO, 592, 420, 156, 28);
+    add_widget(W_TOGGLE, A_WIDE, 760, 420, 156, 28);
+    add_widget(W_SLIDER, A_VOLUME, 592, 458, 324, 28);
     add_widget(W_BUTTON, A_LOG, 846, 22, 90, 30);
     add_widget(W_BUTTON, A_DLC, 756, 22, 90, 30);
     add_widget(W_BUTTON, A_CTL, 652, 22, 104, 30);
@@ -2168,6 +2177,7 @@ static int enabled(int id) {
     if (id == A_PLAY) return game_ready();
     if (id == A_PREPARE) return g_iso_path[0] != 0;
     if (id == A_BG) return load_screens_available();
+    if (id == A_TEXF || id == A_ANISO || id == A_WIDE) return !g_settings.software;   /* solo los usa OpenGL */
     return 1;
 }
 
@@ -2181,13 +2191,14 @@ static void select_text(int id, wchar_t *out) {
         break;
     case A_SCALE: _snwprintf(out, 64, L"%dx  ·  %d×%d", g_settings.scale, 480 * g_settings.scale, 272 * g_settings.scale); break;
     case A_WINDOW: wcscpy(out, WIN[g_settings.window_mode]); break;
+    case A_TEXF: wcscpy(out, g_settings.tex_filter == 1 ? T(L"Suaves") : g_settings.tex_filter == 2 ? T(L"Píxel nítido") : T(L"Como el juego")); break;
     case A_LANG: { const int li = lang_index(); wcsncpy(out, li ? g_lang_name[li - 1] : T(L"Japonés (original)"), 63); out[63] = 0; break; }
     default: out[0] = 0;
     }
 }
 
 static const wchar_t *select_label(int id) {
-    return id == A_RENDER ? T(L"Gráficos") : id == A_SCALE ? T(L"Resolución") : id == A_LANG ? T(L"Idioma") : id == A_BG ? T(L"Fondo") : T(L"Pantalla");
+    return id == A_RENDER ? T(L"Gráficos") : id == A_SCALE ? T(L"Resolución") : id == A_LANG ? T(L"Idioma") : id == A_BG ? T(L"Fondo") : id == A_TEXF ? T(L"Texturas") : T(L"Pantalla");
 }
 
 static void draw_button(surf *s, const widget *w, int i) {
@@ -2238,16 +2249,19 @@ static int *toggle_value(int id) {
     case A_SMOOTH: return &g_settings.smooth;
     case A_FPS:    return &g_settings.show_fps;
     case A_FPS60:  return &g_settings.fps60;
+    case A_ANISO:  return &g_settings.aniso;   /* 0 o 16 (lo que dé la gráfica) */
+    case A_WIDE:   return &g_settings.wide;
     default:       return &g_settings.vsync;
     }
 }
 
 static void draw_toggle(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bh = w->r.bottom - y;
-    const int on = *toggle_value(w->id);
-    draw_check(s, x, y + (bh - 18) / 2, on, g_hover == i);
-    text(s, g_f_txt, on ? C_WHITE : C_GREY, x + 28, y, 124, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-         w->id == A_SMOOTH ? T(L"Suavizado") : w->id == A_FPS ? T(L"Mostrar FPS") : w->id == A_FPS60 ? L"60 FPS" : L"VSync");
+    const int on = *toggle_value(w->id) != 0, usable = enabled(w->id);
+    draw_check(s, x, y + (bh - 18) / 2, on, usable && g_hover == i);
+    text(s, g_f_txt, !usable ? C_DIM : on ? C_WHITE : C_GREY, x + 28, y, 124, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+         w->id == A_SMOOTH ? T(L"Suavizado") : w->id == A_FPS ? T(L"Mostrar FPS") : w->id == A_FPS60 ? L"60 FPS"
+         : w->id == A_ANISO ? T(L"Anisotrópico") : w->id == A_WIDE ? T(L"Pantalla ancha") : L"VSync");
 }
 
 static void draw_slider(surf *s, const widget *w, int i) {
@@ -2301,7 +2315,7 @@ static void paint(HDC out) {
     text(s, g_f_txt, C_WHITE, 48, 452, 340, 48, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
 
     /* panel de opciones: un bloque oscuro liso, sin contorno */
-    fill_rrect(s, 572, 96, 364, 368, 6, C_INK, 225);
+    fill_rrect(s, 572, 96, 364, 404, 6, C_INK, 225);
     caps(s, g_f_small, C_DIM, 592, 112, 300, 18, DT_LEFT | DT_SINGLELINE, T(L"Opciones"));
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
@@ -2691,9 +2705,10 @@ static void click(int i, int mx) {
     case A_RENDER: g_settings.software = !g_settings.software; save_options(); break;
     case A_SCALE: g_settings.scale += left_half ? -1 : 1; if (g_settings.scale < 1) g_settings.scale = 1; if (g_settings.scale > 8) g_settings.scale = 8; save_options(); break;
     case A_WINDOW: g_settings.window_mode = (g_settings.window_mode + (left_half ? 2 : 1)) % 3; save_options(); break;
-    case A_SMOOTH: case A_FPS: case A_FPS60: case A_VSYNC: {
+    case A_TEXF: g_settings.tex_filter = (g_settings.tex_filter + (left_half ? 2 : 1)) % 3; save_options(); break;
+    case A_SMOOTH: case A_FPS: case A_FPS60: case A_VSYNC: case A_ANISO: case A_WIDE: {
         int *v = toggle_value(w->id);
-        *v = !*v;
+        *v = *v ? 0 : w->id == A_ANISO ? 16 : 1;
         save_options();
         break;
     }

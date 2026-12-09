@@ -14,6 +14,9 @@ typedef struct {
     int volume;        /* 0..100 */
     int vsync;         /* presentar al ritmo del monitor (sin cortes en pantalla completa) */
     int fps60;         /* 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la GPU) */
+    int tex_filter;    /* texturas: 0 como el juego, 1 suaves (lineal), 2 píxel nítido (solo OpenGL) */
+    int aniso;         /* filtrado anisotrópico: 0 no, o 2, 4, 8, 16 (solo OpenGL) */
+    int wide;          /* pantalla ancha (experimental): la imagen sigue la forma de la ventana (solo OpenGL) */
     char lang[32];     /* idioma: "" = japonés original; si no, una carpeta de game\lang (lo usa el launcher) */
     /* Controles, en el orden de PSP_BIND_* (arriba, derecha, abajo, izquierda, cruz, círculo, cuadrado,
      * triángulo, L, R, START, SELECT): tecla virtual de Windows y botones del mando (bits con la

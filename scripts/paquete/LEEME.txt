@@ -41,6 +41,8 @@ Opciones del launcher
 - DLC: añade paquetes .EDAT (carpetas o .zip). Después impórtalos en el juego:
   Opciones → Importar cont. adic. (en japonés, 追加データインポート).
 - 60 FPS (experimental), VSync, resolución 1x–8x, pantalla completa, volumen.
+- Texturas (como el juego, suaves o píxel nítido), filtrado anisotrópico y pantalla ancha
+  (experimental: con una ventana o un monitor de 21:9 las canciones muestran más escenario).
 
 Tus partidas están en game\data\ms\PSP\SAVEDATA (botón «Partidas»).
 

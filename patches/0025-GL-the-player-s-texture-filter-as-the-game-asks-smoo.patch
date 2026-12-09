@@ -1,0 +1,125 @@
+From 0729bda8fc1954558117a7ff6deb0a8c4a9992fb Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 19:06:19 -0700
+Subject: [PATCH] GL: the player's texture filter (as the game asks, smooth or
+ hard pixels) and anisotropic filtering of the game's textures
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/psprecomp/render.h |  7 +++++++
+ src/render_gl.c            | 40 +++++++++++++++++++++++++++++++++-----
+ 2 files changed, 42 insertions(+), 5 deletions(-)
+
+diff --git a/include/psprecomp/render.h b/include/psprecomp/render.h
+index 0e48d9e..99defb1 100644
+--- a/include/psprecomp/render.h
++++ b/include/psprecomp/render.h
+@@ -163,6 +163,13 @@ void psp_render_gl_set_wide_view(int view);
+ void psp_render_gl_trace_frame(void);
+ /* Smooth the picture when fitting it to the window, or keep hard pixels. */
+ void psp_render_gl_set_present_filter(int linear);
++/* The game's textures: 0 filtered as the game asks, 1 always smooth, 2 always hard pixels. Before the
++ * GE thread starts. Pictures the game draws itself to read back, and larger replacements, keep theirs. */
++void psp_render_gl_set_texture_filter(int mode);
++/* Anisotropic filtering of the game's textures, 0 or 1 off, else 2 to 16 samples (as far as the card
++ * goes; nothing without GL_EXT_texture_filter_anisotropic). Their smaller levels are made for it.
++ * Before the GE thread starts. */
++void psp_render_gl_set_anisotropy(int samples);
+ /* How dark the background of a song is, from 0 to 100, and a song being on for this frame. */
+ void psp_render_gl_set_background_dim(int percent);
+ void psp_render_gl_song_frame(void);
+diff --git a/src/render_gl.c b/src/render_gl.c
+index ef768c5..80c932b 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -530,6 +530,7 @@ typedef struct {
+     int up_w, up_h;  /* its size on the GPU */
+     int mipped;      /* its smaller levels are made, for a soft blur */
+     int glyphs;      /* its file gave a shape only, as a font's letters: no smaller levels for it */
++    int aniso;       /* the anisotropy last set on it */
+     uint32_t colours;  /* what it is known by, or 0 if that was not worked out */
+     int use_logged;
+ } gl_texture;
+@@ -612,6 +613,12 @@ static int g_present_linear = 1;
+ 
+ void psp_render_gl_set_present_filter(int linear) { g_present_linear = linear; }
+ 
++static int g_tex_filter;   /* 0 as the game asks, 1 smooth, 2 hard pixels */
++static int g_aniso;        /* asked for; once the context is up, what the card allows (0 = off) */
++
++void psp_render_gl_set_texture_filter(int mode) { g_tex_filter = mode >= 0 && mode <= 2 ? mode : 0; }
++void psp_render_gl_set_anisotropy(int samples) { g_aniso = samples > 1 ? (samples > 16 ? 16 : samples) : 0; }
++
+ /* Larger versions of whole textures, made outside the game, and named for a hash of the
+  * original that survives the way the game stores colours. An .rgba file replaces a picture.
+  * An .alpha file holds one byte of coverage over white per pixel, for a font. */
+@@ -1516,6 +1523,14 @@ static int gl_thread_init(void) {
+         fprintf(stderr, "gl: OpenGL 3.3 is needed\n");
+         return -1;
+     }
++    if (g_aniso) {   /* GL_MAX_TEXTURE_MAX_ANISOTROPY: 0 (and an error, cleared) where it is missing */
++        GLfloat most = 0.0f;
++        glGetFloatv(0x84FF, &most);
++        while (glGetError() != GL_NO_ERROR) {}
++        if (most < 2.0f) g_aniso = 0;
++        else if ((float)g_aniso > most) g_aniso = (int)most;
++        fprintf(stderr, "gl: anisotropic filtering %s (up to %.0f)\n", g_aniso ? "on" : "not available", most);
++    }
+ 
+ #ifdef _WIN32
+ #define GL_PROC(name) wglGetProcAddress(name)
+@@ -2139,13 +2154,22 @@ static gl_texture *get_texture(const psp_draw_state *st) {
+     return e;
+ }
+ 
++/* The filter a texture of the game's is read with, after the player's choice (0 hard, 1 smooth). */
++static int game_min_linear(const psp_draw_state *st) { return g_tex_filter ? g_tex_filter == 1 : st->tex_min_linear; }
++static int game_mag_linear(const psp_draw_state *st) { return g_tex_filter ? g_tex_filter == 1 : st->tex_mag_linear; }
++
++/* smooth: 1 always linear, 2 also from its smaller levels; -1 the game's own texture, with the
++ * player's filter, and its smaller levels when anisotropy is on and it is read smooth. */
+ static void bind_sampler(GLuint tex, int *min_seen, int *mag_seen, int *u_seen, int *v_seen,
+                          const psp_draw_state *st, int smooth) {
+     glBindTexture(GL_TEXTURE_2D, tex);
+-    const int min_linear = st->tex_min_linear || smooth, mag_linear = st->tex_mag_linear || smooth;
++    const int game = smooth < 0;
++    if (game) smooth = 0;
++    const int min_linear = game ? game_min_linear(st) : st->tex_min_linear || smooth;
++    const int mag_linear = game ? game_mag_linear(st) : st->tex_mag_linear || smooth;
+     /* A replacement drawn larger than the game's is shown smaller than it is, often by four times:
+      * read from its smaller levels, or its edges come out jagged. */
+-    const int min_mode = smooth > 1 ? 2 : min_linear;
++    const int min_mode = smooth > 1 || (game && g_aniso && min_linear) ? 2 : min_linear;
+     if (*min_seen != min_mode) {
+         *min_seen = min_mode;
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_mode == 2 ? GL_LINEAR_MIPMAP_LINEAR : min_linear ? GL_LINEAR : GL_NEAREST);
+@@ -2202,17 +2226,23 @@ static int setup_texture(const psp_draw_state *st) {
+     g_tex_colours = e->colours;
+     g_tex_bound = e;
+     log_first_draw(e->colours, st->tex_w, st->tex_h);
+-    int smooth = e->replaced;
++    int smooth = e->replaced ? 1 : -1;
+     /* Not a font's letters, which sit close on their sheet: smaller levels would mix in their neighbours'. */
+-    if (e->replaced && !e->glyphs && e->up_w > st->tex_w) {
++    const int mips = e->replaced ? !e->glyphs && e->up_w > st->tex_w : g_aniso && game_min_linear(st);
++    if (mips) {
+         if (!e->mipped) {
+             glBindTexture(GL_TEXTURE_2D, e->tex);
+             p_glGenerateMipmap(GL_TEXTURE_2D);
+             e->mipped = 1;
+         }
+-        smooth = 2;
++        if (e->replaced) smooth = 2;
+     }
+     bind_sampler(e->tex, &e->min_linear, &e->mag_linear, &e->clamp_u, &e->clamp_v, st, smooth);
++    const int aniso = mips && !e->replaced ? g_aniso : 0;
++    if (e->aniso != aniso && (aniso || e->aniso > 1)) {   /* GL_TEXTURE_MAX_ANISOTROPY */
++        glTexParameterf(GL_TEXTURE_2D, 0x84FE, aniso ? (GLfloat)aniso : 1.0f);
++        e->aniso = aniso;
++    }
+     /* How a replaced texture is used, once: its look depends on this as much as on the file. */
+     if (e->replaced && !e->use_logged) {
+         e->use_logged = 1;
+-- 
+2.53.0.windows.1
+

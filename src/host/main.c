@@ -605,6 +605,15 @@ static int divaex_main(int argc, char **argv) {
     if (!g_settings.software) {
         psp_render_gl_set_scale(g_settings.scale);
         psp_render_gl_set_present_filter(g_settings.smooth);
+        /* Pantalla ancha: el lienzo ancho heredado del port del primer DIVA (hasta 976x512). Vista 2 muestra
+         * más de la escena 3D en ventanas anchas; DIVAEX_WIDE (pruebas) da la vista: 0 apagado, 1 recorta. */
+        const int wide = getenv("DIVAEX_WIDE") ? atoi(getenv("DIVAEX_WIDE")) : g_settings.wide ? 2 : 0;
+        if (wide > 0) {
+            psp_render_gl_set_wide(1);
+            psp_render_gl_set_wide_view(wide);
+        }
+        psp_render_gl_set_texture_filter(getenv("DIVAEX_TEXFILTER") ? atoi(getenv("DIVAEX_TEXFILTER")) : g_settings.tex_filter);
+        psp_render_gl_set_anisotropy(getenv("DIVAEX_ANISO") ? atoi(getenv("DIVAEX_ANISO")) : g_settings.aniso);
         /* El color del contador se mide contra el ritmo que toca: 30, o 60 con la opción. */
         psp_render_gl_set_overlay(g_settings.show_fps ? (g_60fps ? 60 : 30) : 0);
         /* DIVAEX_TEXDUMP=<carpeta>: guarda cada textura como <huella>.png (para encontrar las que hay que traducir) */

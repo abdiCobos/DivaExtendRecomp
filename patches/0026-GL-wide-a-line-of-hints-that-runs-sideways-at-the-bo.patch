@@ -1,0 +1,49 @@
+From 3933bc32a47c071b9dc4c7fe2b2980901e42b46d Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 19:22:01 -0700
+Subject: [PATCH] GL wide: a line of hints that runs sideways at the bottom
+ stays together instead of splitting to both edges
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/render_gl.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 80c932b..ad582ee 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -563,6 +563,10 @@ static int    g_results_now, g_results_last;
+ static int    g_veil_now;
+ /* A window in the middle of the screen is on show, this frame or the last: what is in it stays. */
+ static int    g_dialog_now, g_dialog_last;
++/* A line of hints at the bottom that runs sideways, as a ticker: one of its words crossed the screen's
++ * edge, in this frame or the last. Its words then stay where the game puts them, and the canvas past
++ * the screen shows the line going on, instead of each word jumping to the side it is on. */
++static int    g_ticker_now, g_ticker_last;
+ /* A message window is sized by the game for its Japanese, before its lines are known. A wider
+  * translated line is told here, and the window's frame is drawn wider to hold it: its pieces
+  * left of the middle move left, those right of it move right, and those across it stretch. Its
+@@ -2732,7 +2736,9 @@ static int place_flat_piece(int prim, int n, const psp_draw_state *st) {
+         } else if (top >= PIN_BOTTOM) {
+             /* Words at the bottom are lyrics, one draw to a word, and must stay together. The hints
+              * belong to the panel at the right, and only the very left stays at the left. */
+-            if (n == 6) side = across_middle < BOTTOM_LEFT_END ? -extra_side : extra_side;
++            if (n == 6 && g_song_frames <= 0 && (left < -1.0f || right > (float)PSP_W + 1.0f)) g_ticker_now = 1;
++            if (n == 6 && g_song_frames <= 0 && (g_ticker_now || g_ticker_last)) side = 0.0f;
++            else if (n == 6) side = across_middle < BOTTOM_LEFT_END ? -extra_side : extra_side;
+             /* In a song the lyrics start beside the meter, and go to the left with it. */
+             else if (g_song_frames > 0) side = -extra_side;
+         } else if (bottom <= PIN_TOP && across_middle >= (float)PSP_W / 2.0f && !score_digit) {
+@@ -3386,6 +3392,8 @@ static void gl_flip(uint32_t addr, uint32_t stride, int fmt) {
+     g_veil_now = 0;
+     g_dialog_last = g_dialog_now;
+     g_dialog_now = 0;
++    g_ticker_last = g_ticker_now;
++    g_ticker_now = 0;
+     /* Each change is logged, to see what a window was given against what it needed. */
+     {
+         static float logged_line = -1.0f, logged_width = -1.0f;
+-- 
+2.53.0.windows.1
+

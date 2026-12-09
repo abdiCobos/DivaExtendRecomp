@@ -1,15 +1,27 @@
-DivaExtendRecomp: Hatsune Miku -Project DIVA- extend, nativo para Linux (versión de prueba)
-==========================================================================================
+DivaExtendRecomp: Hatsune Miku -Project DIVA- extend, nativo para Linux (EN DESARROLLO)
+=======================================================================================
 (English below)
+
+AVISO: la versión de Linux sigue en desarrollo. Solo se ha probado en WSL (Windows) y en
+contenedores, todavía no en un Linux real. Para terminarla necesitamos tus resultados, funcione
+o no. Al probarla, manda junto con lo que viste:
+  - la salida de prepare:   ./divaex prepare /ruta/a/tu.iso 2>&1 | tee prepare.txt
+  - el registro del juego:  build/game/run.txt   (se rehace en cada partida: cópialo antes de volver a jugar)
+  - tu distribución y gráfica:  cat /etc/os-release   y el modelo de tu tarjeta (o: glxinfo -B)
+  - si usas Wayland o X11, si usas mando, y qué falló (pantalla, sonido, vídeos, controles...).
+Los registros no llevan nada del juego ni datos personales aparte de rutas de carpetas.
 
 Necesitas TU copia del juego: la ISO japonesa NPJH50465 v1.01 (versión de PSN).
 Este paquete no trae nada del juego: ni archivos, ni claves, ni código generado a partir de él.
 
 Requisitos: Linux de 64 bits (x86_64, glibc 2.31 o posterior), SDL3 y OpenGL.
-  Ubuntu/Debian: sudo apt install libsdl3-0
-  Arch/SteamOS:  sudo pacman -S sdl3
-Para los vídeos del juego: FFmpeg 8 (libavcodec 62) de tu distribución. Sin él se ven en negro.
+  Ubuntu 25.04 o posterior, Debian 13: sudo apt install libsdl3-0
+  Fedora 42 o posterior:               sudo dnf install SDL3
+  Arch/SteamOS:                        sudo pacman -S sdl3
+  Ubuntu 24.04 y Debian 12 todavía no traen SDL3: hay que compilarla (libsdl.org) o actualizar.
 También usa sha256sum, sha1sum, curl (o wget) y tar, que trae cualquier distribución.
+Para los vídeos, «prepare» descarga FFmpeg 8.1 (github.com/BtbN/FFmpeg-Builds, LGPL, 63 MB) y deja
+junto al juego solo las cuatro bibliotecas que usa (build/game/libav*.so.*).
 
 Cómo empezar (en una terminal, dentro de esta carpeta)
 ------------------------------------------------------
@@ -18,6 +30,7 @@ Cómo empezar (en una terminal, dentro de esta carpeta)
    - comprueba la ISO y la extrae en game/jp;
    - descarga Zig (ziglang.org, 57 MB) y el código de pspdecrypt (github.com/John-K/pspdecrypt),
      los comprueba con su huella SHA256 y compila con ellos el descifrador;
+   - descarga FFmpeg para los vídeos (también comprobado por SHA256);
    - descifra el ejecutable, lo traduce a C y lo compila;
    - arma las versiones en español de México y en inglés (la primera vez se elige la de tu sistema).
 2. ./divaex play   (o solo ./divaex)
@@ -31,15 +44,25 @@ Tus partidas y opciones (settings.ini) están en game/data. El registro del jueg
 
 English
 -------
+NOTICE: the Linux version is still in development. It has only been tested on WSL (Windows) and
+in containers, not yet on a real Linux machine. We need your results to finish it, whether it
+works or not. Please send along with what you saw:
+  - the prepare output:  ./divaex prepare /path/to/your.iso 2>&1 | tee prepare.txt
+  - the game log:        build/game/run.txt   (rewritten every run: copy it before playing again)
+  - your distro and GPU: cat /etc/os-release   and your graphics card model (or: glxinfo -B)
+  - Wayland or X11, whether you use a controller, and what went wrong (video, sound, movies, input...).
+The logs contain nothing from the game and no personal data besides folder paths.
+
 You need YOUR copy of the game: the Japanese ISO NPJH50465 v1.01 (PSN version). This package
 contains nothing from the game.
 
-Requirements: 64-bit Linux (x86_64, glibc 2.31 or newer), SDL3 and OpenGL (Ubuntu/Debian:
-sudo apt install libsdl3-0; Arch/SteamOS: sudo pacman -S sdl3). FFmpeg 8 (libavcodec 62) for the
-game's movies; without it they show black.
+Requirements: 64-bit Linux (x86_64, glibc 2.31 or newer), SDL3 and OpenGL (Ubuntu 25.04+ and
+Debian 13: sudo apt install libsdl3-0; Fedora: sudo dnf install SDL3; Arch/SteamOS: sudo pacman -S
+sdl3). Ubuntu 24.04 and Debian 12 don't ship SDL3 yet: build it (libsdl.org) or upgrade.
 
-1. ./divaex prepare /path/to/your.iso   (about 5 minutes, once; downloads Zig and the pspdecrypt
-   source code, verified by SHA256; it also builds the Mexican Spanish and English versions)
+1. ./divaex prepare /path/to/your.iso   (about 5 minutes, once; downloads Zig, the pspdecrypt
+   source code and FFmpeg 8.1 for the movies, all verified by SHA256; it also builds the Mexican
+   Spanish and English versions)
 2. ./divaex play   (or just ./divaex)
 
 Language: ./divaex lang en   (or es-MX, or ja for the original Japanese). The graphical launcher

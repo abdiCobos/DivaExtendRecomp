@@ -180,6 +180,45 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 4. **Los picos de 40 ms en el flip** se repetían cada 5 s: eran las capturas del modo de prueba, que leen la imagen de la GPU. Ahora, al jugar normalmente (sin segundos en la línea de órdenes ni `DIVAEX_SHOT_MS`), el host no hace capturas ni escribe estadísticas.
 5. **NID informativos implementados** (devuelven 0): `sceKernelSetCompiledSdkVersion603_605`, `sceImposeSetLanguageMode`, `scePower_469989AD` y `sceNpDrmSetLicenseeKey`.
 
+## 2026-12-08: pantalla ancha (fase G0 y G2)
+
+- **Qué se probó:** el lienzo ancho que el runtime heredó del port del primer DIVA (`psp_render_gl_set_wide(1)` y la vista 2, «mostrar más»), activado en el host. La prueba fue en una ventana de 1682×713 (~21:9), con partida nueva hasta una canción (como `soak.ps1`) y una captura de la ventana cada 6 s.
+- **Lo que funciona sin hacer nada más:**
+  - Los avisos, el logo de Crypton, el título, los menús de traspaso y de instalación, la pantalla de carga y los resultados ocupan todo el ancho. El fondo se extiende, y las piezas 2D pegadas a un borde se van a ese borde (el logo del título a la derecha, la lista de canciones a la izquierda, el panel del personaje a la derecha).
+  - **Las canciones muestran escenario de verdad a los lados:** en ねこみみスイッチ aparecen los personajes chibi y el fondo que en la PSP quedan fuera. El renderizador ensancha la proyección por su cuenta, y el juego **no** descarta los modelos de fuera de la vista de la PSP (el riesgo que apuntaba el plan). Las notas, la barra de arriba (con su marcador de avance) y la de vida siguen en su sitio.
+  - El ritmo no cambia: 28,9 flips/s a escala 2 durante 170 s.
+- **Lo que falla (G1):** las barras de abajo. En la lista de canciones la de botones se corta por la izquierda («ーセレクト» en vez de «△:キャラクターセレクト»), y «ITEM» queda del otro lado de sus rayas. La lógica que recoloca la barra reconoce las piezas de la hoja de botones del primer DIVA, no las de Extend.
+- **Arreglo de la línea de indicaciones (parche `0026`):** con una captura por segundo en 480×272 se ve que la de la lista de canciones corre de lado como una marquesina. En pantalla ancha, cada palabra iba al borde más cercano según dónde estuviera, y la línea se partía en dos. Ahora, si en este cuadro o en el anterior una indicación de abajo cruza el borde de la PSP (fuera de las canciones), se quedan todas donde las pone el juego, y el lienzo ancho muestra la línea continuando hasta los dos bordes. Las indicaciones quietas («◇:移動 ○:選択 ✕:戻る») siguen yendo al borde derecho.
+- **Opción (G2):** «Pantalla ancha» en el launcher y `pantalla_ancha` en `settings.ini`, **experimental y desactivada por defecto**. Con el renderizador por software no hace nada (el interruptor se apaga). `DIVAEX_WIDE=0|1|2` la fuerza en las pruebas.
+
+## 2026-12-08: FFmpeg propio en Linux, distribuciones probadas con Docker y opciones de texturas
+
+- **Qué ofrece cada distribución** (contenedores de Docker, `apt`/`dnf`/`pacman`):
+
+  | Distribución | glibc | SDL3 | libavcodec |
+  |---|---|---|---|
+  | Ubuntu 22.04 | 2.35 | no | no (en la imagen base) |
+  | Ubuntu 24.04 | 2.39 | **no** | 60 (FFmpeg 6.1) |
+  | Ubuntu 25.10 | 2.42 | 3.2.20 | 61 |
+  | Ubuntu 26.04 | 2.43 | 3.4.2 | 62 |
+  | Debian 12 | 2.36 | **no** | 59 |
+  | Debian 13 | 2.41 | 3.2.10 | 61 |
+  | Fedora 42 / 43 | 2.41 / 2.42 | 3.2–3.4 | 61 (`libavcodec-free`, sin H.264) |
+  | Arch | 2.44 | 3.4.22 | FFmpeg 9.1 |
+
+  El juego abre `libavcodec.so.62` (FFmpeg 8), que casi ninguna trae, y en Fedora el de serie no decodifica H.264. Por eso los vídeos salían en negro fuera de Ubuntu 26.04.
+- **FFmpeg propio (`divaex.c`):** «prepare» baja el FFmpeg 8.1 LGPL de BtbN para Linux (el mismo lanzamiento que usa el launcher de Windows; 63 MB, comprobado por SHA256). Saca solo `libavcodec`, `libavutil`, `libswresample` y `libavformat` a `build/game` con el nombre que abre el juego (171 MB del paquete se quedan sin extraer) y su licencia como `FFMPEG-LICENSE.txt`. Piden glibc 2.28.
+  - «play» pone `build/game` en `LD_LIBRARY_PATH` del juego. Un RUNPATH en el ejecutable no basta: no llega a las dependencias de lo que se abre con `dlopen` (libavcodec pide libavutil por su nombre), y Zig pone RUNPATH aunque se pida RPATH.
+  - Probado en WSL (que tiene su propio FFmpeg 8 en el sistema): el juego carga las de `build/game`, y el vídeo de apertura se decodifica («movie opened», ATRAC3plus abierto).
+  - «play» también lo baja si el juego se preparó con una versión que no lo hacía.
+- **Volver a enlazar tras una actualización (`divaex.c`):** como `sdk.txt` en Windows. La huella de `sdk/lib` y `sdk/host` queda en `build/game/sdk.txt`; si cambia, «play» vuelve a enlazar (unos segundos) antes de abrir el juego. Probado borrando `sdk.txt`.
+- **Bibliotecas en otras distribuciones** (el juego preparado en WSL, `ldd` dentro de cada contenedor con SDL3 y GL instalados): Ubuntu 25.10, Debian 13, Fedora 43 y Arch encuentran todo. Ubuntu 24.04 y Debian 12 no tienen SDL3 en sus repositorios, así que no se puede jugar ahí sin compilarla. Va en `LEEME.txt` y en el mensaje de error de «prepare».
+- **Opciones de texturas (Fase E1 y E2, parche `0025`):**
+  - `texturas = juego | suave | pixel` y `anisotropico = 0 | 2 | 4 | 8 | 16` en `settings.ini` (`DIVAEX_TEXFILTER` y `DIVAEX_ANISO` para pruebas). En el launcher: selector «Texturas» e interruptor «Anisotrópico» (16×, o lo que dé la gráfica), apagados con el renderizador por software.
+  - Solo cambian las texturas del juego. Las imágenes que el juego dibuja para volver a leerlas y los reemplazos en alta resolución conservan su filtro.
+  - El anisotrópico necesita niveles más pequeños: se generan (`glGenerateMipmap`) para las texturas que se leen suaves, una vez por subida. Si la gráfica no tiene `GL_EXT_texture_filter_anisotropic`, el registro dice «not available» y no hace nada.
+  - Medido en Windows (Iris Xe, escala 3, partida nueva hasta la lista de canciones, 140 s): las tres variantes a ~29 flips/s y el mismo brillo medio en cada captura (las pantallas negras son transiciones, iguales en las tres). «Píxel nítido» se nota en el pelo y en los fondos; el anisotrópico, poco de frente.
+
 ## 2026-12-08: canción completa en Linux (WSL), audio de WSLg y paquete 0.9-prueba
 
 - **Canción completa:** con partida nueva y ○ cada 3 s (`DIVAEX_AUTO`, como `scripts/soak.ps1`), el juego de Linux en WSL jugó ねこみみスイッチ hasta los resultados y siguió 6 min sin caídas.

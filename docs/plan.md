@@ -114,8 +114,8 @@ Una capa de archivos sustitutos sobre el disco (la misma de B1): charts, modelos
 
 Lo pidió la comunidad en Reddit (2026-12-07): «más opciones gráficas y filtro de texturas». Hoy hay renderizador, resolución de 1× a 8×, pantalla y «Suavizado». Este último solo filtra la imagen final al escalarla; las texturas usan el filtro que pide el juego, como en la PSP. Cada opción va en el panel del launcher y en `settings.ini`. Como tocan `render_gl.c`, van en un parche nuevo de psprecomp (`patches/`), como el de VSync.
 
-- **E1. Filtro de texturas:** «Como el juego», «Lineal (suave)» o «Píxel (nítido)». Se aplica donde el renderizador ya elige el filtro de cada textura (`GL_TEXTURE_MIN/MAG_FILTER`).
-- **E2. Filtrado anisotrópico** (desactivado, 2×, 4×, 8× o 16×): el suelo y el escenario vistos en ángulo. Necesita la extensión `GL_EXT_texture_filter_anisotropic`; si la gráfica no la tiene, la opción no hace nada.
+- **E1. ✅ Hecho (2026-12-08, parche `0025`).** Filtro de texturas: «Como el juego», «Lineal (suave)» o «Píxel (nítido)». Se aplica donde el renderizador ya elige el filtro de cada textura (`GL_TEXTURE_MIN/MAG_FILTER`).
+- **E2. ✅ Hecho (2026-12-08, parche `0025`; en el launcher es un interruptor que pide 16×, y `settings.ini` admite 2, 4, 8 o 16).** Filtrado anisotrópico (desactivado, 2×, 4×, 8× o 16×): el suelo y el escenario vistos en ángulo. Necesita la extensión `GL_EXT_texture_filter_anisotropic`; si la gráfica no la tiene, la opción no hace nada.
 - **E3. Antialiasing MSAA** (desactivado, 2×, 4× u 8×): los bordes de los modelos. Es el más delicado, porque el juego dibuja en búferes intermedios que se copian y se leen como texturas. Hay que resolver el MSAA antes de cada lectura.
 - **E4. Escalado de texturas tipo xBRZ:** por ahora no. Es el más caro y subir la resolución ya da casi toda la nitidez.
 
@@ -137,9 +137,9 @@ Hoy el port solo funciona en Linux con Proton/Wine. El objetivo es un paquete `.
 - **F1. Runtime en Linux con SDL3:** ventana, entrada (teclado y mandos) y contexto GL con SDL3 en lugar de Win32/WGL; FFmpeg con `dlopen`. Va como parche en `patches/` (`0022`). **Hecho:** SDL3 va enlazado; cargarlo al vuelo queda para el paquete (F3) si las distribuciones traen versiones distintas.
 - **F2. Host en Linux:** `main.c` sin Win32, audio con SDL3 y el perfilador desactivado. **Hito:** el juego arranca en WSL con el C generado compilado para Linux. **Hecho** (2026-12-07).
 - **F3. Compilar para Linux desde Windows:** Zig compila para `x86_64-linux-gnu`, así que `package.ps1` puede armar también el paquete de Linux (runtime, host y allegrexrecomp para Linux). **Hecho** (`cmake/zig-linux.cmake`, probado en WSL; `package.ps1` arma el `.tar.gz`).
-- **F4. Preparar en Linux:** la lógica del launcher (ISO, pspdecrypt, allegrexrecomp, Zig, idiomas, CPK, DLC) separada de la ventana, con rutas UTF-8. Primero como orden de terminal (`divaex prepare <iso>`, `divaex play`). **Hecho lo básico** (2026-12-07): preparar, jugar, el español y el inglés (texto con `src/lang/ttf.c`) y el `.tar.gz` de Linux. Faltan los DLC, las traducciones de terceros (.xdelta) y volver a enlazar tras una actualización.
+- **F4. Preparar en Linux:** la lógica del launcher (ISO, pspdecrypt, allegrexrecomp, Zig, idiomas, CPK, DLC) separada de la ventana, con rutas UTF-8. Primero como orden de terminal (`divaex prepare <iso>`, `divaex play`). **Hecho lo básico** (2026-12-07): preparar, jugar, el español y el inglés (texto con `src/lang/ttf.c`) y el `.tar.gz` de Linux. Faltan los DLC y las traducciones de terceros (.xdelta). **Hecho (2026-12-08):** volver a enlazar tras una actualización (`build/game/sdk.txt`, como en Windows) y FFmpeg 8.1 de BtbN descargado junto al juego.
 - **F5. Launcher gráfico en Linux:** la misma interfaz dibujada con SDL3, con el texto rasterizado con la fuente libre que ya va en `fonts/`. Actualizador para el `.tar.gz`.
-- **F6. Pruebas** en WSL y, cuando se pueda, en una distribución real (Bazzite/Steam Deck, de donde llegó el aviso de un usuario).
+- **F6. Pruebas** en WSL y, cuando se pueda, en una distribución real (Bazzite/Steam Deck, de donde llegó el aviso de un usuario). **Estado (2026-12-08): en desarrollo.** Probado en WSL y Docker, no en un Linux real. El `LEEME-linux.txt` y `divaex play` piden a quien lo pruebe la salida de `prepare`, `build/game/run.txt`, la distribución y la gráfica; con esos registros se cierra la fase.
 
 ## Fase G. Pantalla ancha (ultrawide) en las escenas 3D
 
@@ -147,25 +147,26 @@ Lo pidió la comunidad en Reddit (2026-12-08): «ultrawide option in 3d scenes»
 
 **Lo que ya hay:** el runtime heredado de ProjectDivaRecomp trae un lienzo ancho (`psp_render_gl_set_wide`, hasta 976×512, «un poco más que 32:9») y `psp_render_gl_set_wide_view`. Con él, lo que la escena 3D dibuja fuera de los 480 px de la PSP cae en el lienzo en vez de recortarse. También recoloca la banda de abajo con las indicaciones de botones contra el borde de la ventana. Todo eso se hizo para el primer DIVA, y nuestro host **no lo activa**.
 
-- **G0. Investigar (corto):**
+- **G0. ✅ Hecho (2026-12-08):** con el lienzo ancho activado, Extend ya se ve bien casi en todas partes, sin hook de proyección. El renderizador ensancha la escena 3D por su cuenta, y el juego no descarta los modelos de fuera: en las canciones salen escenario y personajes a los lados. Lo que falla está en las barras de abajo (ver G1). Detalles en `docs/progreso.md`.
+- **G0, descripción original:**
   - Activar el lienzo ancho en el host (`main.c`) y ver qué pasa en Extend en menús, en el DIVA Room y en una canción.
   - Buscar dónde arma el juego la proyección de la cámara 3D (con `DIVAEX_HOOKS`, en las llamadas que cargan la matriz de proyección en la GE). Ensanchar la vista es cambiar su relación de aspecto de 480:272 a la de la ventana sin tocar la altura, con un hook como el de 60 FPS.
   - Ver qué piezas 2D deben ir pegadas a un borde (la interfaz de la canción, las notas, los marcadores) y cuáles se quedan en el centro.
-- **G1. 3D ancho en las canciones:** el hook de la proyección. El vídeo de fondo (PMF) y las capas 2D se quedan en 16:9 en medio, porque no tienen más imagen. Las notas y el texto, en su sitio.
-- **G2. Opción en el launcher y en `settings.ini`:** «Relación de aspecto: Original (PSP), Ventana (16:9, 21:9, 32:9…)». Con «Ventana», la imagen sigue la forma de la ventana o de la pantalla completa.
+- **G1. En parte (2026-12-08, parche `0026`):** la línea de indicaciones de la lista de canciones **corre de lado** (confirmado con una captura por segundo). Ahora, si una de sus palabras cruza el borde de la pantalla, la línea se queda junta y sigue por todo el ancho de la ventana. **Pendiente:** la etiqueta «ITEM» de la lista queda del otro lado de sus rayas. Lo que sigue es el análisis original. Antes la línea se cortaba por la izquierda («ーセレクト»). La lógica de la barra (`footer_piece_drawn` en `render_gl.c`) solo se activa con un `pieces.txt` de la hoja de botones (del primer DIVA), así que en Extend las indicaciones caen en la regla general de `place_flat_piece` (rama `top >= PIN_BOTTOM`): cada pieza de 6 vértices va al borde más cercano (`BOTTOM_LEFT_END`). **Hipótesis:** en la lista de canciones la línea de indicaciones ya empieza cortada en la PSP («△» a medias), como si corriera de lado. Si se mueve, cada palabra salta a un lado distinto según dónde esté y la línea se parte en dos, que es lo que se ve. **Siguiente paso:** con `DIVA_LOG_DRAWS` y dos capturas seguidas en 480×272, confirmar si corre y qué hoja usa. Si corre, la línea entera debería ir junta (como la letra de las canciones, rama `g_song_frames`).
+- **G1, descripción original. 3D ancho en las canciones:** el hook de la proyección. El vídeo de fondo (PMF) y las capas 2D se quedan en 16:9 en medio, porque no tienen más imagen. Las notas y el texto, en su sitio.
+- **G2. ✅ Hecho (2026-12-08), como experimental:** interruptor «Pantalla ancha» en el launcher y `pantalla_ancha = 0|1` en `settings.ini` (desactivado por defecto; `DIVAEX_WIDE` para pruebas). La forma la da la ventana o la pantalla completa.
+- **G2, descripción original. Opción en el launcher y en `settings.ini`:** «Relación de aspecto: Original (PSP), Ventana (16:9, 21:9, 32:9…)». Con «Ventana», la imagen sigue la forma de la ventana o de la pantalla completa.
 - **G3. Menús y DIVA Room:** el mismo hook si usan la misma cámara. Donde se vea raro, se dejan en 16:9.
 - **Riesgo:** el juego puede descartar los modelos que caen fuera de la vista de la PSP antes de mandarlos a la GE. Entonces los bordes saldrían vacíos, y habría que desactivar ese descarte o ensancharlo también.
 
 ## Orden propuesto
 
-1. A0 y B0, que son investigación corta.
-2. C0 y C1: un solo hook. Si funciona, gran valor.
-3. A1 (DLC).
-4. B1 y B2 (idiomas).
-5. D (mods) y B3 (nuestra traducción).
-6. E1–E3 (opciones gráficas).
-7. F (Linux nativo).
-8. G (pantalla ancha): antes de Android o junto con él, porque los móviles son más anchos que 16:9.
-9. Android.
+Actualizado el 2026-12-08. Ya están hechos A0–A2, B0–B3.6, C, D0, E1, E2, F0–F4 y G0, G2. Lo que queda, en este orden:
+
+1. **G (pantalla ancha), pulir:** la etiqueta «ITEM» de la lista de canciones (G1), menús y DIVA Room (G3), y probarla en Linux. Así queda lista para Android.
+2. **F (Linux), cerrar:** SDL3 dentro del paquete (para Ubuntu 24.04 y Debian 12), publicar la versión de prueba y corregir con los registros de quien la pruebe (F6). El launcher gráfico (F5) puede esperar.
+3. **B3.7:** revisar la traducción pantalla por pantalla con el usuario, antes de publicar.
+4. **Android:** primero una exploración (compilar para arm64 con el NDK y medir cuánto cambia el renderizador para OpenGL ES 3). Después, decidir si el juego se prepara en el móvil o en el PC.
+5. **Más adelante:** el cargador de mods (D), MSAA (E3), importar DLC sin el menú del juego (A3) y F5.
 
 **Sigue pendiente de Windows:** Ad hoc (necesita red) y empaquetar el launcher para otros PC.
