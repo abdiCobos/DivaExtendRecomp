@@ -1229,7 +1229,8 @@ static DWORD WINAPI lang_thread(LPVOID arg) {
     path_join(tmp, MAX_PATH, langs, L".tmp.iso");
     path_join(g_lang_disc, MAX_PATH, dir, L"disc");
     path_join(g_lang_jp, MAX_PATH, g_root, L"game\\jp");
-    path_join(tool, MAX_PATH, g_root, L"tools\\xdelta3\\xdelta3-3.2.2-windows-x86_64\\xdelta3.exe");
+    /* el paquete lo trae en bin\ (hasta 0.8 se buscaba solo en tools\, que solo existe al desarrollar) */
+    path_join(tool, MAX_PATH, g_root, package_mode() ? L"bin\\xdelta3.exe" : L"tools\\xdelta3\\xdelta3-3.2.2-windows-x86_64\\xdelta3.exe");
     mkdirs(langs);
 
     const size_t bl = wcslen(base);

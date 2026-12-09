@@ -1331,3 +1331,15 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
   - un resultado cortado;
   - un archivo que no es un parche.
 - **Fallo encontrado de paso:** las pruebas se compilan en Release con `-DNDEBUG`, así que sus `assert` no comprobaban nada. Eso incluía `test_version` del commit anterior. Ahora `test_version` y `test_xdelta` hacen `#undef NDEBUG`. Comprobado con una prueba rota a propósito: falla aunque se compile con `-DNDEBUG`. Las otras pruebas (`test_dlc`, `test_lang`, `test_font`, `test_png`, `test_ttf`) no usan `assert`.
+
+## 2026-12-09: ensayo de la 0.9 (actualizar desde la v0.8 e instalación limpia)
+
+- **Actualizar desde la v0.8 real** (el zip del Release, SHA256 `76bb9cc9…ab98`):
+  - La v0.8 se preparó con la ISO en una carpeta aparte y luego se le pusieron opciones propias (volumen 37, español) y una partida de prueba.
+  - Su launcher (`--update-install`, con `DIVAEX_UPDATE_API` hacia un servidor local que sirve el zip 0.9 y su huella) descargó, comprobó la huella e instaló la 0.9.
+  - **Se conservan:** opciones y partida. El launcher nuevo ya no ve nada más nuevo (`--update-check` → 2). `--relink` volvió a enlazar con el runtime nuevo.
+  - El juego actualizado arrancó en español con volumen 37 (`module_start` 0).
+- **Instalación limpia de la 0.9:** `--prepare` con la ISO funciona (descarga Zig, compila y deja los idiomas incluidos). Deja `sdk_inc.txt`.
+- **Fallo encontrado (ya en la v0.8 y antes):** instalar una traducción `.xdelta` desde un paquete fallaba siempre con «falta xdelta3». El paquete lo trae en `bin\xdelta3.exe` y el launcher lo buscaba solo en `tools\xdelta3\...`, que existe en la carpeta de desarrollo. Ahora en modo paquete usa `bin\`.
+  - **Comprobado:** el parche español 3.01 con la ISO de PSN da lo mismo que en la prueba original. 7 ventanas no cuadran, todas en la zona del sistema, y el instalador se niega por el EBOOT dañado. La verificación movida a `xdelta.c` se comporta igual.
+  - **Sin repetir:** la vía de la ISO traducida completa, porque aquí no está el archivo `.iso` español.
