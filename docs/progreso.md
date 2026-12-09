@@ -1302,3 +1302,14 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
   - JUGAR no abre un segundo juego;
   - `divaex` compila sin `-mcpu=native`. Es el mismo tipo de cierre que el issue #1 en Windows.
 - **El repositorio es público** desde el 2026-12-02. El aviso de Linux pide abrir un issue con los registros.
+
+## 2026-12-09: pantalla ancha, «ITEM» en su sitio (parche 0027)
+
+- **El fallo:** en la lista de canciones, con pantalla ancha, todo el panel de la derecha se iba al borde menos las rayas (la de «ITEM» y la de encima de la puntuación). Así «ITEM» quedaba a la derecha de sus rayas, cuando en la PSP va a la izquierda.
+- **Cómo se encontró:** con `DIVAEX_TRACE_MS=<ms>` (nuevo en `src/host/main.c`), el renderizador GL anota cada dibujo de un frame: caja, `w`, hoja y coordenadas de textura (`psp_render_gl_trace_frame`). `PSPRECOMP_TRACE_GE` no servía, porque compara con un número de vblank exacto y el contador salta de dos en dos o más.
+  - En la PSP, «ITEM» va en x 302–330 y sus rayas en 330–432 (hoja `09280400`, 512×256, filas 244–256 contadas desde abajo, es decir, 0–12 desde arriba).
+- **Causa:** `place_flat_piece` deja en su sitio lo que esté en las filas 0–17, 57–71 y 77–92 de cualquier hoja de 512×256. Es la hoja del combo del primer DIVA, que tiene que seguir a las notas. Las rayas de Extend caían ahí.
+- **Arreglo (`0027`):** esa regla solo vale con `g_song_frames > 0`, como la del combo de 256×128. Dentro de las canciones no cambia nada.
+- **Comprobado:** con una ventana de 21:9 y una partida nueva hasta la lista de canciones, «ITEM — — — — —» queda como en la PSP y las rayas de arriba van con la puntuación. Los 27 parches aplicados sobre `4dd4242` dan el mismo árbol que el fork.
+- **Visto de paso:** en los avisos de la primera partida (traspaso de datos, autoguardado) la barra del título de arriba no llega al borde derecho de la ventana. Pendiente para G3.
+- **Sin comprobar:** la pantalla de resultados. Si mostrara algo de esa hoja y en esas filas fuera de `g_song_frames`, ahora se movería con su lado de la pantalla.

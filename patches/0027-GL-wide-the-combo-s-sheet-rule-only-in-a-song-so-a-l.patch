@@ -1,0 +1,31 @@
+From 669ac0e6027c24e4d21ed633f29ba6ef767b7cdc Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:58:59 -0700
+Subject: [PATCH] GL wide: the combo's sheet rule only in a song, so a list's
+ rules on a sheet of that size move with their words
+
+---
+ src/render_gl.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/render_gl.c b/src/render_gl.c
+index ad582ee..c9298ae 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -2643,10 +2643,11 @@ static int place_flat_piece(int prim, int n, const psp_draw_state *st) {
+     }
+     if (g_flat_now && st->tex_addr == g_flat_sheet) g_card_now = 1;
+     /* The combo and the points beside it follow the notes. They are told from the sheet that holds
+-     * them, 512x256, and the rows they are on. */
++     * them, 512x256, and the rows they are on. Only in a song: other screens have sheets of that
++     * size too, as Extend's song list, whose rules beside ITEM are on the same rows. */
+     /* Rows of the sheet as its picture has them, from the top: the game counts them from the bottom. */
+     const float row_top = (float)st->tex_h - v_high, row_bottom = (float)st->tex_h - v_low;
+-    if (st->tex_w == 512 && st->tex_h == 256 &&
++    if (g_song_frames > 0 && st->tex_w == 512 && st->tex_h == 256 &&
+         ((row_top >= -ROWS_NEAR && row_bottom <= 17.0f + ROWS_NEAR) || (row_top >= 57.0f - ROWS_NEAR && row_bottom <= 71.0f + ROWS_NEAR) ||
+          (row_top >= 77.0f - ROWS_NEAR && row_bottom <= 92.0f + ROWS_NEAR)))
+         return n;
+-- 
+2.53.0.windows.1
+
