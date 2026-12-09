@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #define PAD(n) (1u << (n))
 static const int DEFAULT_KEYS[DIVAEX_BUTTONS] = { 0x26, 0x27, 0x28, 0x25, 'Z', 'X', 'A', 'S', 'Q', 'W', 0x0D, 0x08 };
@@ -30,8 +33,12 @@ void settings_save(const char *data_dir) {
         snprintf(keys + strlen(keys), sizeof keys - strlen(keys), i ? ",%d" : "%d", g_settings.keys[i]);
         snprintf(pads + strlen(pads), sizeof pads - strlen(pads), i ? ",%u" : "%u", g_settings.pads[i]);
     }
-    FILE *f = fopen(path, "w");
-    if (!f) { fprintf(stderr, "[ajustes] no se pudo escribir %s\n", path); return; }
+    /* a un .tmp y luego se reemplaza: si falla a medias (disco lleno, se cierra el programa), el settings.ini
+     * anterior sigue entero en vez de quedar cortado y volver a los valores por defecto */
+    char tmp[1110];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) { fprintf(stderr, "[ajustes] no se pudo escribir %s\n", tmp); return; }
     fprintf(f,
         "# DivaExtendRecomp: opciones (las usa el juego al arrancar; el launcher las edita).\n"
         "\n"
@@ -70,7 +77,15 @@ void settings_save(const char *data_dir) {
         g_settings.software ? "software" : "gl", g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
         g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60,
         TEX[clampi(g_settings.tex_filter, 0, 2)], g_settings.aniso, g_settings.wide, g_settings.lang, keys, pads, g_settings.background);
-    fclose(f);
+    const int ok = !ferror(f) & !fclose(f);
+#ifdef _WIN32
+    if (!ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) {
+#else
+    if (!ok || rename(tmp, path)) {
+#endif
+        fprintf(stderr, "[ajustes] no se pudo guardar %s\n", path);
+        remove(tmp);
+    }
 }
 
 static char *trim(char *s) {

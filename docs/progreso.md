@@ -1321,3 +1321,13 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Objetos viejos (3):**
   - **Windows:** el actualizador borra `sdk\` antes de copiar el nuevo, porque viene entero en el zip.
   - **Linux:** el host va en `sdk/lib/libhost.a`. Si alguien descomprime el paquete nuevo encima del viejo, los `.o` sueltos de `sdk/host` ya no se enlazan.
+
+## 2026-12-09: auditoría 7 y 8 (prueba de xdelta, settings.ini a salvo)
+
+- **`settings.ini` (8):** se escribe en `settings.ini.tmp` y luego reemplaza al anterior (`MoveFileExA` en Windows, `rename` en Linux). Si se llena el disco o se cierra el programa a medias, queda el archivo anterior entero en vez de uno cortado que vuelve a los valores por defecto.
+- **xdelta (7):** la verificación de parches pasa de `launcher.c` a `src/launcher/xdelta.c` y tiene prueba (`test_xdelta`, en ctest; solo Windows). Usa parches VCDIFF hechos a mano con tres ventanas y comprueba:
+  - todo cuadra;
+  - una ventana con otros bytes, y que se marca solo su tramo;
+  - un resultado cortado;
+  - un archivo que no es un parche.
+- **Fallo encontrado de paso:** las pruebas se compilan en Release con `-DNDEBUG`, así que sus `assert` no comprobaban nada. Eso incluía `test_version` del commit anterior. Ahora `test_version` y `test_xdelta` hacen `#undef NDEBUG`. Comprobado con una prueba rota a propósito: falla aunque se compile con `-DNDEBUG`. Las otras pruebas (`test_dlc`, `test_lang`, `test_font`, `test_png`, `test_ttf`) no usan `assert`.

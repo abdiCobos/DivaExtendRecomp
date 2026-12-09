@@ -46,7 +46,7 @@ endif()
 
 # Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
 if(WIN32)
-    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/prxreloc.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c src/lang/font.c src/lang/png.c src/lang/cpk.c src/lang/image.c ${DIVAEX_ICON_RES})
+    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/xdelta.c src/launcher/prxreloc.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c src/lang/font.c src/lang/png.c src/lang/cpk.c src/lang/image.c ${DIVAEX_ICON_RES})
     # La versión que muestra el launcher y compara con los Releases; scripts\package.ps1 la fija.
     set(DIVAEX_VERSION "dev" CACHE STRING "Versión del paquete (dev: sin buscar actualizaciones)")
     target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE "DIVAEX_VERSION=\"${DIVAEX_VERSION}\"")
@@ -81,6 +81,10 @@ endif()
 add_test(NAME ttf COMMAND test_ttf "${CMAKE_SOURCE_DIR}/fonts/MPLUSRounded1c-Bold.ttf")
 add_executable(test_version src/launcher/test_version.c)
 add_test(NAME version COMMAND test_version)
+if(WIN32)
+    add_executable(test_xdelta src/launcher/test_xdelta.c src/launcher/xdelta.c)
+    add_test(NAME xdelta COMMAND test_xdelta)
+endif()
 
 # C generado desde tu EBOOT: nunca va a git.
 set(DIVAEX_GEN_DIR "${CMAKE_SOURCE_DIR}/build/generated" CACHE PATH "C generado")

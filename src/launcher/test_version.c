@@ -1,4 +1,5 @@
 /* Prueba de version_cmp (src/launcher/version.h): la que decide si el launcher ofrece una actualización. */
+#undef NDEBUG   /* las pruebas se compilan en Release: sin esto assert no comprueba nada */
 #include <assert.h>
 #include <stdio.h>
 
