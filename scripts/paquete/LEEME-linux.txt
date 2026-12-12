@@ -31,10 +31,10 @@ Cómo empezar (en una terminal, dentro de esta carpeta)
      los comprueba con su huella SHA256 y compila con ellos el descifrador;
    - descarga FFmpeg para los vídeos (también comprobado por SHA256);
    - descifra el ejecutable, lo traduce a C y lo compila;
-   - arma las versiones en español de México y en inglés (la primera vez se elige la de tu sistema).
+   - arma las versiones en español de México, inglés y portugués de Brasil (la primera vez se elige la de tu sistema).
 2. ./divaex play   (o solo ./divaex)
 
-Idioma: ./divaex lang es-MX   (o en, o ja para el japonés original).
+Idioma: ./divaex lang es-MX   (o en, pt-BR, o ja para el japonés original).
 El launcher gráfico llegará después.
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START ·
 Retroceso = SELECT. Los mandos funcionan solos. F11 o Alt+Enter: pantalla completa.
@@ -61,10 +61,10 @@ or later, and any recent SteamOS) and OpenGL. SDL3 is included (sdk/lib); your s
 
 1. ./divaex prepare /path/to/your.iso   (about 5 minutes, once; downloads Zig, the pspdecrypt
    source code and FFmpeg 8.1 for the movies, all verified by SHA256; it also builds the Mexican
-   Spanish and English versions)
+   Spanish, English and Portuguese versions)
 2. ./divaex play   (or just ./divaex)
 
-Language: ./divaex lang en   (or es-MX, or ja for the original Japanese). The graphical launcher
+Language: ./divaex lang en   (or es-MX, pt-BR, or ja for the original Japanese). The graphical launcher
 will come later.
 Keys: arrows = d-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START ·
 Backspace = SELECT. Controllers work out of the box. F11 or Alt+Enter: fullscreen.

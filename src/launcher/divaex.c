@@ -875,7 +875,7 @@ static int prepare(const char *iso) {
     if (!compile_game()) { printf("ERROR: falló la compilación.\n"); return 0; }
     fetch_ffmpeg();
 
-    printf("Idiomas incluidos (español e inglés)...\n");
+    printf("Idiomas incluidos (español, inglés y portugués)...\n");
     build_builtin_langs(0);
     char data[PATH_MAX];
     join(data, g_root, "game/data");
@@ -886,11 +886,11 @@ static int prepare(const char *iso) {
         if (!l || !*l) l = getenv("LC_MESSAGES");
         if (!l || !*l) l = getenv("LANG");
         if (!l || strncmp(l, "ja", 2)) {
-            snprintf(g_settings.lang, sizeof g_settings.lang, "%s", l && !strncmp(l, "es", 2) ? "es-MX" : "en");
+            snprintf(g_settings.lang, sizeof g_settings.lang, "%s", l && !strncmp(l, "es", 2) ? "es-MX" : l && !strncmp(l, "pt", 2) ? "pt-BR" : "en");
             settings_save(data);
         }
     }
-    printf("Listo: el juego está preparado. Ábrelo con «divaex play» (idioma: «divaex lang es-MX|en|ja»).\n");
+    printf("Listo: el juego está preparado. Ábrelo con «divaex play» (idioma: «divaex lang es-MX|en|pt-BR|ja»).\n");
     return 1;
 }
 
@@ -972,6 +972,6 @@ int main(int argc, char **argv) {
         printf("Idioma: %s.\n", ja ? "japonés (original)" : argv[2]);
         return 0;
     }
-    fprintf(stderr, "Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|ja\n", argv[0], argv[0], argv[0]);
+    fprintf(stderr, "Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n", argv[0], argv[0], argv[0]);
     return 2;
 }

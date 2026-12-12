@@ -23,7 +23,7 @@ static int real(const char *in, const char *out) {
     if (fread(px, 1, (size_t)w * h, f) != (size_t)w * h) return 1;
     fclose(f);
     lang_letters L;
-    lang_letters_parse("A6 á\nA7 é\nA8 í\nA9 ó\nAA ú\nAB Á\nAC É\nAD Í\nAE Ó\nAF Ú\nB0 ñ\nB1 Ñ\nB2 ü\nB3 Ü\nB4 ¿\nB5 ¡\n", &L);
+    lang_letters_parse("A6 á\nA7 é\nA8 í\nA9 ó\nAA ú\nAB Á\nAC É\nAD Í\nAE Ó\nAF Ú\nB0 ñ\nB1 Ñ\nB2 ü\nB3 Ü\nB4 ¿\nB5 ¡\nB6 à\nB7 â\nB8 ê\nB9 ô\nBA ã\nBB õ\nBC ç\nBD À\nBE Â\nBF Ê\nC0 Ô\nC1 Ã\nC2 Õ\nC3 Ç\n", &L);
     const int small = strstr(in, "12dot") != NULL;   /* font12dot: casillas de 6 × 12 */
     const int n = lang_font_compose(px, w, h, small ? 6 : 8, small ? 12 : 16, hdr + 4, hdr + 20, &L);
     printf("letras compuestas: %d\n", n);
@@ -50,8 +50,8 @@ int main(int argc, char **argv) {
             for (int y = 6; y < 12; y++)
                 for (int x = 2; x < 6; x++) px[(row * 16 + y) * W + col * 8 + x] = 15;
     lang_letters L;
-    CHECK(lang_letters_parse("A6 á\nA7 ñ\nA8 ¿\n", &L) == 3);
-    CHECK(lang_font_compose(px, W, H, 8, 16, alpha, gray, &L) == 3);
+    CHECK(lang_letters_parse("A6 á\nA7 ñ\nA8 ¿\nA9 ç\nAA ê\n", &L) == 5);
+    CHECK(lang_font_compose(px, W, H, 8, 16, alpha, gray, &L) == 5);
     /* la casilla de A6 (fila 2, columna 0) tiene la letra y algo encima */
     int above = 0, letter = 0;
     for (int y = 0; y < 16; y++)

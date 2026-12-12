@@ -16,7 +16,7 @@ Getting started
      (github.com/John-K/pspdecrypt) and checked against its SHA256 hash;
    - it translates the game code to C and compiles it with Zig, also downloaded once
      (ziglang.org, about 100 MB) and checked the same way;
-   - it builds the English and Mexican Spanish versions.
+   - it builds the English, Mexican Spanish and Brazilian Portuguese versions.
 5. Click PLAY.
 
 Requirements: Windows 10 or 11 (64-bit) and a GPU with OpenGL 3.3 (without one there is a slower
@@ -34,7 +34,7 @@ Hold Tab to skip logos and loading faster. F11 or Alt+Enter: fullscreen.
 
 Launcher options
 ----------------
-- Language: English, Español (México) or the original Japanese. The first time it picks your
+- Language: English, Español (México), Português (Brasil) or the original Japanese. The first time it picks your
   Windows language. Song titles and lyrics stay in Japanese, and EASY, COOL, PERFECT… in English,
   as in the original game. You can also install a third-party translation: drag its .xdelta patch
   or translated ISO onto the window.

@@ -11,7 +11,7 @@ lang/letras.txt y unos símbolos japoneses), que quepa en su hueco y que conserv
 import re
 import sys
 
-LETRAS = set("áéíóúÁÉÍÓÚñÑüÜ¿¡")
+LETRAS = set("áéíóúÁÉÍÓÚñÑüÜ¿¡àâêôãõçÀÂÊÔÃÕÇ")   # las de lang/letras.txt
 SIMBOLOS = set("　、。・…～ー―‐「」『』【】（）［］〈〉《》“”‘’○●◎△▲▽▼□■◇◆☆★♪♭♯※→←↑↓⇒×÷±≠≦≧∞♂♀°′″℃￥＄％＃＆＊＠§")
 FORMATO = re.compile(r"%[-+ 0#]*\d*(?:\.\d+)?[hl]*[dsuxXfcp%]")
 

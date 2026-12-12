@@ -169,12 +169,32 @@ static void accent(const tex *t, cell c, const mark *m) {
     merge(t, c, &m->px[0][0], m->w, m->h, dx, dy);
 }
 
-enum { ACUTE = 1, TILDE, DIAER, ROT, DOTLESS = 0x10 };
+/* Pone la marca bajo la letra, pegada a su última fila de cuerpo (la cedilla). Si no cabe abajo,
+ * la letra sube lo que deje libre encima. */
+static void under(const tex *t, cell c, const mark *m) {
+    int x0, y0, x1, y1, last = -1;
+    if (!bbox(t, c, &x0, &y0, &x1, &y1)) return;
+    for (int r = 0; r < t->ch; r++) if (has_body(t, c[r])) last = r;
+    int up = last + m->h - t->ch;
+    if (up > y0) up = y0;
+    if (up > 0) {
+        memmove(c[0], c[up], (size_t)(t->ch - up) * MW);
+        for (int r = t->ch - up; r < t->ch; r++) memset(c[r], t->bg, MW);
+        last -= up;
+    }
+    merge(t, c, &m->px[0][0], m->w, m->h, (x0 + x1 + 1 - m->w) / 2, last);
+}
+
+enum { ACUTE = 1, TILDE, DIAER, ROT, GRAVE, CIRC, CEDIL, DOTLESS = 0x10 };
 static const struct { uint32_t cp; char base; int how; } RECIPES[] = {
     { 0xE1, 'a', ACUTE }, { 0xE9, 'e', ACUTE }, { 0xED, 'i', ACUTE | DOTLESS }, { 0xF3, 'o', ACUTE }, { 0xFA, 'u', ACUTE },
     { 0xC1, 'A', ACUTE }, { 0xC9, 'E', ACUTE }, { 0xCD, 'I', ACUTE }, { 0xD3, 'O', ACUTE }, { 0xDA, 'U', ACUTE },
     { 0xF1, 'n', TILDE }, { 0xD1, 'N', TILDE }, { 0xFC, 'u', DIAER }, { 0xDC, 'U', DIAER },
     { 0xBF, '?', ROT }, { 0xA1, '!', ROT },
+    /* portugués */
+    { 0xE0, 'a', GRAVE }, { 0xE2, 'a', CIRC }, { 0xEA, 'e', CIRC }, { 0xF4, 'o', CIRC }, { 0xE3, 'a', TILDE }, { 0xF5, 'o', TILDE },
+    { 0xE7, 'c', CEDIL }, { 0xC0, 'A', GRAVE }, { 0xC2, 'A', CIRC }, { 0xCA, 'E', CIRC }, { 0xD4, 'O', CIRC }, { 0xC3, 'A', TILDE },
+    { 0xD5, 'O', TILDE }, { 0xC7, 'C', CEDIL },
 };
 
 int lang_font_compose(uint8_t *px, int w, int h, int cw, int ch, const uint8_t alpha[16], const uint8_t gray[16],
@@ -186,10 +206,16 @@ int lang_font_compose(uint8_t *px, int w, int h, int cw, int ch, const uint8_t a
     /* las marcas: el acento, un trazo diagonal dibujado («`» es una raya en estas fuentes); la tilde,
      * «~»; la diéresis, dos «.» juntos */
     cell c;
-    mark acute, tilde, dot, diaer;
-    static const char *const ACUTE_ROWS[] = { ".#", "#." };
+    mark acute, grave, circ, cedil, tilde, dot, diaer;
+    static const char *const ACUTE_ROWS[] = { ".#", "#." }, *const GRAVE_ROWS[] = { "#.", ".#" };
+    static const char *const CIRC_ROWS[] = { ".#.", "#.#" }, *const CEDIL_ROWS[] = { "#.", ".#", "#." };
+    static const char *const CEDIL_SMALL[] = { ".#", "#." };
     static const char *const TILDE_ROWS[] = { ".#.#", "#.#." }, *const DIAER_ROWS[] = { "#.#" };
     drawn(&t, ACUTE_ROWS, 2, &acute);
+    drawn(&t, GRAVE_ROWS, 2, &grave);
+    drawn(&t, CIRC_ROWS, 2, &circ);
+    if (cw < 8) drawn(&t, CEDIL_SMALL, 2, &cedil);
+    else drawn(&t, CEDIL_ROWS, 3, &cedil);
     get(&t, '~', c); cut(&t, c, &tilde);
     get(&t, '.', c); cut(&t, c, &dot);
     if (cw < 8) {   /* en font12dot «~» también es una raya y el punto queda bajo: se dibujan */
@@ -218,6 +244,9 @@ int lang_font_compose(uint8_t *px, int w, int h, int cw, int ch, const uint8_t a
         case ACUTE: accent(&t, c, &acute); break;
         case TILDE: accent(&t, c, &tilde); break;
         case DIAER: accent(&t, c, &diaer); break;
+        case GRAVE: accent(&t, c, &grave); break;
+        case CIRC: accent(&t, c, &circ); break;
+        case CEDIL: under(&t, c, &cedil); break;
         case ROT: rot180(&t, c); break;
         }
         put(&t, letters->byte[i], c);
