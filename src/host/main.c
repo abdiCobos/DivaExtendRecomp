@@ -33,6 +33,8 @@
 #include <psprecomp/port.h>
 #ifdef _WIN32
 #include <shellapi.h>
+#else
+#include <SDL3/SDL.h>
 #endif
 
 #include "audio_out.h"
@@ -210,7 +212,33 @@ static void auto_press(ULONGLONG elapsed_ms) {
  * rápido. Sirve para saltar logos, avisos y cargas. DIVAEX_TURBO=1 lo deja fijo,
  * para las pruebas sin manos. */
 #define TURBO_FACTOR 4.0
-static int g_turbo_on, g_turbo_fixed;
+static int g_turbo_fixed;
+/* FPS del monitor en las canciones (60fps = 2; DIVAEX_HZ=<n> lo fija a n Hz): el refresco sube. Notas, baile y vídeo siguen
+ * el reloj real, así que solo hay más imágenes. Hay canción mientras el juicio de notas corre desde
+ * SONG_PLAYING_RA; en la pausa no corre, y en el final y los resultados (que van por fotogramas) viene de otro sitio. */
+#define SONG_GONE_MS 200
+static double g_song_hz;           /* > 0: fijo (DIVAEX_HZ); 0: no */
+static int g_song_hz_monitor;      /* 60fps = 2: el del monitor donde está la ventana, leído al empezar cada canción */
+static volatile ULONGLONG g_song_frame_ms;
+
+/* Frecuencia del monitor que tiene la ventana del juego, o 0 si no se sabe. */
+static double monitor_hz(void) {
+    void *win = psp_window_handle();
+    if (!win) return 0.0;
+#ifdef _WIN32
+    MONITORINFOEXW mi = { .cbSize = sizeof mi };
+    DEVMODEW dm = { .dmSize = sizeof dm };
+    if (GetMonitorInfoW(MonitorFromWindow((HWND)win, MONITOR_DEFAULTTOPRIMARY), (MONITORINFO *)&mi) &&
+        EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+        return (double)dm.dmDisplayFrequency;
+    return 0.0;
+#else
+    /* shortcut: se llama desde el hilo vigilante y SDL pide el principal para el vídeo; solo lee lo que SDL
+     * ya guarda del modo actual. Si da problemas, leerlo en el hilo de la ventana. */
+    const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow((SDL_Window *)win));
+    return m && m->refresh_rate > 1.0f ? (double)m->refresh_rate : 0.0;
+#endif
+}
 
 static void turbo_poll(void) {
     /* DIVAEX_TURBO_AT=<desde ms>,<hasta ms>: turbo solo en ese intervalo (prueba de soltar Tab). */
@@ -230,10 +258,21 @@ static void turbo_poll(void) {
 #else
     const int tab = 0;   /* shortcut: Tab no acelera fuera de Windows; leerlo de SDL si hace falta */
 #endif
-    const int want = g_turbo_fixed || (window && t >= from && t < to) || tab;
-    if (want == g_turbo_on) return;
-    g_turbo_on = want;
-    psp_display_set_refresh_rate(want ? ORIGINAL_REFRESH_HZ * TURBO_FACTOR : ORIGINAL_REFRESH_HZ);
+    const int turbo = g_turbo_fixed || (window && t >= from && t < to) || tab;
+    const int song = (g_song_hz > 0.0 || g_song_hz_monitor) && GetTickCount64() - g_song_frame_ms < SONG_GONE_MS;
+    static int was_song;
+    static double song_hz;
+    if (song && !was_song) {
+        song_hz = g_song_hz > 0.0 ? g_song_hz : monitor_hz();
+        if (song_hz < ORIGINAL_REFRESH_HZ + 1.0) song_hz = ORIGINAL_REFRESH_HZ;   /* un monitor de 60 Hz: nada que ganar */
+    }
+    was_song = song;
+    const double hz = turbo ? ORIGINAL_REFRESH_HZ * TURBO_FACTOR : song ? song_hz : ORIGINAL_REFRESH_HZ;
+    static double now_hz = ORIGINAL_REFRESH_HZ;
+    if (hz == now_hz) return;
+    now_hz = hz;
+    psp_display_set_refresh_rate(hz);
+    fprintf(stderr, "[hz] %.2f (t=%llums)\n", hz, (unsigned long long)t);
 }
 
 /* Hooks en el código del juego (allegrexrecomp emit --hook <addr>), ver scripts/regen.ps1. */
@@ -245,6 +284,7 @@ static void guest_str(uint32_t addr, char *out, size_t n) {
 }
 
 #define SONG_FRAME_HOOK 0x089BC2DCu   /* juicio de notas */
+#define SONG_PLAYING_RA 0x08902F14u   /* su llamada desde 0x08902F0C: la canción está sonando */
 #define PAD_HOOK        0x08A9C870u   /* lector del mando de Alchemy */
 #define CRI_ERROR_HOOK  0x08B93CFCu   /* informe de errores de CRI: (mensaje, argumento) */
 #define CRI_ERROR2_HOOK 0x08B93C7Cu   /* segundo informe de errores de CRI: (mensaje) */
@@ -297,7 +337,13 @@ static void trace_hook(uint32_t addr) {
 void psp_game_hook(uint32_t addr) {
     /* Juicio de notas: corre en cada frame de una canción y en ningún menú. El mezclador
      * solo recorta el retraso acumulado por un tirón mientras sabe que hay canción. */
-    if (addr == SONG_FRAME_HOOK) { audio_out_song_frame(); return; }
+    if (addr == SONG_FRAME_HOOK) {
+        /* Desde 0x08902F0C mientras suena la canción; al acabar o perder, y en los resultados (que cuentan
+         * por fotogramas), desde 0x08902564. */
+        if (psp_cpu.r[PSP_REG_RA] == SONG_PLAYING_RA) g_song_frame_ms = GetTickCount64();
+        audio_out_song_frame();
+        return;
+    }
     if (addr == FPS60_HOOK) { if (g_60fps) psp_cpu.r[PSP_REG_A0] = 1; return; }
     if (addr == SONG37_HOOK) {
         if (psp_read32(SONG37_AT) == SONG37_PATCHED) {   /* a0 vuelve a ser el valor leído en 0x08912730 */
@@ -612,7 +658,10 @@ static int divaex_main(int argc, char **argv) {
     const char *renderer = getenv("DIVAEX_RENDERER");
     if (renderer) g_settings.software = !strcmp(renderer, "software");
     if (getenv("DIVAEX_SCALE")) g_settings.scale = atoi(getenv("DIVAEX_SCALE"));
-    g_60fps = getenv("DIVAEX_60FPS") ? strcmp(getenv("DIVAEX_60FPS"), "0") != 0 : g_settings.fps60;
+    const int fps_mode = getenv("DIVAEX_60FPS") ? atoi(getenv("DIVAEX_60FPS")) : g_settings.fps60;   /* 0 30, 1 60, 2 monitor */
+    g_60fps = fps_mode != 0;
+    g_song_hz_monitor = fps_mode == 2;
+    if (getenv("DIVAEX_HZ") && g_60fps) g_song_hz = atof(getenv("DIVAEX_HZ"));   /* sin 60 FPS el juego espera dos vblanks */
     if (!g_settings.software) {
         psp_render_gl_set_scale(g_settings.scale);
         psp_render_gl_set_present_filter(g_settings.smooth);

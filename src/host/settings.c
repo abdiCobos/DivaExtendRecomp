@@ -56,7 +56,8 @@ void settings_save(const char *data_dir) {
         "volumen = %d\n"
         "# Sincronizar con el monitor (VSync): 1 sí (sin cortes en la imagen), 0 no.\n"
         "vsync = %d\n"
-        "# 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la gráfica): 1 sí, 0 no.\n"
+        "# FPS: 0 = 30 (como la PSP); 1 = 60 (experimental; casi duplica el trabajo de la gráfica);\n"
+        "# 2 = 60, y en las canciones los del monitor (120, 144...; aún más trabajo).\n"
         "60fps = %d\n"
         "# Filtro de texturas (solo OpenGL): juego (el que pide el juego, como la PSP), suave o pixel.\n"
         "texturas = %s\n"
@@ -104,7 +105,7 @@ static void apply(const char *key, const char *val) {
     else if (!strcmp(key, "mostrar_fps")) g_settings.show_fps = atoi(val) != 0;
     else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
     else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
-    else if (!strcmp(key, "60fps")) g_settings.fps60 = atoi(val) != 0;
+    else if (!strcmp(key, "60fps")) g_settings.fps60 = clampi(atoi(val), 0, 2);
     else if (!strcmp(key, "pantalla_ancha")) g_settings.wide = atoi(val) != 0;
     else if (!strcmp(key, "texturas")) g_settings.tex_filter = !strcmp(val, "suave") ? 1 : !strcmp(val, "pixel") ? 2 : 0;
     else if (!strcmp(key, "anisotropico")) {   /* una potencia de 2 hasta 16; lo demás, el escalón de abajo */

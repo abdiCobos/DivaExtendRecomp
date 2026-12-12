@@ -13,7 +13,7 @@ typedef struct {
     int show_fps;      /* contador de FPS */
     int volume;        /* 0..100 */
     int vsync;         /* presentar al ritmo del monitor (sin cortes en pantalla completa) */
-    int fps60;         /* 60 FPS en vez de 30 (experimental; casi duplica el trabajo de la GPU) */
+    int fps60;         /* 0 = 30 FPS, 1 = 60 (experimental), 2 = 60 y en las canciones los Hz del monitor */
     int tex_filter;    /* texturas: 0 como el juego, 1 suaves (lineal), 2 píxel nítido (solo OpenGL) */
     int aniso;         /* filtrado anisotrópico: 0 no, o 2, 4, 8, 16 (solo OpenGL) */
     int wide;          /* pantalla ancha (experimental): la imagen sigue la forma de la ventana (solo OpenGL) */
