@@ -1404,3 +1404,4 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
   - **Interfaz en japonés:** `idioma` vacío significa «japonés elegido» solo con el juego preparado. Sin preparar, el launcher usa el idioma de Windows (lo que antes hacía «Preparar juego» la primera vez, que se quita para respetar una elección hecha antes).
   - **«Idioma»:** también lista los idiomas incluidos aún sin armar (`lang\*.txt`, con su «nombre =»). «Preparar juego» o JUGAR los arman.
 - **Probado** con una copia de esa carpeta y el paquete 0.10.1: aparece «¿QUÉ HAY DE NUEVO?», la interfaz sale en español y se puede elegir «Português (Brasil)» antes de preparar.
+- **Confirmado por el usuario (2026-12-12):** actualizó su carpeta real de 0.10 a 0.10.1 desde el launcher y todo salió bien (novedades, interfaz en español, idiomas elegibles).
