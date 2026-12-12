@@ -1353,3 +1353,39 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **«GAME DATA INSTALL»** del título empieza en el borde izquierdo, pero su centro pasa de `BOTTOM_LEFT_END`, así que iba a la derecha, encima del copyright. Ahora lo que empieza en el borde izquierdo abajo se queda a la izquierda, como en la PSP (comprobado con la pantalla ancha apagada).
 - **Se quedan como estaban:** las pantallas con un fondo de imagen entera (diálogos de partida nueva, cargas) siguen en 16:9 con los lados difuminados; ya era así antes del cambio. El destello blanco al entrar en la habitación de Miku también sale sin pantalla ancha: es del juego.
 - **`DIVAEX_TRACE_MS`** acepta varios momentos separados por comas, y cada traza abarca dos *flips*, porque el título se dibuja en dos.
+
+## 2026-12-09: más de 60 FPS en las canciones (C3, prototipo `DIVAEX_HZ`)
+
+- **Origen:** en el issue 2 un usuario contó que con Tab (avance rápido) ve 144 FPS en las canciones sin que cambie el ritmo. **Comprobado:** con el turbo la canción va a su velocidad (mismas notas en los mismos segundos y se pierde a la vez) y el juego dibuja 240 imágenes por segundo. Las canciones siguen el reloj real; los menús, los logos y las cargas, los fotogramas.
+- **Prototipo:** `DIVAEX_HZ=<n>` (solo con 60 FPS) sube el refresco a n Hz mientras suena una canción. La canción se reconoce por el juicio de notas llamado desde `0x08902F0C` (dirección de retorno `0x08902F14`). El mismo juicio sigue corriendo al perder y en los resultados, pero desde `0x08902564`; la primera versión contaba las dos llamadas y los resultados contaban 2,4 veces más rápido.
+- **Medido a 144 Hz** (*ねこみみスイッチ* NORMAL, sin pulsar): 144 imágenes por segundo en la canción, notas en su sitio, vuelve a 59,94 al pausar (el juicio no se llama en la pausa) y al perder.
+- **Dato de paso:** en Extend nadie llama a `psp_render_gl_song_frame`, así que `g_song_frames` del renderizador siempre vale 0. Las reglas de pantalla ancha "solo en una canción" del port del primer DIVA nunca se aplican aquí.
+- **Falta:** el juicio jugando de verdad, acabar una canción, el Chance Time y la opción en el launcher con la frecuencia del monitor.
+
+## 2026-12-12: FPS del monitor en las canciones (C3, opción)
+
+- **`60fps = 2`** en `settings.ini` (`DIVAEX_60FPS=2` en las pruebas): 60 FPS en los menús y, al empezar cada canción, los Hz del monitor que tiene la ventana. Windows los lee con `EnumDisplaySettings`; Linux, con `SDL_GetCurrentDisplayMode`. Un monitor de 60 Hz no cambia nada. `DIVAEX_HZ` sigue fijando un valor para las pruebas.
+- **Launcher:** un selector «FPS» sustituye al interruptor «60 FPS»: «30 (como la PSP)», «60» y «60 · 144 en canciones» (los Hz de su monitor; solo con más de 60 Hz). Primero fue un tercer paso del mismo interruptor, pero marcar varias veces la misma casilla confundía. Para que quepa, las filas del panel pasan de 36 a 34 px y el panel crece 16 px.
+- **Compatibilidad:** un juego o launcher anterior lee `60fps = 2` como 60 FPS.
+- **Probado** en un monitor de 144 Hz, con VSync y el contador: 144 en la canción, 60 en la selección y al perder; ~144 imágenes por segundo. `ctest` pasa (7 pruebas) y la versión de Linux compila. El usuario lo probó jugando *ねこみみスイッチ*: marca 144 y se nota.
+
+## 2026-12-12: «¿Qué hay de nuevo?» en el launcher
+
+- **Qué hace:** la primera vez que se abre una versión nueva del launcher, aparece en la barra de arriba un botón turquesa «¿Qué hay de nuevo?» («What's new?»). Lleva a la página de esa versión en GitHub (`releases/tag/v<versión>`). Se va solo a los 30 segundos (no mientras el ratón esté encima) o al pulsarlo. Si también hay una actualización pendiente, va a la izquierda de «Actualizar a…».
+- **Cómo sabe que es nueva:** `game\data\launcher\version.txt` guarda la última versión abierta. Si no existe (la primera versión que lo trae), cuenta como actualización solo si el juego ya estaba preparado; en una instalación nueva no sale. La carpeta de desarrollo (`dev`) no lo usa.
+- **Probado** con `--shot … novedades` y `novedades-actualizar`. La decisión por `version.txt` solo actúa en un paquete, así que no se ha probado aún con uno real.
+
+## 2026-12-12: portugués de Brasil (pt-BR)
+
+- **Tablas:** `lang/pt-BR.txt` (las 2595 direcciones de `lang/en.txt`, `nombre = Português (Brasil)`) y `lang/pt-BR_imagenes.txt` (las 251 líneas del español, con PONTOS, CONQUISTA, PERSONAGEM PADRÃO…; los textos alineados a la derecha o centrados con su x recalculada). Glosario con columna pt-BR.
+- **Cómo se tradujo:** desde el japonés y el inglés, con el español de guía, por lotes de 100 con Command Code (`qwen3.7-plus`). Claude revisó la salida: 12 frases no cabían, llevaban `%` suelto (riesgo de formato de `printf`: se usa `％`) o vinieron cortadas, y se corrigieron a mano. Ojo: `docs/plan.md` (B3) decía que la traducción no se delega porque envía texto del juego fuera del equipo; aquí sí se envió (frases sueltas de interfaz, a un modelo de pago).
+- **Fuente:** 14 letras nuevas en `lang/letras.txt` (B6–C3: à â ê ô ã õ ç À Â Ê Ô Ã Õ Ç). `src/lang/font.c` añade el acento grave y el circunflejo dibujados, la tilde sobre vocales y la cedilla, pegada bajo la última fila de cuerpo (la letra sube si no cabe). Revisado ampliado en font01 y font12dot_01. Como cambia `letras.txt`, el español y el inglés se rehacen solos al pulsar JUGAR.
+- **Launcher:** el idioma se descubre solo (`lang\*.txt`), así que `--prepare` ya lo arma. La primera vez, Windows en portugués elige pt-BR (en Linux, `LANG=pt*`); `divaex lang pt-BR` y `idioma = pt-BR` en `settings.ini` funcionan sin cambios en el host.
+- **Probado:** `--lang-build pt-BR` (2595 frases, 30 letras, 68 imágenes, sin avisos) y el juego con `DIVAEX_AUTO` sobre una copia de la partida: aviso de autoguardado, título, Jogo de Ritmo, Jogo Livre y selección de canción en portugués, con «Não», «Padrão» y «mídia» bien dibujadas. `ctest` pasa. Falta la revisión pantalla por pantalla (B3.7) y compilar `divaex` en Linux.
+
+## 2026-12-12: el launcher en japonés y en portugués
+
+- **Qué cambia:** la interfaz del launcher sigue al idioma elegido para el juego: el japonés original la pone en japonés; el español, el inglés y el portugués de Brasil, en el suyo. Con una traducción de terceros se usa el idioma de Windows (y si no es ninguno de los cuatro, inglés). Antes solo había español e inglés.
+- **Dónde:** las tablas pasan de `launcher.c` a `src/launcher/ui_textos.h` (inglés) más `ui_ja.inc` y `ui_pt.inc`. Las 196 frases se tradujeron con Command Code (`qwen3.7-plus`) y se revisaron a mano. Si a un idioma le falta una frase, sale en inglés.
+- **Test nuevo `ui` (ctest):** comprueba que cada traducción conserva los `%s`, `%d`… y los saltos de línea de su clave (uno de más rompería el `printf`), y que el japonés y el portugués traducen todas las claves.
+- **Revisado con capturas** de la pantalla principal y del panel de controles en los dos idiomas nuevos. «Tela de carregamento aleatória» no cabía y se acortó a «Carregamento aleatório».

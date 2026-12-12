@@ -20,9 +20,9 @@
   <a href="README.md">English</a> · <b>Español</b>
 </p>
 
-Recompilación estática de *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) a un programa nativo para **Windows**, que se juega en **japonés, español de México o inglés**. Android y Linux vendrán después.
+Recompilación estática de *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) a un programa nativo para **Windows**, que se juega en **japonés, español de México, inglés o portugués de Brasil**. Android y Linux vendrán después.
 
-> **Estado: ya se juega en Windows, en pruebas.** Funcionan las canciones, los menús, las partidas guardadas, el Cuarto DIVA, la tienda, el modo Edición y los DLC, a los 30 FPS originales o a 60 opcionales, incluso con una gráfica integrada. La interfaz, la fuente y las imágenes con texto están traducidas al español de México y al inglés. El launcher toma tu ISO, descarga pspdecrypt y el compilador Zig de sus sitios oficiales y compila el juego en tu equipo. El avance se anota en [`docs/progreso.md`](docs/progreso.md).
+> **Estado: ya se juega en Windows, en pruebas.** Funcionan las canciones, los menús, las partidas guardadas, el Cuarto DIVA, la tienda, el modo Edición y los DLC, a los 30 FPS originales o a 60 opcionales, incluso con una gráfica integrada. La interfaz, la fuente y las imágenes con texto están traducidas al español de México, al inglés y al portugués de Brasil. El launcher toma tu ISO, descarga pspdecrypt y el compilador Zig de sus sitios oficiales y compila el juego en tu equipo. El avance se anota en [`docs/progreso.md`](docs/progreso.md).
 
 ## Necesitas tu propia copia del juego
 
@@ -36,17 +36,23 @@ Requisitos: Windows 10 u 11 de 64 bits, una gráfica con OpenGL 3.3 (vale una in
 
 1. Consigue el paquete (`DivaExtendRecomp-<versión>.zip`, unos 3 MB) en [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases) o ármalo tú (ver abajo). Descomprímelo donde quieras.
 2. Abre `DivaExtendRecomp.exe`, pulsa **Elegir ISO** y elige tu ISO.
-3. Pulsa **Preparar juego**. Se hace una sola vez y tarda unos 5 minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C, lo compila con [Zig](https://ziglang.org) y arma las versiones en español y en inglés. Las dos herramientas se descargan de sus sitios oficiales y se comprueban con su huella SHA256.
+3. Pulsa **Preparar juego**. Se hace una sola vez y tarda unos 5 minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C, lo compila con [Zig](https://ziglang.org) y arma las versiones en español, inglés y portugués. Las dos herramientas se descargan de sus sitios oficiales y se comprueban con su huella SHA256.
 4. Pulsa **JUGAR**.
 
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation (DS4/DualSense), Nintendo y otros funcionan solos. Teclas y botones se cambian en el panel **Controles** del launcher. El launcher también se usa con el mando (cruceta o stick para moverte, A/Cruz para elegir, B/Círculo para volver, Start para jugar) o con las flechas e Intro. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
 
 **Actualizaciones:** desde la 0.4, el launcher consulta GitHub al abrirse. Si hay una versión nueva, muestra el botón **Actualizar a …**, que la descarga, comprueba su SHA256, la instala y reinicia el launcher. Tu juego, tus partidas y tus opciones se conservan.
 
+**¿Un antivirus lo marca?** En VirusTotal, 1 de 68 motores (Tamiza) marca el paquete como «Banker.Chepro». Es un falso positivo: el resto lo da por limpio. Las heurísticas desconfían de un `.exe` sin firma digital que descarga archivos (Zig, FFmpeg, las actualizaciones) y se reemplaza a sí mismo al actualizarse, que es justo lo que hace el launcher. Todo el código está en este repositorio, y el paquete se compila con un script público. Para comprobar que tu copia es la oficial, compara su huella con la que GitHub muestra junto al archivo en [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases):
+
+```powershell
+Get-FileHash DivaExtendRecomp-<versión>.zip -Algorithm SHA256
+```
+
 En el launcher también hay:
-- **Idioma:** Español (México), English o el japonés original. La primera vez elige el idioma de Windows, y el propio launcher lo sigue. También se puede añadir una traducción hecha por otros: arrastra su parche `.xdelta` o su ISO traducida a la ventana.
+- **Idioma:** Español (México), English, Português (Brasil) o el japonés original. La primera vez elige el idioma de Windows, y el propio launcher lo sigue. También se puede añadir una traducción hecha por otros: arrastra su parche `.xdelta` o su ISO traducida a la ventana.
 - **DLC:** añade paquetes `.EDAT` (carpetas o `.zip`) y luego impórtalos en el juego: Opciones → Importar cont. adic.
-- 60 FPS (experimental), VSync, resolución 1x–8x, pantalla completa y volumen.
+- 60 FPS (experimental; en las canciones, también los Hz de tu monitor: 120, 144…), VSync, resolución 1x–8x, pantalla completa y volumen.
 
 Tus partidas están en `game\data\ms\PSP\SAVEDATA` (botón **Partidas**).
 

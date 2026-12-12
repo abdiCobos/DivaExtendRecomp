@@ -89,208 +89,31 @@ static int find_root(void) {
     return 0;
 }
 
-/* La interfaz del launcher en inglés . */
-static const wchar_t *const UI_EN[][2] = {
-    { L"¡A cantar! El juego está en marcha.", L"Let's sing! The game is running." },
-    { L"El juego ya está en marcha.", L"The game is already running." },
-    { L"No se pudo iniciar el juego.", L"The game could not be started." },
-    { L"Aquí verás el progreso al preparar el juego.", L"Progress shows up here while the game is prepared." },
-    { L"Después de jugar, aquí aparece lo que escribió el juego.", L"After playing, the game's own log shows up here." },
-    { L"Ventana", L"Window" },
-    { L"Sin bordes", L"Borderless" },
-    { L"Pantalla completa", L"Fullscreen" },
-    { L"Software (sin GPU)", L"Software (no GPU)" },
-    { L"Japonés (original)", L"Japanese (original)" },
-    { L"Gráficos", L"Graphics" },
-    { L"Resolución", L"Resolution" },
-    { L"Idioma", L"Language" },
-    { L"Pantalla", L"Display" },
-    { L"Preparar juego", L"Prepare Game" },
-    { L"Elegir ISO", L"Choose ISO" },
-    { L"Partidas", L"Saves" },
-    { L"Cerrar", L"Close" },
-    { L"Ocultar", L"Hide" },
-    { L"Registro", L"Log" },
-    { L"Suavizado", L"Smoothing" },
-    { L"Mostrar FPS", L"Show FPS" },
-    { L"Texturas", L"Textures" },
-    { L"Como el juego", L"As the game" },
-    { L"Suaves", L"Smooth" },
-    { L"Píxel nítido", L"Sharp pixels" },
-    { L"Anisotrópico", L"Anisotropic" },
-    { L"Pantalla ancha", L"Widescreen" },
-    { L"Volumen", L"Volume" },
-    { L"Preparada", L"Ready" },
-    { L"Elige tu ISO para empezar", L"Choose your ISO to begin" },
-    { L"Opciones", L"Options" },
-    { L"Al elegir tu ISO se mostrará su arte", L"Your ISO's artwork appears once you choose it" },
-    { L"DLC y contenido extra", L"DLC and extra content" },
-    { L"Arrastra aquí carpetas o .zip con archivos .EDAT. Nada se descarga ni se sube.", L"Drop folders or .zip files with .EDAT files here. Nothing is downloaded or uploaded." },
-    { L"Añadir .zip…", L"Add .zip…" },
-    { L"Añadir carpeta…", L"Add folder…" },
-    { L"Añadiendo el paquete… (copia los archivos a tu biblioteca)", L"Adding the pack… (copying the files to your library)" },
-    { L"Canciones", L"Songs" },
-    { L"Módulos", L"Modules" },
-    { L"Cuarto", L"Room" },
-    { L"Otros", L"Other" },
-    { L"Quitar paquete", L"Remove pack" },
-    { L"Nada aquí todavía.", L"Nothing here yet." },
-    { L"Después de activar o desactivar algo, en el juego: Opciones → Importar cont. adic. (en japonés, 追加データインポート). "
-      L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse.",
-      L"After turning something on or off, in the game: Options → Import Additional Data (in Japanese, 追加データインポート). "
-      L"Anything the game can't find just sends you back to the list; it won't crash." },
-    { L"No se pudo añadir.", L"Could not add it." },
-    { L"Elige un paquete de DLC", L"Choose a DLC pack" },
-    { L"Elige una carpeta con archivos .EDAT", L"Choose a folder with .EDAT files" },
-    { L"%s %s (%c/%03d). Para que el juego lo note: Opciones → Importar cont. adic. (en japonés, 追加データインポート).", L"%s %s (%c/%03d). For the game to see it: Options → Import Additional Data (in Japanese, 追加データインポート)." },
-    { L"Desactivado:", L"Turned off:" },
-    { L"Activado:", L"Turned on:" },
-    { L"¿Quitar el paquete «%s»? Sus archivos van a la papelera.", L"Remove the pack \"%s\"? Its files go to the Recycle Bin." },
-    { L"Paquete «%s» quitado.", L"Pack \"%s\" removed." },
-    { L"Instalando la traducción... (unos minutos, no cierres el launcher)", L"Installing the translation... (a few minutes, keep the launcher open)" },
-    { L"Elige tu ISO de Project DIVA extend", L"Choose your Project DIVA extend ISO" },
-    { L"ISO elegida. Pulsa «Preparar juego» (unos minutos, solo la primera vez).", L"ISO chosen. Click \"Prepare Game\" (a few minutes, first time only)." },
-    { L"Preparando... no cierres el launcher.", L"Preparing... keep the launcher open." },
-    { L"Traducción instalada y elegida en «Idioma». ¡Pulsa JUGAR!", L"Translation installed and chosen under \"Language\". Click PLAY!" },
-    { L"No se pudo instalar la traducción: mira el registro.", L"The translation could not be installed: check the log." },
-    { L"¡Listo! Tu juego está preparado. Pulsa JUGAR.", L"Done! Your game is ready. Click PLAY." },
-    { L"La preparación falló: mira el registro.", L"Preparing failed: check the log." },
-    { L"Se está preparando el juego. ¿Salir de todos modos?", L"The game is being prepared. Quit anyway?" },
-    { L"Tu juego está preparado. ¡Pulsa JUGAR!", L"Your game is ready. Click PLAY!" },
-    { L"Elige tu ISO para empezar.", L"Choose your ISO to begin." },
-    { L"\x25B6  JUGAR", L"\x25B6  PLAY" },
-    /* el registro (logf_ traduce su formato) */
-    { L"  verificando... %d%%", L"  verifying... %d%%" },
-    { L"  %u reubicaciones aplicadas, imagen de %u bytes", L"  %u relocations applied, %u-byte image" },
-    { L"  no se pudo ejecutar: %s", L"  could not run: %s" },
-    { L"  descargando %s ...", L"  downloading %s ..." },
-    { L"ERROR: no se pudo descargar (¿hay internet?).", L"ERROR: the download failed (is there an internet connection?)." },
-    { L"ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa.", L"ERROR: the downloaded file is not the expected one (different SHA256); it is not used." },
-    { L"ERROR: falta sdk\\hooks.txt.", L"ERROR: sdk\\hooks.txt is missing." },
-    { L"ERROR: no hay C generado en build\\generated.", L"ERROR: there is no generated C in build\\generated." },
-    { L"ERROR: no se pudo ejecutar Zig.", L"ERROR: Zig could not be run." },
-    { L"  compilando... %d%% (%d de %d)", L"  compiling... %d%% (%d of %d)" },
-    { L"ERROR: falló la compilación de %s.", L"ERROR: compiling %s failed." },
-    { L"  enlazando...", L"  linking..." },
-    { L"[1/6] Verificando la ISO (SHA1)...", L"[1/6] Checking the ISO (SHA1)..." },
-    { L"ERROR: no se pudo leer la ISO.", L"ERROR: the ISO could not be read." },
-    { L"ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.", L"ERROR: this ISO is not NPJH50465 v1.01 (SHA1 %s). The port only supports that version." },
-    { L"  ISO correcta (NPJH50465 v1.01).", L"  ISO OK (NPJH50465 v1.01)." },
-    { L"[2/6] Extrayendo la ISO en game\\jp...", L"[2/6] Extracting the ISO into game\\jp..." },
-    { L"ERROR: falló la extracción.", L"ERROR: extraction failed." },
-    { L"[3/6] Descifrando el EBOOT...", L"[3/6] Decrypting the EBOOT..." },
-    { L"ERROR: no se pudo descifrar el EBOOT.", L"ERROR: the EBOOT could not be decrypted." },
-    { L"[4/6] Reubicando el EBOOT en 0x08804000...", L"[4/6] Relocating the EBOOT to 0x08804000..." },
-    { L"ERROR: falló la reubicación.", L"ERROR: relocation failed." },
-    { L"[5/6] Generando el C del juego...", L"[5/6] Generating the game's C code..." },
-    { L"ERROR: falló la generación de C.", L"ERROR: generating the C code failed." },
-    { L"[6/6] Compilando el port (varios minutos la primera vez)...", L"[6/6] Compiling the port (several minutes the first time)..." },
-    { L"  primera vez: el compilador Zig (100 MB) se descarga de ziglang.org.", L"  first time: the Zig compiler (100 MB) is downloaded from ziglang.org." },
-    { L"ERROR: falló la compilación.", L"ERROR: compiling failed." },
-    { L"Idiomas incluidos (español e inglés)...", L"Built-in languages (English and Spanish)..." },
-    { L"Listo: el juego está preparado. Pulsa «Jugar».", L"Done: the game is ready. Click \"Play\"." },
-    { L"  dudoso (se deja el original): %s", L"  doubtful (the original is kept): %s" },
-    { L"  cambia: %s", L"  changes: %s" },
-    { L"[1/4] Usando la ISO traducida %s...", L"[1/4] Using the translated ISO %s..." },
-    { L"[1/4] Aplicando el parche %s a tu ISO japonesa...", L"[1/4] Applying the patch %s to your Japanese ISO..." },
-    { L"ERROR: falta xdelta3 en tools\\xdelta3.", L"ERROR: xdelta3 is missing from tools\\xdelta3." },
-    { L"ERROR: elige primero tu ISO japonesa («Elegir ISO»).", L"ERROR: choose your Japanese ISO first (\"Choose ISO\")." },
-    { L"ERROR: xdelta3 no pudo aplicar el parche.", L"ERROR: xdelta3 could not apply the patch." },
-    { L"ERROR: no se pudo verificar el resultado del parche.", L"ERROR: the patched result could not be verified." },
-    { L"  Aviso: %d bloques no cuadran: tu ISO no es exactamente la del autor del parche.", L"  Warning: %d blocks do not match: your ISO is not exactly the patch author's." },
-    { L"[2/4] Buscando qué archivos cambia la traducción...", L"[2/4] Finding which files the translation changes..." },
-    { L"ERROR: no se pudo leer la ISO parcheada.", L"ERROR: the patched ISO could not be read." },
-    { L"ERROR: el resultado no es una ISO válida o no cambia nada.", L"ERROR: the result is not a valid ISO or changes nothing." },
-    { L"ERROR: el EBOOT de la traducción sale dañado con tu ISO (el parche se hizo sobre otra copia).", L"ERROR: the translation's EBOOT comes out damaged with your ISO (the patch was made for another copy)." },
-    { L"  Usa la ISO traducida completa (arrástrala aquí) o el parche hecho para tu versión.", L"  Use the complete translated ISO (drop it here) or a patch made for your version." },
-    { L"[3/4] Preparando su EBOOT...", L"[3/4] Preparing its EBOOT..." },
-    { L"ERROR: falta el EBOOT japonés reubicado.", L"ERROR: the relocated Japanese EBOOT is missing." },
-    { L"ERROR: el EBOOT de la traducción va cifrado; todavía no se admite.", L"ERROR: the translation's EBOOT is encrypted; that is not supported yet." },
-    { L"ERROR: no se pudo reubicar el EBOOT de la traducción.", L"ERROR: the translation's EBOOT could not be relocated." },
-    { L"[4/4] Enlazando el resto del disco (sin copiar)...", L"[4/4] Linking the rest of the disc (no copies)..." },
-    { L"Listo: %d archivos traducidos. Idioma elegido: %s.", L"Done: %d translated files. Language chosen: %s." },
-    { L"  línea %d: no es «dirección = texto».", L"  line %d: not \"address = text\"." },
-    { L"  línea %d: %08X no es el comienzo de una frase del EBOOT.", L"  line %d: %08X is not the start of a sentence in the EBOOT." },
-    { L"  línea %d: %08X repetida.", L"  line %d: %08X repeated." },
-    { L"  línea %d: la letra U+%04X no está en letras.txt ni en Shift-JIS.", L"  line %d: the letter U+%04X is neither in letras.txt nor in Shift-JIS." },
-    { L"  línea %d: %08X no cabe (%u bytes en un hueco de %u).", L"  line %d: %08X does not fit (%u bytes in a %u-byte slot)." },
-    { L"ERROR: no se pudo cargar %s.", L"ERROR: %s could not be loaded." },
-    { L"ERROR: la fuente «%s» no está (GDI eligió «%s»).", L"ERROR: the font \"%s\" is missing (GDI chose \"%s\")." },
-    { L"  %s_imagenes.txt, línea %d: no es «archivo | x,y,ancho,alto | x,base | estilo | texto».", L"  %s_imagenes.txt, line %d: not \"file | x,y,width,height | x,base | style | text\"." },
-    { L"  línea %d: no se pudo leer %hs del CPK.", L"  line %d: %hs could not be read from the CPK." },
-    { L"ERROR: no se pudo leer %s.", L"ERROR: %s could not be read." },
-    { L"ERROR: no se pudo leer %hs del CPK.", L"ERROR: %hs could not be read from the CPK." },
-    { L"ERROR: no sé dibujar la letra U+%04X de letras.txt.", L"ERROR: cannot draw the letter U+%04X from letras.txt." },
-    { L"  imágenes: %d archivos con texto redibujado.", L"  pictures: %d files with redrawn text." },
-    { L"ERROR: no se pudo copiar %s.", L"ERROR: %s could not be copied." },
-    { L"ERROR: no se pudo escribir %hs.", L"ERROR: %hs could not be written." },
-    { L"ERROR: falta %s o lang\\letras.txt.", L"ERROR: %s or lang\\letras.txt is missing." },
-    { L"ERROR: falta el EBOOT japonés reubicado: prepara el juego primero.", L"ERROR: the relocated Japanese EBOOT is missing: prepare the game first." },
-    { L"ERROR: lang\\letras.txt está mal escrito.", L"ERROR: lang\\letras.txt is malformed." },
-    { L"ERROR: el EBOOT reubicado no es válido.", L"ERROR: the relocated EBOOT is not valid." },
-    { L"ERROR: no se pudo escribir %s.", L"ERROR: %s could not be written." },
-    { L"  fuente: %d letras nuevas en Diva2ExData.cpk...", L"  font: %d new letters in Diva2ExData.cpk..." },
-    { L"  Aviso: sin la fuente nueva, los acentos se verán como kana.", L"  Warning: without the new font, accents will show as kana." },
-    { L"Idioma %s: %d frases traducidas.", L"Language %s: %d translated sentences." },
-    { L"  idioma %s...", L"  language %s..." },
-    { L"%d idiomas rehechos.", L"%d languages rebuilt." },
-    { L"El runtime cambió con la actualización: volviendo a enlazar el juego...", L"The runtime changed with the update: relinking the game..." },
-    { L"Actualizando el juego al runtime nuevo (unos segundos)...", L"Updating the game to the new runtime (a few seconds)..." },
-    { L"Descargando FFmpeg para los vídeos del juego (77 MB, una sola vez)...", L"Downloading FFmpeg for the game's movies (77 MB, only once)..." },
-    { L"  FFmpeg para los vídeos (77 MB, LGPL) se descarga de GitHub (BtbN/FFmpeg-Builds).", L"  FFmpeg for the movies (77 MB, LGPL) is downloaded from GitHub (BtbN/FFmpeg-Builds)." },
-    { L"  Aviso: sin FFmpeg, los vídeos del juego se verán en negro. Se intentará otra vez al pulsar JUGAR.", L"  Warning: without FFmpeg the game's movies will be black. It will be tried again when you click PLAY." },
-    { L"No se pudo actualizar el juego: mira el registro o pulsa «Preparar juego».", L"The game could not be updated: check the log or click \"Prepare Game\"." },
-    { L"Hay una versión nueva (%s). ¿Descargarla e instalarla?\n\nEl launcher se reinicia al terminar. Tu juego, tus partidas y tus opciones se conservan.",
-      L"A new version is available (%s). Download and install it?\n\nThe launcher restarts when done. Your game, saves and options are kept." },
-    { L"Actualizar a %s", L"Update to %s" },
-    { L"Hay una versión nueva: pulsa «Actualizar».", L"A new version is available: click \"Update\"." },
-    { L"Actualizando el launcher... no lo cierres.", L"Updating the launcher... do not close it." },
-    { L"No se pudo actualizar: mira el registro.", L"The update failed: check the log." },
-    { L"Descargando %s...", L"Downloading %s..." },
-    { L"ERROR: la descarga no coincide con la huella de GitHub; no se instala.", L"ERROR: the download does not match GitHub's hash; it is not installed." },
-    { L"ERROR: el zip no trae DivaExtendRecomp.exe.", L"ERROR: the zip has no DivaExtendRecomp.exe." },
-    { L"ERROR: no se pudo apartar el launcher en uso.", L"ERROR: the running launcher could not be moved aside." },
-    { L"Instalada la versión %s. Reiniciando...", L"Version %s installed. Restarting..." },
-    { L"Cierra el juego antes de actualizar.", L"Close the game before updating." },
-    { L"Fondo", L"Background" },
-    { L"Portada del juego", L"Game cover art" },
-    { L"Pantalla de carga al azar", L"Random loading screen" },
-    { L"Pantalla de carga %d", L"Loading screen %d" },
-    { L"Tu juego ya está preparado y al día: no hace falta hacer nada.\n\n¿Prepararlo otra vez desde cero de todos modos? (Tarda unos minutos.)",
-      L"Your game is already prepared and up to date: nothing needs to be done.\n\nPrepare it again from scratch anyway? (It takes a few minutes.)" },
-    { L"Tu juego ya está preparado y al día. ¡Pulsa JUGAR!", L"Your game is prepared and up to date. Click PLAY!" },
-    /* controles */
-    { L"Controles", L"Controls" },
-    { L"Restablecer", L"Reset" },
-    { L"Elige una casilla y pulsa la tecla o el botón del mando que quieras. ◀ ▶ dan más opciones (L1 o L2…). Se guarda al momento.",
-      L"Pick a box and press the key or controller button you want. ◀ ▶ give more choices (L1 or L2…). Saved right away." },
-    { L"Botón de la PSP", L"PSP button" },
-    { L"Teclado", L"Keyboard" },
-    { L"Mando", L"Controller" },
-    { L"Pulsa una tecla… (Esc cancela)", L"Press a key… (Esc cancels)" },
-    { L"Pulsa un botón del mando…", L"Press a controller button…" },
-    { L"Mandos de Xbox, PlayStation, Nintendo y otros. Los botones van por su posición: Cruz / A es siempre el de abajo.",
-      L"Xbox, PlayStation, Nintendo and other controllers. Buttons go by position: Cross / A is always the bottom one." },
-    { L"Arriba", L"Up" }, { L"Derecha", L"Right" }, { L"Abajo", L"Down" }, { L"Izquierda", L"Left" },
-    { L"Cruz", L"Cross" }, { L"Círculo", L"Circle" }, { L"Cuadrado", L"Square" }, { L"Triángulo", L"Triangle" },
-    { L"Cruz / A", L"Cross / A" }, { L"Círculo / B", L"Circle / B" }, { L"Cuadrado / X", L"Square / X" }, { L"Triángulo / Y", L"Triangle / Y" },
-    { L"Cruceta arriba", L"D-pad up" }, { L"Cruceta derecha", L"D-pad right" }, { L"Cruceta abajo", L"D-pad down" }, { L"Cruceta izquierda", L"D-pad left" },
-    { L"L1 o L2 / LB o LT", L"L1 or L2 / LB or LT" }, { L"R1 o R2 / RB o RT", L"R1 or R2 / RB or RT" },
-    { L"Panel táctil", L"Touchpad" }, { L"Ninguno", L"None" }, { L"Personalizado", L"Custom" },
-};
+#include "ui_textos.h"
 
-/* La interfaz va en inglés salvo que el idioma del juego sea español o, con el japonés o una
- * traducción de terceros, que Windows esté en español. */
-static int g_ui_en;
+/* La interfaz sigue al idioma del juego: el japonés original en japonés, y español, inglés y portugués
+ * en el suyo. Con una traducción de terceros, el de Windows (y si no es ninguno de esos, inglés). */
+enum { UI_ES, UI_EN_, UI_JA_, UI_PT_ };
+static int g_ui = UI_EN_;
 static void ui_lang_update(void) {
-    g_ui_en = !strncmp(g_settings.lang, "en", 2) ? 1 : !strncmp(g_settings.lang, "es", 2) ? 0
-            : PRIMARYLANGID(GetUserDefaultUILanguage()) != LANG_SPANISH;
+    const char *l = g_settings.lang;
+    const WORD win = PRIMARYLANGID(GetUserDefaultUILanguage());
+    g_ui = !l[0] ? UI_JA_ : !strncmp(l, "en", 2) ? UI_EN_ : !strncmp(l, "es", 2) ? UI_ES : !strncmp(l, "pt", 2) ? UI_PT_
+         : win == LANG_SPANISH ? UI_ES : win == LANG_JAPANESE ? UI_JA_ : win == LANG_PORTUGUESE ? UI_PT_ : UI_EN_;
 }
-/* Un texto de la interfaz en su idioma (la clave es el texto en español). */
+static const wchar_t *ui_find(const wchar_t *const (*t)[2], size_t n, const wchar_t *es) {
+    for (size_t i = 0; i < n; i++)
+        if (!wcscmp(es, t[i][0])) return t[i][1];
+    return NULL;
+}
+/* Un texto de la interfaz en su idioma (la clave es el texto en español). Lo que aún no esté traducido
+ * al japonés o al portugués sale en inglés. */
 static const wchar_t *T(const wchar_t *es) {
-    for (size_t i = 0; g_ui_en && i < sizeof UI_EN / sizeof UI_EN[0]; i++)
-        if (!wcscmp(es, UI_EN[i][0])) return UI_EN[i][1];
-    return es;
+    if (g_ui == UI_ES) return es;
+    const wchar_t *r = g_ui == UI_JA_ ? ui_find(UI_JA, sizeof UI_JA / sizeof UI_JA[0], es)
+                     : g_ui == UI_PT_ ? ui_find(UI_PT, sizeof UI_PT / sizeof UI_PT[0], es) : NULL;
+    if (!r) r = ui_find(UI_EN, sizeof UI_EN / sizeof UI_EN[0], es);
+    return r ? r : es;
 }
 
 /* Envía una línea al registro desde cualquier hilo. */
@@ -1035,11 +858,11 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
         if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la compilación."); goto done; }
     }
 
-    logf_(L"Idiomas incluidos (español e inglés)...");
+    logf_(L"Idiomas incluidos (español, inglés y portugués)...");
     build_builtin_langs(0);
     if (first_time && !g_settings.lang[0]) {   /* la primera vez, el idioma de Windows (el japonés sigue en «Idioma») */
         const LANGID ui = PRIMARYLANGID(GetUserDefaultUILanguage());
-        if (ui != LANG_JAPANESE) strcpy(g_settings.lang, ui == LANG_SPANISH ? "es-MX" : "en");
+        if (ui != LANG_JAPANESE) strcpy(g_settings.lang, ui == LANG_SPANISH ? "es-MX" : ui == LANG_PORTUGUESE ? "pt-BR" : "en");
     }
     {
         char stamp[MAX_PATH * 3 + 256];
@@ -1076,6 +899,26 @@ static void recall_iso(void) {
     fclose(f);
     g_iso_path[n] = 0;
     if (!file_exists(g_iso_path)) g_iso_path[0] = 0;
+}
+
+/* «¿Qué hay de nuevo?»: la primera vez que se abre una versión nueva, un botón lleva a sus notas en GitHub
+ * durante NEWS_SECONDS. game\data\launcher\version.txt guarda la última versión abierta. Sin ese archivo
+ * (llega en la 0.10) cuenta como actualización si el juego ya estaba preparado; si no, es una instalación nueva. */
+#define NEWS_SECONDS 30.0f
+#define RELEASE_PAGE L"https://github.com/abdiCobos/DivaExtendRecomp/releases/tag/v"
+static int g_news;
+static int game_ready(void);
+static void news_check(void) {
+    if (!strcmp(DIVAEX_VERSION, "dev")) return;   /* la carpeta de desarrollo no se actualiza */
+    wchar_t p[MAX_PATH], d[MAX_PATH];
+    path_join(d, MAX_PATH, g_root, L"game\\data\\launcher"); mkdirs(d);
+    path_join(p, MAX_PATH, d, L"version.txt");
+    char seen[32] = "";
+    FILE *f = _wfopen(p, L"rb");
+    if (f) { const size_t n = fread(seen, 1, sizeof seen - 1, f); seen[n] = 0; fclose(f); }
+    if (!strcmp(seen, DIVAEX_VERSION)) return;
+    g_news = seen[0] || game_ready();
+    if ((f = _wfopen(p, L"wb"))) { fputs(DIVAEX_VERSION, f); fclose(f); }
 }
 
 /* Idiomas instalados: game\lang\<id>\ con lang.ini ("nombre = ..."), eboot.reloc.elf y disc\. */
@@ -2012,7 +1855,7 @@ static float g_time;   /* para la barra de progreso mientras se prepara */
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE, A_NEWS };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[32]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
@@ -2111,23 +1954,24 @@ static void layout(void) {
     add_widget(W_BUTTON, A_PREPARE, 48, 336, 340, 40);
     add_widget(W_BUTTON, A_PICK, 48, 384, 166, 38);
     add_widget(W_BUTTON, A_SAVES, 222, 384, 166, 38);
-    add_widget(W_SELECT, A_LANG, 592, 140, 324, 30);
-    add_widget(W_SELECT, A_BG, 592, 176, 324, 30);
-    add_widget(W_SELECT, A_RENDER, 592, 212, 324, 30);
-    add_widget(W_SELECT, A_SCALE, 592, 248, 324, 30);
-    add_widget(W_SELECT, A_WINDOW, 592, 284, 324, 30);
-    add_widget(W_SELECT, A_TEXF, 592, 320, 324, 30);
-    add_widget(W_TOGGLE, A_SMOOTH, 592, 360, 156, 28);
-    add_widget(W_TOGGLE, A_FPS, 760, 360, 156, 28);
-    add_widget(W_TOGGLE, A_FPS60, 592, 390, 156, 28);
-    add_widget(W_TOGGLE, A_VSYNC, 760, 390, 156, 28);
-    add_widget(W_TOGGLE, A_ANISO, 592, 420, 156, 28);
-    add_widget(W_TOGGLE, A_WIDE, 760, 420, 156, 28);
-    add_widget(W_SLIDER, A_VOLUME, 592, 458, 324, 28);
+    add_widget(W_SELECT, A_LANG, 592, 138, 324, 30);
+    add_widget(W_SELECT, A_BG, 592, 172, 324, 30);
+    add_widget(W_SELECT, A_RENDER, 592, 206, 324, 30);
+    add_widget(W_SELECT, A_SCALE, 592, 240, 324, 30);
+    add_widget(W_SELECT, A_WINDOW, 592, 274, 324, 30);
+    add_widget(W_SELECT, A_TEXF, 592, 308, 324, 30);
+    add_widget(W_SELECT, A_FPS60, 592, 342, 324, 30);
+    add_widget(W_TOGGLE, A_SMOOTH, 592, 380, 156, 28);
+    add_widget(W_TOGGLE, A_FPS, 760, 380, 156, 28);
+    add_widget(W_TOGGLE, A_VSYNC, 592, 410, 156, 28);
+    add_widget(W_TOGGLE, A_ANISO, 760, 410, 156, 28);
+    add_widget(W_TOGGLE, A_WIDE, 592, 440, 156, 28);
+    add_widget(W_SLIDER, A_VOLUME, 592, 476, 324, 28);
     add_widget(W_BUTTON, A_LOG, 846, 22, 90, 30);
     add_widget(W_BUTTON, A_DLC, 756, 22, 90, 30);
     add_widget(W_BUTTON, A_CTL, 652, 22, 104, 30);
     if (g_update_tag[0]) add_widget(W_BUTTON, A_UPDATE, 452, 22, 190, 30);
+    if (g_news) add_widget(W_BUTTON, A_NEWS, g_update_tag[0] ? 262 : 452, 22, 190, 30);   /* el último: al irse no mueve a los demás */
 }
 
 static int enabled(int id) {
@@ -2138,6 +1982,16 @@ static int enabled(int id) {
     if (id == A_BG) return load_screens_available();
     if (id == A_TEXF || id == A_ANISO || id == A_WIDE) return !g_settings.software;   /* solo los usa OpenGL */
     return 1;
+}
+
+/* Hz del monitor donde está el launcher (el juego lee el suyo al empezar cada canción), o 0. */
+static int monitor_hz(void) {
+    MONITORINFOEXW mi = { .cbSize = sizeof mi };
+    DEVMODEW dm = { .dmSize = sizeof dm };
+    if (GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTOPRIMARY), (MONITORINFO *)&mi) &&
+        EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+        return (int)dm.dmDisplayFrequency;
+    return 0;
 }
 
 static void select_text(int id, wchar_t *out) {
@@ -2151,13 +2005,18 @@ static void select_text(int id, wchar_t *out) {
     case A_SCALE: _snwprintf(out, 64, L"%dx  ·  %d×%d", g_settings.scale, 480 * g_settings.scale, 272 * g_settings.scale); break;
     case A_WINDOW: wcscpy(out, WIN[g_settings.window_mode]); break;
     case A_TEXF: wcscpy(out, g_settings.tex_filter == 1 ? T(L"Suaves") : g_settings.tex_filter == 2 ? T(L"Píxel nítido") : T(L"Como el juego")); break;
+    case A_FPS60:   /* 2: 60, y en las canciones los Hz del monitor donde esté la ventana del juego */
+        if (g_settings.fps60 != 2) wcscpy(out, g_settings.fps60 ? L"60" : T(L"30 (como la PSP)"));
+        else if (monitor_hz() > 60) _snwprintf(out, 64, T(L"60 · %d en canciones"), monitor_hz());
+        else wcscpy(out, T(L"60 · el monitor en canciones"));
+        break;
     case A_LANG: { const int li = lang_index(); wcsncpy(out, li ? g_lang_name[li - 1] : T(L"Japonés (original)"), 63); out[63] = 0; break; }
     default: out[0] = 0;
     }
 }
 
 static const wchar_t *select_label(int id) {
-    return id == A_RENDER ? T(L"Gráficos") : id == A_SCALE ? T(L"Resolución") : id == A_LANG ? T(L"Idioma") : id == A_BG ? T(L"Fondo") : id == A_TEXF ? T(L"Texturas") : T(L"Pantalla");
+    return id == A_RENDER ? T(L"Gráficos") : id == A_SCALE ? T(L"Resolución") : id == A_LANG ? T(L"Idioma") : id == A_BG ? T(L"Fondo") : id == A_TEXF ? T(L"Texturas") : id == A_FPS60 ? L"FPS" : T(L"Pantalla");
 }
 
 static void draw_button(surf *s, const widget *w, int i) {
@@ -2170,18 +2029,19 @@ static void draw_button(surf *s, const widget *w, int i) {
                          : w->id == A_DLC ? (g_show_dlc ? T(L"Cerrar") : L"DLC")
                          : w->id == A_CTL ? (g_show_ctl ? T(L"Cerrar") : T(L"Controles"))
                          : w->id == A_UPDATE ? update_label
+                         : w->id == A_NEWS ? T(L"¿Qué hay de nuevo?")
                          : g_show_log ? T(L"Ocultar") : T(L"Registro");
     if (w->id == A_PLAY) {   /* el único bloque de color de la pantalla */
         fill_rrect(s, x, y, bw, bh, 4, !on ? 0x262D38u : prs ? C_TEAL3 : hov ? C_TEAL2 : C_TEAL, 255);
         caps(s, g_f_big, on ? C_INK : C_DIM, x, y, bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
         return;
     }
-    if (w->id == A_LOG || w->id == A_DLC || w->id == A_CTL || w->id == A_UPDATE) {
+    if (w->id == A_LOG || w->id == A_DLC || w->id == A_CTL || w->id == A_UPDATE || w->id == A_NEWS) {
         /* pestañas de arriba: solo texto; la abierta lleva una raya debajo */
         const int open = (w->id == A_LOG && g_show_log) || (w->id == A_DLC && g_show_dlc) || (w->id == A_CTL && g_show_ctl);
-        const uint32_t c = w->id == A_UPDATE ? C_PINK : open || hov ? C_WHITE : C_GREY;
+        const uint32_t c = w->id == A_UPDATE ? C_PINK : w->id == A_NEWS ? (hov ? C_TEAL2 : C_TEAL) : open || hov ? C_WHITE : C_GREY;
         caps(s, g_f_btn, on ? c : C_DIM, x, y, bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
-        if (open || (hov && w->id != A_UPDATE)) fill_rrect(s, x + 18, y + bh, bw - 36, 2, 0, open ? C_TEAL : C_GREY, open ? 255 : 120);
+        if (open || (hov && w->id != A_UPDATE && w->id != A_NEWS)) fill_rrect(s, x + 18, y + bh, bw - 36, 2, 0, open ? C_TEAL : C_GREY, open ? 255 : 120);
         return;
     }
     flat_button(s, x, y, bw, bh, label, on, hov, prs);
@@ -2207,7 +2067,6 @@ static int *toggle_value(int id) {
     switch (id) {
     case A_SMOOTH: return &g_settings.smooth;
     case A_FPS:    return &g_settings.show_fps;
-    case A_FPS60:  return &g_settings.fps60;
     case A_ANISO:  return &g_settings.aniso;   /* 0 o 16 (lo que dé la gráfica) */
     case A_WIDE:   return &g_settings.wide;
     default:       return &g_settings.vsync;
@@ -2219,7 +2078,7 @@ static void draw_toggle(surf *s, const widget *w, int i) {
     const int on = *toggle_value(w->id) != 0, usable = enabled(w->id);
     draw_check(s, x, y + (bh - 18) / 2, on, usable && g_hover == i);
     text(s, g_f_txt, !usable ? C_DIM : on ? C_WHITE : C_GREY, x + 28, y, 124, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-         w->id == A_SMOOTH ? T(L"Suavizado") : w->id == A_FPS ? T(L"Mostrar FPS") : w->id == A_FPS60 ? L"60 FPS"
+         w->id == A_SMOOTH ? T(L"Suavizado") : w->id == A_FPS ? T(L"Mostrar FPS")
          : w->id == A_ANISO ? T(L"Anisotrópico") : w->id == A_WIDE ? T(L"Pantalla ancha") : L"VSync");
 }
 
@@ -2274,7 +2133,7 @@ static void paint(HDC out) {
     text(s, g_f_txt, C_WHITE, 48, 452, 340, 48, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
 
     /* panel de opciones: un bloque oscuro liso, sin contorno */
-    fill_rrect(s, 572, 96, 364, 404, 6, C_INK, 225);
+    fill_rrect(s, 572, 96, 364, 420, 6, C_INK, 225);
     caps(s, g_f_small, C_DIM, 592, 112, 300, 18, DT_LEFT | DT_SINGLELINE, T(L"Opciones"));
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
@@ -2617,6 +2476,10 @@ static void click(int i, int mx) {
         CloseHandle(CreateThread(NULL, 0, update_thread, NULL, 0, NULL));
         break;
     }
+    case A_NEWS:
+        ShellExecuteW(g_wnd, L"open", RELEASE_PAGE DIVAEX_VERSION, NULL, NULL, SW_SHOWNORMAL);
+        g_news = 0; layout();
+        break;
     case A_PICK: pick_iso(); break;
     case A_SAVES: {
         wchar_t p[MAX_PATH]; path_join(p, MAX_PATH, g_root, L"game\\data\\ms\\PSP\\SAVEDATA"); mkdirs(p);
@@ -2665,7 +2528,13 @@ static void click(int i, int mx) {
     case A_SCALE: g_settings.scale += left_half ? -1 : 1; if (g_settings.scale < 1) g_settings.scale = 1; if (g_settings.scale > 8) g_settings.scale = 8; save_options(); break;
     case A_WINDOW: g_settings.window_mode = (g_settings.window_mode + (left_half ? 2 : 1)) % 3; save_options(); break;
     case A_TEXF: g_settings.tex_filter = (g_settings.tex_filter + (left_half ? 2 : 1)) % 3; save_options(); break;
-    case A_SMOOTH: case A_FPS: case A_FPS60: case A_VSYNC: case A_ANISO: case A_WIDE: {
+    case A_FPS60: {   /* 30, 60, 60 y los del monitor en las canciones; este último solo si pasa de 60 Hz */
+        const int n = monitor_hz() > 60 || g_settings.fps60 == 2 ? 3 : 2;
+        g_settings.fps60 = (g_settings.fps60 + (left_half ? n - 1 : 1)) % n;
+        save_options();
+        break;
+    }
+    case A_SMOOTH: case A_FPS: case A_VSYNC: case A_ANISO: case A_WIDE: {
         int *v = toggle_value(w->id);
         *v = *v ? 0 : w->id == A_ANISO ? 16 : 1;
         save_options();
@@ -2973,6 +2842,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_TIMER:
         g_time += 1.0f / 30.0f;
+        if (g_news && g_time > NEWS_SECONDS && !(g_hover >= 0 && g_hover < g_nw && g_w[g_hover].id == A_NEWS)) {
+            g_news = 0; layout();   /* se va solo, salvo con el ratón encima */
+            if (g_hover >= g_nw) g_hover = -1;
+        }
         pad_poll();
         InvalidateRect(h, NULL, FALSE);
         return 0;
@@ -3211,6 +3084,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     load_options();
     recall_iso();
     scan_langs();
+    if (!shot) news_check();
     layout();
     build_background();
     set_status(game_ready() ? T(L"Tu juego está preparado. ¡Pulsa JUGAR!") : T(L"Elige tu ISO para empezar."));
@@ -3223,6 +3097,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         if (argc == 4 && !wcscmp(argv[3], L"controles")) { g_show_ctl = 1; g_ctl_wait = 4; }
         if (argc == 4 && !wcsncmp(argv[3], L"fondo", 5)) { g_settings.background = _wtoi(argv[3] + 5); build_background(); }
         if (argc == 4 && !wcscmp(argv[3], L"actualizar")) { wcscpy(g_update_tag, L"v9.9"); layout(); }
+        if (argc == 4 && !wcscmp(argv[3], L"novedades")) { g_news = 1; layout(); }
+        if (argc == 4 && !wcscmp(argv[3], L"novedades-actualizar")) { g_news = 1; wcscpy(g_update_tag, L"v9.9"); layout(); }
         if (argc == 4 && !wcscmp(argv[3], L"foco")) {   /* JUGAR → derecha (Idioma) → abajo ×5 (Suavizado) → abajo (Volumen) → A (edición) */
             nav_move(0, 1); nav_move(1, 0); for (int k = 0; k < 5; k++) nav_move(0, 1);
             nav_move(0, 1); nav_press();

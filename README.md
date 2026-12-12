@@ -20,9 +20,9 @@
   <b>English</b> · <a href="README.es.md">Español</a>
 </p>
 
-Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native **Windows** program, playable in **Japanese, English or Mexican Spanish**. Android and Linux are planned.
+Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native **Windows** program, playable in **Japanese, English, Mexican Spanish or Brazilian Portuguese**. Android and Linux are planned.
 
-> **Status: playable on Windows, in testing.** Songs, menus, saves, DIVA Room, the shop, Edit mode and DLC work, at the original 30 FPS or an optional 60, even on an integrated GPU. The interface, the font and the pictures with text are translated into English and Mexican Spanish. The launcher takes your ISO, downloads pspdecrypt and the Zig compiler from their official sites, and builds the game on your machine. Progress is logged in [`docs/progreso.md`](docs/progreso.md), in Spanish.
+> **Status: playable on Windows, in testing.** Songs, menus, saves, DIVA Room, the shop, Edit mode and DLC work, at the original 30 FPS or an optional 60, even on an integrated GPU. The interface, the font and the pictures with text are translated into English, Mexican Spanish and Brazilian Portuguese. The launcher takes your ISO, downloads pspdecrypt and the Zig compiler from their official sites, and builds the game on your machine. Progress is logged in [`docs/progreso.md`](docs/progreso.md), in Spanish.
 
 ## You need your own copy of the game
 
@@ -36,17 +36,23 @@ Requirements: Windows 10 or 11 (64-bit), a GPU with OpenGL 3.3 (an integrated on
 
 1. Get the package (`DivaExtendRecomp-<version>.zip`, about 3 MB) from [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases), or build it yourself (see below). Unzip it anywhere.
 2. Open `DivaExtendRecomp.exe`, click **Choose ISO** and pick your ISO.
-3. Click **Prepare Game**. It runs once and takes about 5 minutes. It extracts the ISO, decrypts the executable with [pspdecrypt](https://github.com/John-K/pspdecrypt), translates the game code to C, compiles it with [Zig](https://ziglang.org) and builds the English and Spanish versions. Both tools are downloaded from their official sites and checked against a SHA256 hash.
+3. Click **Prepare Game**. It runs once and takes about 5 minutes. It extracts the ISO, decrypts the executable with [pspdecrypt](https://github.com/John-K/pspdecrypt), translates the game code to C, compiles it with [Zig](https://ziglang.org) and builds the English, Spanish and Portuguese versions. Both tools are downloaded from their official sites and checked against a SHA256 hash.
 4. Click **PLAY**.
 
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Backspace = SELECT. Xbox, PlayStation (DS4/DualSense), Nintendo and other controllers work out of the box. Keys and buttons can be remapped in the launcher's **Controls** panel. The launcher itself works with a controller too (D-pad or stick to move, A/Cross to choose, B/Circle to go back, Start to play) or with the arrow keys and Enter. Hold Tab to skip logos and loading faster. F11 or Alt+Enter toggles fullscreen.
 
 **Updates:** from 0.4 on, the launcher checks GitHub when it opens. If there is a new version it shows an **Update to …** button that downloads it, checks its SHA256, installs it and restarts. Your game, saves and options are kept.
 
+**Does an antivirus flag it?** On VirusTotal, 1 of 68 engines (Tamiza) flags the package as "Banker.Chepro". It is a false positive: every other engine reports it clean. Heuristics distrust an unsigned `.exe` that downloads files (Zig, FFmpeg, updates) and replaces itself when it updates, which is exactly what the launcher does. All the code is in this repository, and the package is built by a public script. To check that your copy is the official one, compare its hash with the one GitHub shows next to the file on [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases):
+
+```powershell
+Get-FileHash DivaExtendRecomp-<version>.zip -Algorithm SHA256
+```
+
 The launcher also has:
-- **Language:** English, Español (México) or the original Japanese. The first time it picks your Windows language, and the launcher itself follows it. A translation made by others can be added too: drag its `.xdelta` patch or translated ISO onto the window.
+- **Language:** English, Español (México), Português (Brasil) or the original Japanese. The first time it picks your Windows language, and the launcher itself follows it. A translation made by others can be added too: drag its `.xdelta` patch or translated ISO onto the window.
 - **DLC:** add `.EDAT` packs (folders or `.zip`), then import them in the game under Options → Import Additional Data.
-- Experimental 60 FPS, VSync, 1x–8x resolution, fullscreen and volume.
+- Experimental 60 FPS (and, in songs, your monitor's refresh rate: 120, 144 Hz…), VSync, 1x–8x resolution, fullscreen and volume.
 
 Saves are in `game\data\ms\PSP\SAVEDATA` (the **Saves** button opens it).
 
