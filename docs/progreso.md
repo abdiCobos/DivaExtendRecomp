@@ -1405,3 +1405,14 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
   - **«Idioma»:** también lista los idiomas incluidos aún sin armar (`lang\*.txt`, con su «nombre =»). «Preparar juego» o JUGAR los arman.
 - **Probado** con una copia de esa carpeta y el paquete 0.10.1: aparece «¿QUÉ HAY DE NUEVO?», la interfaz sale en español y se puede elegir «Português (Brasil)» antes de preparar.
 - **Confirmado por el usuario (2026-12-12):** actualizó su carpeta real de 0.10 a 0.10.1 desde el launcher y todo salió bien (novedades, interfaz en español, idiomas elegibles).
+
+## 2026-12-12: C3 probado con autoplay
+
+- **`DIVAEX_AUTOPLAY=1` (solo pruebas, `src/host/main.c`):** dentro del juicio de notas (`0x089BC2DC`, a0 = objeto de la partida) pulsa cada nota a su tiempo. Lo que se averiguó con Ghidra (`build/ghidra/juicio.c`):
+  - `*(a0+0x84)` es la nota actual (un anillo de 5); su `+0xEB0` es el tipo (0-3 normal, 4-7 doble: botón y flecha, máscaras `0x44/0x88/0x110/0x220` en `0x08C0585A`), `+0xE30` el botón (6 △, 7 ○, 8 ×, 9 □) y `+0xE48` los segundos que faltan.
+  - `a0+0xDE70` vale 0,13: la ventana del juicio, no el reloj.
+  - La pulsación llega al juego en el fotograma siguiente, así que se pulsa cuando falta menos de un fotograma, con uno suelto entre notas.
+- **Resultados con *ねこみみスイッチ* NORMAL:**
+  - **60 FPS:** PERFECT, 440 COOL, Chance Time 130 000.
+  - **144 Hz:** PERFECT, 437 COOL y 3 FINE, el mismo Chance Time, 144 vblanks/s en la canción y vuelta a 59,94 al acabar (los resultados cuentan a velocidad normal). Los FINE caen junto a dos tirones de la PC.
+- **Arreglo:** con un tirón, el juicio dejaba de llamarse más de 200 ms y el refresco bajaba a 59,94 durante 0,14 s. `SONG_GONE_MS` pasa a 500.

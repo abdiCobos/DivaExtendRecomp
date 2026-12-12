@@ -178,8 +178,10 @@ static void auto_parse(const char *spec) {
     fprintf(stderr, "[host] DIVAEX_AUTO: %d pasos\n", g_auto_n);
 }
 
+static volatile ULONGLONG g_autoplay_ms;
 static void auto_press(ULONGLONG elapsed_ms) {
     static int idx;
+    if (GetTickCount64() - g_autoplay_ms < 300) return;   /* en la canción manda el autoplay */
     static ULONGLONG step_ms = 20000;   /* cuándo empezó el paso actual */
     if (!g_auto_n || elapsed_ms < 20000) return;
     while (idx < g_auto_n - 1) {
@@ -216,7 +218,7 @@ static int g_turbo_fixed;
 /* FPS del monitor en las canciones (60fps = 2; DIVAEX_HZ=<n> lo fija a n Hz): el refresco sube. Notas, baile y vídeo siguen
  * el reloj real, así que solo hay más imágenes. Hay canción mientras el juicio de notas corre desde
  * SONG_PLAYING_RA; en la pausa no corre, y en el final y los resultados (que van por fotogramas) viene de otro sitio. */
-#define SONG_GONE_MS 200
+#define SONG_GONE_MS 500   /* sin juicio este tiempo: ya no hay canción. Con 200, un tirón de la PC bajaba a 60 Hz un instante */
 static double g_song_hz;           /* > 0: fijo (DIVAEX_HZ); 0: no */
 static int g_song_hz_monitor;      /* 60fps = 2: el del monitor donde está la ventana, leído al empezar cada canción */
 static volatile ULONGLONG g_song_frame_ms;
@@ -334,13 +336,52 @@ static void trace_hook(uint32_t addr) {
             psp_cpu.r[PSP_REG_RA], (unsigned long long)t);
 }
 
+/* DIVAEX_AUTOPLAY=1 (pruebas de C3): durante una canción pulsa cada nota a su tiempo, para acabarla y comparar
+ * el juicio a 60 y a 144 Hz. El juicio (a0 = objeto de la partida) mira la nota actual en *(a0+0x84):
+ * +0xEB0 tipo (0-3 normal; 4-7 doble, botón + flecha), +0xE30 botón (6 △, 7 ○, 8 ×, 9 □), +0xE48 lo que falta para su
+ * tiempo, en segundos; a0+0xDE70 es la ventana del juicio (0,13 s). La pulsación llega al juego en el fotograma siguiente: se pulsa
+ * un fotograma antes. DIVAEX_AUTOPLAY_LOG=1 imprime cada nota nueva. */
+static int g_autoplay;
+/* g_autoplay_ms (declarado junto a auto_press): último fotograma de canción con el autoplay al mando */
+static void autoplay(uint32_t obj) {
+    static uint32_t last_note;
+    static float last_t, dt = 1.0f / 60.0f;
+    static int released;
+    const uint32_t note = psp_read32(obj + 0x84);
+    g_autoplay_ms = GetTickCount64();
+    if (!note) { psp_ctrl_force(0); return; }
+    const uint32_t type = psp_read32(note + 0xEB0), btn = psp_read32(note + 0xE30);
+    uint32_t tbits = psp_read32(note + 0xE48), wbits = psp_read32(obj + 0xDE70);
+    float t, win; memcpy(&t, &tbits, 4); memcpy(&win, &wbits, 4);
+    if (note == last_note && t < last_t && last_t - t < 0.1f) dt = dt * 0.9f + (last_t - t) * 0.1f;
+    last_t = t;
+    if (note != last_note) {
+        static int logged;
+        if (getenv("DIVAEX_AUTOPLAY_LOG") && logged++ < 400)
+            fprintf(stderr, "[autoplay] nota %08X tipo %u botón %u falta %.4f s ventana %.3f dt=%.4f\n", note, type, btn, t, win, dt);
+        last_note = note;
+        released = 0;
+    }
+    static const uint32_t face[4] = { 0x1000, 0x2000, 0x4000, 0x8000 };   /* △ ○ × □ */
+    static const uint32_t arrow[4] = { 0x0010, 0x0020, 0x0040, 0x0080 };  /* ↑ → ↓ ← */
+    uint32_t want = 0;
+    if (type < 4 && btn >= 6 && btn <= 9) want = face[btn - 6];
+    else if (type < 8) want = face[type & 3] | arrow[type & 3];   /* doble: tabla 0x08C0585A (0x44 △↑, 0x88 ○→...) */
+    /* un fotograma suelto entre notas: el juego cuenta la pulsación nueva, no el botón mantenido */
+    if (!released) { released = 1; psp_ctrl_force(0); return; }
+    psp_ctrl_force(t <= dt ? want : 0);   /* llega en el fotograma siguiente, con ~0 s de margen */
+}
+
 void psp_game_hook(uint32_t addr) {
     /* Juicio de notas: corre en cada frame de una canción y en ningún menú. El mezclador
      * solo recorta el retraso acumulado por un tirón mientras sabe que hay canción. */
     if (addr == SONG_FRAME_HOOK) {
         /* Desde 0x08902F0C mientras suena la canción; al acabar o perder, y en los resultados (que cuentan
          * por fotogramas), desde 0x08902564. */
-        if (psp_cpu.r[PSP_REG_RA] == SONG_PLAYING_RA) g_song_frame_ms = GetTickCount64();
+        if (psp_cpu.r[PSP_REG_RA] == SONG_PLAYING_RA) {
+            g_song_frame_ms = GetTickCount64();
+            if (g_autoplay) autoplay(psp_cpu.r[PSP_REG_A0]);
+        }
         audio_out_song_frame();
         return;
     }
@@ -604,6 +645,7 @@ static int divaex_main(int argc, char **argv) {
     g_test_mode = g_seconds != 0 || getenv("DIVAEX_SHOT_MS") != NULL;
     snprintf(g_data_dir, sizeof g_data_dir, "%s", argv[3]);
     if (getenv("DIVAEX_AUTO") && strcmp(getenv("DIVAEX_AUTO"), "0") != 0) auto_parse(getenv("DIVAEX_AUTO"));
+    g_autoplay = getenv("DIVAEX_AUTOPLAY") && atoi(getenv("DIVAEX_AUTOPLAY"));
 #ifdef _WIN32
     SetUnhandledExceptionFilter(on_crash);
 #endif
