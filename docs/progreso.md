@@ -1389,3 +1389,9 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Dónde:** las tablas pasan de `launcher.c` a `src/launcher/ui_textos.h` (inglés) más `ui_ja.inc` y `ui_pt.inc`. Las 196 frases se tradujeron con Command Code (`qwen3.7-plus`) y se revisaron a mano. Si a un idioma le falta una frase, sale en inglés.
 - **Test nuevo `ui` (ctest):** comprueba que cada traducción conserva los `%s`, `%d`… y los saltos de línea de su clave (uno de más rompería el `printf`), y que el japonés y el portugués traducen todas las claves.
 - **Revisado con capturas** de la pantalla principal y del panel de controles en los dos idiomas nuevos. «Tela de carregamento aleatória» no cabía y se acortó a «Carregamento aleatório».
+
+## 2026-12-12: paquete 0.10
+
+- **Arreglo antes de publicar:** al abrir el launcher (con el juego preparado), los idiomas incluidos que falten o hayan cambiado se rehacen en segundo plano (`langs_thread`). Antes solo se rehacían al pulsar JUGAR, así que quien actualizara de la 0.9 no veía «Português (Brasil)» en «Idioma» hasta jugar una vez.
+- **Probado desde cero con el paquete 0.10:** `--prepare` con la ISO tardó 215 s y armó en, es-MX y pt-BR (2595 frases cada uno, fuente con 30 letras nuevas).
+- **Actualización simulada de 0.9 a 0.10** (sin `game\lang\pt-BR` ni `version.txt`, con el launcher nuevo): al abrirlo, pt-BR se armó solo en unos segundos y `version.txt` quedó en `0.10`, así que se muestra «¿Qué hay de nuevo?».

@@ -1549,6 +1549,14 @@ static DWORD WINAPI relink_thread(LPVOID arg) {
     return 0;
 }
 
+/* Al abrir el launcher, los idiomas incluidos que falten o hayan cambiado con una actualización (así un
+ * idioma nuevo sale en «Idioma» sin tener que pulsar JUGAR antes). */
+static DWORD WINAPI langs_thread(LPVOID arg) {
+    (void)arg;
+    PostMessageW(g_wnd, WM_APP_DONE, 8, build_builtin_langs(1));
+    return 0;
+}
+
 static HANDLE g_game;   /* el juego lanzado, para no abrir otro encima (las dos copias pisarían las partidas) */
 
 static void play(void) {
@@ -2953,6 +2961,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             }
             w = 7;
         }
+        if (w == 8) { g_busy = 0; if (l) { scan_langs(); set_status(T(L"Idiomas actualizados. ¡Pulsa JUGAR!")); } return 0; }
         if (w == 7) { g_busy = 0; set_status(T(L"No se pudo actualizar: mira el registro.")); return 0; }
         if (w == 4 || w == 5) {   /* reenlace al pulsar JUGAR: 4 bien (y se lanza), 5 falló */
             g_busy = 0;
@@ -3146,6 +3155,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         delete_old(g_root);
         CloseHandle(CreateThread(NULL, 0, update_check_thread, NULL, 0, NULL));
     }
+    if (game_ready()) { g_busy = 1; CloseHandle(CreateThread(NULL, 0, langs_thread, NULL, 0, NULL)); }
     ShowWindow(g_wnd, show);
     SetTimer(g_wnd, 1, 33, NULL);
     MSG msg;

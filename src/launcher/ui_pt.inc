@@ -64,6 +64,7 @@
     { L"¡Listo! Tu juego está preparado. Pulsa JUGAR.", L"Pronto! Seu jogo está preparado. Clique em JOGAR." },
     { L"La preparación falló: mira el registro.", L"A preparação falhou: veja o registro." },
     { L"Se está preparando el juego. ¿Salir de todos modos?", L"O jogo está sendo preparado. Sair mesmo assim?" },
+    { L"Idiomas actualizados. ¡Pulsa JUGAR!", L"Idiomas atualizados. Clique em JOGAR!" },
     { L"Tu juego está preparado. ¡Pulsa JUGAR!", L"Seu jogo está preparado. Clique em JOGAR!" },
     { L"Elige tu ISO para empezar.", L"Escolha sua ISO para começar." },
     { L"\x25B6  JUGAR", L"\x25B6  JOGAR" },

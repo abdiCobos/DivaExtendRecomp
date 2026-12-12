@@ -64,6 +64,7 @@
     { L"¡Listo! Tu juego está preparado. Pulsa JUGAR.", L"完了！ゲームの準備ができました。プレイを押してください。" },
     { L"La preparación falló: mira el registro.", L"準備に失敗しました：ログを確認してください。" },
     { L"Se está preparando el juego. ¿Salir de todos modos?", L"ゲームを準備中です。それでも終了しますか？" },
+    { L"Idiomas actualizados. ¡Pulsa JUGAR!", L"言語を更新しました。プレイを押しましょう！" },
     { L"Tu juego está preparado. ¡Pulsa JUGAR!", L"ゲームの準備ができました。プレイを押しましょう！" },
     { L"Elige tu ISO para empezar.", L"ISOを選んで始めましょう。" },
     { L"\x25B6  JUGAR", L"\x25B6  プレイ" },

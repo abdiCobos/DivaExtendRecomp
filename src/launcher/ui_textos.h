@@ -75,6 +75,7 @@ static const wchar_t *const UI_EN[][2] = {
     { L"¡Listo! Tu juego está preparado. Pulsa JUGAR.", L"Done! Your game is ready. Click PLAY." },
     { L"La preparación falló: mira el registro.", L"Preparing failed: check the log." },
     { L"Se está preparando el juego. ¿Salir de todos modos?", L"The game is being prepared. Quit anyway?" },
+    { L"Idiomas actualizados. ¡Pulsa JUGAR!", L"Languages updated. Click PLAY!" },
     { L"Tu juego está preparado. ¡Pulsa JUGAR!", L"Your game is ready. Click PLAY!" },
     { L"Elige tu ISO para empezar.", L"Choose your ISO to begin." },
     { L"\x25B6  JUGAR", L"\x25B6  PLAY" },
