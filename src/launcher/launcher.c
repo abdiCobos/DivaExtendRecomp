@@ -802,7 +802,6 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     path_join(eboot, MAX_PATH, sysdir, L"EBOOT.BIN");
     path_join(dec, MAX_PATH, sysdir, L"NPJH50465_EBOOT.BIN");
     path_join(rel, MAX_PATH, sysdir, L"NPJH50465_EBOOT.reloc.elf");
-    const int first_time = !file_exists(rel);
 
     logf_(L"[1/6] Verificando la ISO (SHA1)...");
     char hex[41] = { 0 };
@@ -860,10 +859,6 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
 
     logf_(L"Idiomas incluidos (español, inglés y portugués)...");
     build_builtin_langs(0);
-    if (first_time && !g_settings.lang[0]) {   /* la primera vez, el idioma de Windows (el japonés sigue en «Idioma») */
-        const LANGID ui = PRIMARYLANGID(GetUserDefaultUILanguage());
-        if (ui != LANG_JAPANESE) strcpy(g_settings.lang, ui == LANG_SPANISH ? "es-MX" : ui == LANG_PORTUGUESE ? "pt-BR" : "en");
-    }
     {
         char stamp[MAX_PATH * 3 + 256];
         wchar_t sp[MAX_PATH];
@@ -907,6 +902,7 @@ static void recall_iso(void) {
 #define NEWS_SECONDS 30.0f
 #define RELEASE_PAGE L"https://github.com/abdiCobos/DivaExtendRecomp/releases/tag/v"
 static int g_news;
+static int g_had_settings;   /* ya había settings.ini: no es la primera vez que se abre esta carpeta */
 static int game_ready(void);
 static void news_check(void) {
     if (!strcmp(DIVAEX_VERSION, "dev")) return;   /* la carpeta de desarrollo no se actualiza */
@@ -917,7 +913,7 @@ static void news_check(void) {
     FILE *f = _wfopen(p, L"rb");
     if (f) { const size_t n = fread(seen, 1, sizeof seen - 1, f); seen[n] = 0; fclose(f); }
     if (!strcmp(seen, DIVAEX_VERSION)) return;
-    g_news = seen[0] || game_ready();
+    g_news = seen[0] || g_had_settings || game_ready();
     if ((f = _wfopen(p, L"wb"))) { fputs(DIVAEX_VERSION, f); fclose(f); }
 }
 
@@ -927,13 +923,49 @@ static char g_lang_id[MAX_LANGS][32];
 static wchar_t g_lang_name[MAX_LANGS][64];
 static int g_nlangs;
 
+/* Los idiomas incluidos (lang\\<código>.txt) que aún no están armados también se pueden elegir: así la
+ * interfaz se cambia antes de preparar el juego, y «Preparar» o JUGAR los arman. */
+static void scan_builtin_langs(void) {
+    wchar_t pat[MAX_PATH];
+    path_join(pat, MAX_PATH, g_root, L"lang\\*.txt");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        char code[32];
+        if (wcschr(fd.cFileName, L'_') || !_wcsicmp(fd.cFileName, L"letras.txt") || g_nlangs == MAX_LANGS ||
+            WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, code, sizeof code, NULL, NULL) <= 0) continue;
+        *strrchr(code, '.') = 0;
+        int dup = 0;
+        for (int i = 0; i < g_nlangs; i++) dup |= !strcmp(g_lang_id[i], code);
+        if (dup) continue;
+        wchar_t txt[MAX_PATH];
+        path_join(txt, MAX_PATH, g_root, L"lang");
+        path_join(txt, MAX_PATH, txt, fd.cFileName);
+        strcpy(g_lang_id[g_nlangs], code);
+        MultiByteToWideChar(CP_UTF8, 0, code, -1, g_lang_name[g_nlangs], 64);
+        FILE *f = _wfopen(txt, L"rb");
+        if (f) {   /* «nombre = …» va en la cabecera */
+            char line[256];
+            for (int k = 0; k < 20 && fgets(line, sizeof line, f); k++)
+                if (!strncmp(line, "nombre = ", 9)) {
+                    line[strcspn(line, "\r\n")] = 0;
+                    MultiByteToWideChar(CP_UTF8, 0, line + 9, -1, g_lang_name[g_nlangs], 64);
+                }
+            fclose(f);
+        }
+        g_nlangs++;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
 static void scan_langs(void) {
     g_nlangs = 0;
     wchar_t pat[MAX_PATH];
     path_join(pat, MAX_PATH, g_root, L"game\\lang\\*");
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
+    if (h == INVALID_HANDLE_VALUE) { scan_builtin_langs(); return; }
     do {
         if (fd.cFileName[0] == L'.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || g_nlangs == MAX_LANGS) continue;
         wchar_t dir[MAX_PATH], ini[MAX_PATH], elf[MAX_PATH];
@@ -956,6 +988,7 @@ static void scan_langs(void) {
         g_nlangs++;
     } while (FindNextFileW(h, &fd));
     FindClose(h);
+    scan_builtin_langs();
 }
 
 /* Posición del idioma elegido en la lista (0 = japonés original). */
@@ -1465,10 +1498,16 @@ static int iso_extract_file(const wchar_t *iso, const char *path, const wchar_t 
 static char g_data_dir_a[MAX_PATH * 2];
 
 static void load_options(void) {
-    wchar_t d[MAX_PATH]; path_join(d, MAX_PATH, g_root, L"game\\data");
+    wchar_t d[MAX_PATH], ini[MAX_PATH]; path_join(d, MAX_PATH, g_root, L"game\\data");
     mkdirs(d);
+    path_join(ini, MAX_PATH, d, L"settings.ini");
+    g_had_settings = file_exists(ini);
     WideCharToMultiByte(CP_ACP, 0, d, -1, g_data_dir_a, sizeof g_data_dir_a, NULL, NULL);
     settings_load(g_data_dir_a);
+    if (!g_settings.lang[0] && !game_ready()) {   /* sin juego preparado no se ha elegido nada: el idioma de Windows */
+        const LANGID ui = PRIMARYLANGID(GetUserDefaultUILanguage());
+        if (ui != LANG_JAPANESE) strcpy(g_settings.lang, ui == LANG_SPANISH ? "es-MX" : ui == LANG_PORTUGUESE ? "pt-BR" : "en");
+    }
     ui_lang_update();
 }
 

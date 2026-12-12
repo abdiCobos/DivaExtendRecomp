@@ -1395,3 +1395,12 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Arreglo antes de publicar:** al abrir el launcher (con el juego preparado), los idiomas incluidos que falten o hayan cambiado se rehacen en segundo plano (`langs_thread`). Antes solo se rehacían al pulsar JUGAR, así que quien actualizara de la 0.9 no veía «Português (Brasil)» en «Idioma» hasta jugar una vez.
 - **Probado desde cero con el paquete 0.10:** `--prepare` con la ISO tardó 215 s y armó en, es-MX y pt-BR (2595 frases cada uno, fuente con 30 letras nuevas).
 - **Actualización simulada de 0.9 a 0.10** (sin `game\lang\pt-BR` ni `version.txt`, con el launcher nuevo): al abrirlo, pt-BR se armó solo en unos segundos y `version.txt` quedó en `0.10`, así que se muestra «¿Qué hay de nuevo?».
+
+## 2026-12-12: 0.10.1, arreglos al actualizar una carpeta sin juego preparado
+
+- **Lo vio el usuario** al actualizar de 0.9 a 0.10 una carpeta que nunca preparó el juego: no salió «¿Qué hay de nuevo?», la interfaz quedó en japonés y en «Idioma» solo estaba el japonés.
+- **Causas y arreglos:**
+  - **Novedades:** sin `version.txt` solo contaba como actualización con el juego preparado. Ahora también cuenta si ya había `settings.ini`.
+  - **Interfaz en japonés:** `idioma` vacío significa «japonés elegido» solo con el juego preparado. Sin preparar, el launcher usa el idioma de Windows (lo que antes hacía «Preparar juego» la primera vez, que se quita para respetar una elección hecha antes).
+  - **«Idioma»:** también lista los idiomas incluidos aún sin armar (`lang\*.txt`, con su «nombre =»). «Preparar juego» o JUGAR los arman.
+- **Probado** con una copia de esa carpeta y el paquete 0.10.1: aparece «¿QUÉ HAY DE NUEVO?», la interfaz sale en español y se puede elegir «Português (Brasil)» antes de preparar.
