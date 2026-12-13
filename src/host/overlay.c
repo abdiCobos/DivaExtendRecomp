@@ -22,6 +22,26 @@ static int seek(FILE *f, uint64_t pos) {
 overlay *overlay_open(const char *path) {
     char p[1100];
     snprintf(p, sizeof p, "%s" OVERLAY_EXT, path);
+    return overlay_open_at(path, p);
+}
+
+static overlay *open_plain(const char *path) {
+    overlay *o = calloc(1, sizeof *o);
+    if (o && (o->orig = fopen(path, "rb")) && !fseek(o->orig, 0, SEEK_END)) {
+#ifdef _WIN32
+        o->base = o->size = (uint64_t)_ftelli64(o->orig);
+#else
+        o->base = o->size = (uint64_t)ftello(o->orig);
+#endif
+        return o;
+    }
+    if (o && o->orig) fclose(o->orig);
+    free(o);
+    return NULL;
+}
+
+overlay *overlay_open_at(const char *path, const char *p) {
+    if (!p) return open_plain(path);
     FILE *ov = fopen(p, "rb");
     if (!ov) return NULL;
     overlay *o = calloc(1, sizeof *o);
@@ -97,6 +117,6 @@ size_t overlay_read(void *ctx, uint64_t pos, void *dst, size_t n) {
 void overlay_close(void *ctx) {
     overlay *o = ctx;
     fclose(o->orig);
-    fclose(o->ov);
+    if (o->ov) fclose(o->ov);
     free(o);
 }

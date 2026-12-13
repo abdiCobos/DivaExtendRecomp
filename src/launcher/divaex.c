@@ -650,7 +650,7 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
     return png;
 }
 
-/* Diva2ExData.cpk del idioma: el japonés enlazado más el parche `out`.divaex que el juego superpone
+/* Diva2ExData.cpk del idioma: el de game/jp más el parche `out`.divaex que el juego superpone
  * (src/host/overlay.c), con la fuente redibujada y las imágenes con su texto. */
 static int build_lang_cpk(const char *jp_cpk, const char *out, const lang_letters *letters, const char *code) {
     static const struct { const char *name; int cw, ch; } FONTS[] = { { "font01.png", 8, 16 }, { "font12dot_01.png", 6, 12 } };
@@ -707,7 +707,7 @@ static int build_lang_cpk(const char *jp_cpk, const char *out, const lang_letter
         i = j;
     }
     if (nitems) printf("  imágenes: %d archivos con texto redibujado.\n", nrep - NF);
-    unlink(out);   /* un enlace al japonés o una copia vieja: el original no se toca */
+    unlink(out);   /* un enlace o una copia de versiones anteriores: el original no se toca */
     FILE *of = fopen(ov, "wb");
     ok = of && cpk_write_overlay(f, &c, nrep, name, png, png_n, of);
     if (of && fclose(of)) ok = 0;
@@ -720,7 +720,60 @@ done:
     return ok;
 }
 
-/* El disco del idioma: enlaces duros a game/jp (o copias si no se puede), sin pisar lo que ya hay. */
+/* Si dos archivos tienen los mismos bytes (o son el mismo, enlazados). */
+static int same_bytes(const char *a, const char *b) {
+    struct stat sa, sb;
+    if (stat(a, &sa) || stat(b, &sb) || sa.st_size != sb.st_size) return 0;
+    if (sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino) return 2;
+    FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+    int same = fa && fb;
+    static uint8_t ba[1 << 16], bb[1 << 16];
+    for (size_t n; same && (n = fread(ba, 1, sizeof ba, fa));) same = fread(bb, 1, n, fb) == n && !memcmp(ba, bb, n);
+    if (fa) fclose(fa);
+    if (fb) fclose(fb);
+    return same;
+}
+
+/* Hasta la 0.10.2 el disco de cada idioma tenía todo game/jp en enlaces duros (o copiado si el disco no
+ * los admite): ahora el juego lee game/jp debajo (src/host/main.c). Borra de `to` lo que sea igual a su
+ * archivo de `from` y las carpetas que queden vacías; lo traducido se queda. */
+static int prune_tree(const char *from, const char *to, unsigned long long *freed) {
+    DIR *d = opendir(from);
+    if (!d) return 0;
+    int n = 0;
+    for (struct dirent *e; (e = readdir(d));) {
+        if (e->d_name[0] == '.') continue;
+        char a[PATH_MAX], b[PATH_MAX];
+        struct stat st;
+        join(a, from, e->d_name);
+        join(b, to, e->d_name);
+        if (stat(a, &st)) continue;
+        if (S_ISDIR(st.st_mode)) { n += prune_tree(a, b, freed); rmdir(b); continue; }
+        const int same = file_exists(b) ? same_bytes(a, b) : 0;
+        if (same && !unlink(b)) { n++; if (same == 1) *freed += (unsigned long long)st.st_size; }
+    }
+    closedir(d);
+    return n;
+}
+
+/* La limpieza de prune_tree en todos los idiomas de game/lang. Rápida si ya no queda nada. */
+static void prune_langs(void) {
+    char jp[PATH_MAX], langs[PATH_MAX];
+    join(jp, g_root, "game/jp");
+    join(langs, g_root, "game/lang");
+    DIR *d = opendir(langs);
+    for (struct dirent *e; d && (e = readdir(d));) {
+        if (e->d_name[0] == '.') continue;
+        char disc[PATH_MAX];
+        unsigned long long freed = 0;
+        snprintf(disc, sizeof disc, "%s/%s/disc", langs, e->d_name);
+        const int n = prune_tree(jp, disc, &freed);
+        if (n) printf("  idioma %s: %d archivos del juego ya no se duplican (%llu MB liberados).\n", e->d_name, n, freed >> 20);
+    }
+    if (d) closedir(d);
+}
+
+/* Una copia de game/jp en otra carpeta: enlaces duros, o copias si es otro disco (export). */
 static void link_tree(const char *from, const char *to) {
     DIR *d = opendir(from);
     if (!d) return;
@@ -791,7 +844,6 @@ static int build_lang(const char *code) {
         printf("  fuente: %d letras nuevas en Diva2ExData.cpk...\n", letters.n);
         if (!build_lang_cpk(jp_cpk, out_cpk, &letters, code)) printf("  Aviso: sin la fuente nueva, los acentos se verán como kana.\n");
     }
-    link_tree(jp, disc);
     FILE *f = fopen(ini, "wb");
     if (f) {
         fprintf(f, "# Generado por divaex desde lang/%s.txt. Se rehace al cambiar la traducción.\nnombre = %s\n", code, name_u8[0] ? name_u8 : "?");
@@ -827,6 +879,7 @@ static int lang_stale(const char *code) {
 static int build_builtin_langs(int only_stale) {
     char dir[PATH_MAX];
     join(dir, g_root, "lang");
+    prune_langs();
     DIR *d = opendir(dir);
     int n = 0;
     for (struct dirent *e; d && (e = readdir(d));) {

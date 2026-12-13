@@ -79,6 +79,11 @@ static void test_overlay(void) {
     f = fopen(orig, "ab"); fputc(0, f); fclose(f);
     o = overlay_open(orig);
     CHECK(!o);
+    /* sin parche (un archivo propio de un idioma): el archivo tal cual */
+    o = overlay_open_at(orig, NULL);
+    uint8_t got[101];
+    CHECK(o && overlay_size(o) == 101 && overlay_read(o, 95, got, 10) == 6 && got[0] == want[95]);
+    if (o) overlay_close(o);
     remove(orig);
     remove(ov);
 }

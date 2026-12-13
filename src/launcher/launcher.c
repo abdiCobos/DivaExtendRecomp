@@ -1147,8 +1147,67 @@ static int same_bytes(const wchar_t *a, const wchar_t *b) {
     return same;
 }
 
-/* Disco del idioma: cada archivo de game\jp como enlace duro, salvo los que trae la traducción,
- * que ya están copiados en disc\. Así no se duplican los 1,7 GB. */
+/* Si a y b son el mismo archivo (un enlace duro del otro). */
+static int same_file(const wchar_t *a, const wchar_t *b) {
+    BY_HANDLE_FILE_INFORMATION ia, ib;
+    HANDLE fa = CreateFileW(a, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    HANDLE fb = CreateFileW(b, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    int same = fa != INVALID_HANDLE_VALUE && fb != INVALID_HANDLE_VALUE && GetFileInformationByHandle(fa, &ia) &&
+               GetFileInformationByHandle(fb, &ib) && ia.dwVolumeSerialNumber == ib.dwVolumeSerialNumber &&
+               ia.nFileIndexHigh == ib.nFileIndexHigh && ia.nFileIndexLow == ib.nFileIndexLow;
+    if (fa != INVALID_HANDLE_VALUE) CloseHandle(fa);
+    if (fb != INVALID_HANDLE_VALUE) CloseHandle(fb);
+    return same;
+}
+
+/* Hasta la 0.10.2 el disco de cada idioma tenía todo game\jp en enlaces duros, o copiado si el disco
+ * no los admite (exFAT, FAT32): ahora el juego lee game\jp debajo (src/host/main.c). Borra de `to` lo
+ * que sea igual a su archivo de `from` y las carpetas que queden vacías; lo traducido se queda. */
+static int prune_tree(const wchar_t *from, const wchar_t *to, ULONGLONG *freed) {
+    wchar_t pat[MAX_PATH];
+    path_join(pat, MAX_PATH, from, L"*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int n = 0;
+    do {
+        if (fd.cFileName[0] == L'.') continue;
+        wchar_t a[MAX_PATH], b[MAX_PATH];
+        path_join(a, MAX_PATH, from, fd.cFileName);
+        path_join(b, MAX_PATH, to, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { n += prune_tree(a, b, freed); RemoveDirectoryW(b); continue; }
+        if (!file_exists(b)) continue;
+        const int link = same_file(a, b);
+        if (!link && !same_bytes(a, b)) continue;
+        SetFileAttributesW(b, FILE_ATTRIBUTE_NORMAL);
+        if (DeleteFileW(b)) { n++; if (!link) *freed += ((ULONGLONG)fd.nFileSizeHigh << 32) | fd.nFileSizeLow; }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return n;
+}
+
+/* La limpieza de prune_tree en todos los idiomas de game\lang. Rápida si ya no queda nada. */
+static void prune_langs(void) {
+    wchar_t jp[MAX_PATH], langs[MAX_PATH], pat[MAX_PATH];
+    path_join(jp, MAX_PATH, g_root, L"game\\jp");
+    path_join(langs, MAX_PATH, g_root, L"game\\lang");
+    path_join(pat, MAX_PATH, langs, L"*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.cFileName[0] == L'.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        wchar_t disc[MAX_PATH];
+        path_join(disc, MAX_PATH, langs, fd.cFileName);
+        path_join(disc, MAX_PATH, disc, L"disc");
+        ULONGLONG freed = 0;
+        const int n = prune_tree(jp, disc, &freed);
+        if (n) logf_(L"  idioma %s: %d archivos del juego ya no se duplican (%llu MB liberados).", fd.cFileName, n, freed >> 20);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+/* Una copia de game\jp en otra carpeta: enlaces duros, o copias si es otro disco (export_android). */
 static void link_tree(const wchar_t *from, const wchar_t *to) {
     wchar_t pat[MAX_PATH];
     path_join(pat, MAX_PATH, from, L"*");
@@ -1244,11 +1303,11 @@ static DWORD WINAPI lang_thread(LPVOID arg) {
     const int from_iso = bl > 4 && !_wcsicmp(base + bl - 4, L".iso");
     xdelta_forget();
     if (from_iso) {   /* una ISO ya traducida: se usa tal cual */
-        logf_(L"[1/4] Usando la ISO traducida %s...", base);
+        logf_(L"[1/3] Usando la ISO traducida %s...", base);
         wcsncpy(tmp, g_patch_path, MAX_PATH - 1);
         goto applied;
     }
-    logf_(L"[1/4] Aplicando el parche %s a tu ISO japonesa...", base);
+    logf_(L"[1/3] Aplicando el parche %s a tu ISO japonesa...", base);
     if (!file_exists(tool)) { logf_(L"ERROR: falta xdelta3 en tools\\xdelta3."); goto done; }
     if (!g_iso_path[0]) { logf_(L"ERROR: elige primero tu ISO japonesa («Elegir ISO»)."); goto done; }
     /* -n: sin comprobar cada bloque. La ISO de cada quien puede diferir de la del autor del parche
@@ -1263,7 +1322,7 @@ static DWORD WINAPI lang_thread(LPVOID arg) {
     }
 applied:
 
-    logf_(L"[2/4] Buscando qué archivos cambia la traducción...");
+    logf_(L"[2/3] Buscando qué archivos cambia la traducción...");
     g_lang_changed = g_lang_doubtful = g_eboot_doubtful = 0;
     g_isof = CreateFileW(tmp, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     if (g_isof == INVALID_HANDLE_VALUE) { logf_(L"ERROR: no se pudo leer la ISO parcheada."); goto done; }
@@ -1279,7 +1338,7 @@ applied:
         goto done;
     }
 
-    logf_(L"[3/4] Preparando su EBOOT...");
+    logf_(L"[3/3] Preparando su EBOOT...");
     path_join(eboot, MAX_PATH, g_lang_disc, L"PSP_GAME\\SYSDIR\\EBOOT.BIN");
     path_join(elf, MAX_PATH, dir, L"eboot.reloc.elf");
     if (!file_exists(eboot)) {
@@ -1295,8 +1354,7 @@ applied:
         if (!relocate_prx(eboot, elf)) { logf_(L"ERROR: no se pudo reubicar el EBOOT de la traducción."); goto done; }
     }
 
-    logf_(L"[4/4] Enlazando el resto del disco (sin copiar)...");
-    link_tree(g_lang_jp, g_lang_disc);
+    prune_tree(g_lang_jp, g_lang_disc, &(ULONGLONG){0});   /* lo demás lo lee el juego de game\jp */
     path_join(ini, MAX_PATH, dir, L"lang.ini");
     FILE *f = _wfopen(ini, L"wb");
     if (f) {
@@ -1438,7 +1496,7 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
     return png;
 }
 
-/* Diva2ExData.cpk del idioma: el japonés (enlazado por link_tree) más el parche `out`.divaex, que el
+/* Diva2ExData.cpk del idioma: el de game\jp más el parche `out`.divaex, que el
  * juego superpone al leerlo (src/host/overlay.c): el TOC nuevo y, tras el final, la fuente (font01.png y
  * font12dot_01.png) redibujada con las letras de letras.txt y las imágenes de lang\<código>_imagenes.txt
  * con su texto. `out` se borra: era la copia de 514 MB de versiones anteriores, o un enlace duro al
@@ -1501,8 +1559,8 @@ static int build_lang_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_
         i = j;
     }
     if (nitems) logf_(L"  imágenes: %d archivos con texto redibujado.", nrep - NF);
-    /* sin copiar los 514 MB: el japonés enlazado (link_tree) y a su lado el parche que el juego
-     * superpone al leerlo (src/host/overlay.c). La copia de versiones anteriores se borra. */
+    /* sin copiar los 514 MB: el juego lee el de game\jp con este parche encima (src/host/overlay.c).
+     * La copia o el enlace de versiones anteriores se borra. */
     DeleteFileW(out);
     wchar_t ov[MAX_PATH];
     swprintf(ov, MAX_PATH, L"%ls" OVERLAY_EXT_W, out);
@@ -1571,7 +1629,6 @@ static int build_lang(const wchar_t *code) {
         logf_(L"  fuente: %d letras nuevas en Diva2ExData.cpk...", letters.n);
         if (!build_lang_cpk(jp_cpk, out_cpk, &letters, code)) logf_(L"  Aviso: sin la fuente nueva, los acentos se verán como kana.");
     }
-    link_tree(jp, disc);
     f = _wfopen(ini, L"wb");
     if (f) {
         fprintf(f, "# Generado por el launcher desde lang\\%ls.txt. Se rehace al cambiar la traducción.\nnombre = %s\n", code, name_u8[0] ? name_u8 : "?");
@@ -1688,6 +1745,7 @@ static int build_builtin_langs(int only_stale) {
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
     int n = 0;
+    prune_langs();
     if (h == INVALID_HANDLE_VALUE) return 0;
     do {
         wchar_t code[64];

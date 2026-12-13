@@ -604,10 +604,45 @@ static unsigned __stdcall watchdog(void *arg) {
     }
 }
 
+/* Un idioma (game/lang/<código>/disc) guarda solo lo que cambia: el disco es game/jp, y encima van
+ * sus archivos y sus parches. Así no hacen falta enlaces duros ni copias del juego por idioma. */
+static char g_jp_disc[1024], g_lang_disc[1024];
+
+/* game/jp si `disc` es game/lang/<código>/disc (lo que pasa el launcher); si no, 0. */
+static int lang_base(const char *disc) {
+    char p[1024];
+    snprintf(p, sizeof p, "%s", disc);
+    for (int i = 0; i < 3; i++) {   /* quita «disc», «<código>» y «lang» */
+        size_t n = strlen(p);
+        while (n && (p[n - 1] == '/' || p[n - 1] == '\\')) p[--n] = 0;
+        char *s = strrchr(p, '/'), *b = strrchr(p, '\\');
+        if (b > s) s = b;
+        if (!s || (i == 0 && strcmp(s + 1, "disc")) || (i == 2 && strcmp(s + 1, "lang"))) return 0;
+        *s = 0;
+    }
+    snprintf(g_jp_disc, sizeof g_jp_disc, "%s/jp", p);
+    char sys[1100];
+    struct stat st;
+    snprintf(sys, sizeof sys, "%s/PSP_GAME", g_jp_disc);
+    if (stat(sys, &st) != 0) return 0;
+    snprintf(g_lang_disc, sizeof g_lang_disc, "%s", disc);
+    return 1;
+}
+
 /* Un archivo del disco con su parche al lado (el CPK de un idioma, ver overlay.h) se lee a través de él. */
 static int open_overlay(const char *guest, const char *host, psp_io_virtual *out) {
     (void)guest;
-    overlay *o = overlay_open(host);
+    overlay *o = NULL;
+    const size_t jl = strlen(g_jp_disc);
+    if (g_lang_disc[0] && !strncmp(host, g_jp_disc, jl) && (host[jl] == '/' || host[jl] == '\\')) {
+        char p[1100], ov[1200];
+        struct stat st;
+        snprintf(p, sizeof p, "%s%s", g_lang_disc, host + jl);
+        snprintf(ov, sizeof ov, "%s" OVERLAY_EXT, p);
+        if (stat(ov, &st) == 0) o = overlay_open_at(host, ov);                                  /* parche del idioma */
+        else if (stat(p, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG) o = overlay_open_at(p, NULL);   /* archivo suyo */
+    }
+    if (!o) o = overlay_open(host);
     if (!o) return 0;
     out->size = overlay_size(o);
     out->ctx = o;
@@ -673,7 +708,7 @@ static int divaex_main(int argc, char **argv) {
 
     psp_io_set_root(argv[3]);
     psp_savedata_set_event_handler(on_savedata_event);
-    psp_io_set_disc_root(argv[2]);
+    psp_io_set_disc_root(lang_base(argv[2]) ? g_jp_disc : argv[2]);
     psp_io_set_open_hook(open_overlay);
     psp_recomp_register();
     fprintf(stderr, "[host] módulo 0x%08X..0x%08X  entry 0x%08X  gp 0x%08X  %d constructores  %u funciones\n",

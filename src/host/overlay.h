@@ -20,6 +20,8 @@ typedef struct overlay overlay;
 
 /* Abre `path` con su parche `path`.divaex. NULL si no hay parche o no corresponde a ese original. */
 overlay *overlay_open(const char *path);
+/* Lo mismo con el parche en otro sitio (`patch`), o sin parche si es NULL: el archivo tal cual. */
+overlay *overlay_open_at(const char *path, const char *patch);
 uint64_t overlay_size(const overlay *o);
 size_t overlay_read(void *o, uint64_t pos, void *dst, size_t n);
 void overlay_close(void *o);

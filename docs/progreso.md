@@ -1433,6 +1433,25 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Linux:** `divaex export-android <carpeta>` hace lo mismo (comparte `compile_dir()` con `compile_game()`). Compila, pero falta probarlo en un paquete preparado.
 - **Renderizador Direct3D 11:** lo empezó una sesión aparte en un worktree del fork (rama `d3d11`, `refs/psprecomp-d3d`).
 
+## 2026-12-12 (noche): los idiomas ya no duplican el juego (issue 4)
+
+- **Queja:** «the iso duplicates of every language (sizing 8GB in total)».
+- **Causa:** el disco de cada idioma (`game\lang\<código>\disc`) tenía los 28 archivos de `game\jp` como enlaces duros (`link_tree`).
+  - **En NTFS no ocupaban:** en este PC los tres idiomas incluidos suman 63 MB reales.
+  - **El Explorador sí los cuenta:** suma cada enlace como un archivo entero, unos 1,75 GB por idioma. Con `game\jp`, 1,7 + 3 × 1,75 ≈ 7 GB, y con `build\` se llega a los 8 GB del usuario.
+  - **En exFAT o FAT32 sí ocupaban:** si `CreateHardLinkW` fallaba, se copiaba el archivo sin avisar. Es lo normal en un disco externo o una tarjeta SD. Simulado en una copia de prueba: pt-BR pasó a ocupar 1,73 GB reales.
+- **Arreglo:** ya no se enlaza nada.
+  - **Host (`src/host/main.c`):** si el disco que recibe es `game\lang\<código>\disc`, usa `game\jp` como disco. Encima pone lo del idioma:
+    - el parche `X.divaex` del idioma, sobre la `X` de `game\jp`;
+    - o el archivo `X` del idioma, si lo trae (traducciones de terceros, con `overlay_open_at(path, NULL)`).
+  - **La línea de órdenes no cambia:** el launcher, `divaex` y Android siguen pasando lo mismo.
+  - **Launcher y `divaex`:** `build_lang` e `install_lang` ya no llaman a `link_tree`, que solo queda para `export-android`.
+  - **Limpieza al actualizar:** `prune_langs()` corre al empezar `build_builtin_langs`, es decir, al abrir el launcher, al jugar y al preparar. Borra del disco de cada idioma lo que sea igual a su archivo de `game\jp` (el mismo archivo o los mismos bytes) y las carpetas que quedan vacías. Lo traducido se queda. Escribe en el registro cuántos archivos borró y cuántos MB liberó.
+- **Prueba:**
+  - **Preparación:** en una copia del paquete 0.10.2 (`build\test_espacio`), con los enlaces de pt-BR cambiados por copias, el launcher nuevo con `--prepare` dejó cada idioma en 18–22 MB y liberó 1729 MB en pt-BR. El Explorador ahora cuenta igual.
+  - **Juego:** en español con autoplay (ねこみみスイッチ), 300 s sin errores. Se ven textos con acentos y todo COOL. `PSPRECOMP_TRACE_IO` muestra los CPK leídos de `game\jp` y `Diva2ExData.cpk` servido con el parche.
+  - **Terceros:** Spanish v3 con solo sus 7 archivos propios (504 MB) arranca con sus textos.
+
 ## 2026-12-12 (noche): Direct3D 11 con toda la lógica de OpenGL (parche `0030`)
 
 - **Capa común:** todas las llamadas de `render_gl.c` a OpenGL pasan ahora por una tabla de funciones (`gpu_api.h`, ~65 funciones). Con OpenGL son las de siempre; con Direct3D 11 son las de `gpu_d3d11.c`, que hace lo mismo con el significado de GL (filas desde abajo, profundidad -1..1, color plano del último vértice, `glClear` y `glBlitFramebuffer` con tijera y máscara).
