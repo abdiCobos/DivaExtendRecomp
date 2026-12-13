@@ -1459,3 +1459,12 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Sin dependencias nuevas:** se compila siempre en Windows y carga `d3d11.dll` y `d3dcompiler_47.dll` solo al elegirlo.
 - **Prueba (`c3.ps1`, pantalla ancha, autoplay):** aviso y pantalla de datos idénticos píxel a píxel a GL; título, menú con Miku en 3D, selección y ねこみみスイッチ iguales salvo el instante capturado. La capa de depuración de Direct3D no dio mensajes. Falta probar un idioma, el contador de FPS, los mensajes en pantalla y el rendimiento.
 - **Detalle en `docs/render_d3d_vulkan.md`.**
+
+## 2026-12-12 (noche): sin `.pdb` y prueba de la actualización a 0.10.3
+
+- **Sin `diva_extend.pdb`:** el launcher enlaza el juego con `-s` y borra el `.pdb` de versiones anteriores. Eran 155 MB de símbolos que el jugador no usa (solo los lee el perfilador de desarrollo, `sampler.c`). El exe ocupa lo mismo (52 MB).
+- **Prueba de la actualización como la haría un jugador:**
+  - **Estado de partida:** la copia `build\test_espacio` con el zip de la 0.10.2 encima, los idiomas con todo `game\jp` (enlaces duros en en y es-MX, copias en pt-BR como en exFAT) y el `.pdb`.
+  - **Actualización:** con un servidor local (`DIVAEX_UPDATE_API`) y el paquete 0.10.3, `--update-check` y `--update-install` dan 0.
+  - **Primer JUGAR (`--relink` y `--lang-update`):** el runtime cambió de cabeceras, así que compila los 373 archivos otra vez (unos minutos). Después, sin `.pdb`, y cada idioma pasa de 29 archivos a 1 (19–22 MB). Se liberaron 1,96 GB reales.
+  - **Partida en español con el exe reenlazado:** 100 s con autoplay, de los menús a ねこみみスイッチ, sin errores. Los textos salen con acentos.

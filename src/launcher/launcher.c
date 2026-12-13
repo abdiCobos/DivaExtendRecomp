@@ -763,7 +763,11 @@ static int compile_game(void) {
           "-lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32\n", r);
     fclose(r);
     logf_(L"  enlazando...");
-    _snwprintf(cmd, 4 * MAX_PATH, L"\"%s\" cc -O2 -Wl,--stack,67108864 @\"%s\" -o \"%s\"", zig, rsp, exe);
+    /* -s: sin diva_extend.pdb (155 MB de símbolos que el jugador no usa); se borra el de versiones anteriores. */
+    wchar_t pdb[MAX_PATH];
+    path_join(pdb, MAX_PATH, exe_dir, L"diva_extend.pdb");
+    DeleteFileW(pdb);
+    _snwprintf(cmd, 4 * MAX_PATH, L"\"%s\" cc -O2 -s -Wl,--stack,67108864 @\"%s\" -o \"%s\"", zig, rsp, exe);
     if (run_logged(cmd, g_root) != 0 || !file_exists(exe)) return 0;
     char stamp[1024];
     if (sdk_stamp(stamp, sizeof stamp)) {
