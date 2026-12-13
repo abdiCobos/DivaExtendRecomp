@@ -1423,3 +1423,11 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Compila para arm64:** con `cmake/zig-arm64.cmake` (Zig, `aarch64-linux-gnu`), 444 de 444 objetos sin errores, incluido el C del juego. `CMakeLists.txt` ya no pide `-mcpu=x86_64_v2` en `aarch64`.
 - **Sin NDK en el PC:** `zcc -target aarch64-linux-android -shared -nostdlib` enlaza los 371 objetos del juego en un `libdivagame.so` de AArch64 (66 MB) en 4 s. Falta ver que Android lo cargue.
 - **Renderizador:** para OpenGL ES 3 cambian los shaders (`300 es`), el contexto, `GL_BGRA` (2 sitios), `GL_DEPTH_CLAMP` (imitarlo en el shader, lo único delicado), `glClearDepth` y `gl_PointSize`.
+
+## 2026-12-12 (tarde): Android sin teléfono, An2 y An5
+
+- **An2 (parche `0029`):** `render_gl.c` y `window.c` compilan para OpenGL ES 3.0 con `PSPRECOMP_GLES`. El depth clamp se hace en el shader (`gl_FragDepth`), y con `PSPRECOMP_GL_DEPTH_EMU=1` se prueba en el PC: una canción con autoplay se ve igual con y sin él.
+- **An5:** `diva_launcher.exe --export-android <carpeta>` compila el juego para arm64 (373 archivos, 3,5 min) y junta `lib/libdivagame.so`, los datos, los idiomas y las partidas.
+  - El `.so` solo pide 50 símbolos `psp_*` (nada de la biblioteca de C) y apunta a `libdivart.so`, el runtime de la APK.
+  - El bucle de compilación del launcher pasó a `compile_dir()`, compartido con `compile_game()`.
+- **Renderizador Direct3D 11:** lo empezó una sesión aparte en un worktree del fork (rama `d3d11`, `refs/psprecomp-d3d`).

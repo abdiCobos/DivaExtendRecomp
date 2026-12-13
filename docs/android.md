@@ -67,15 +67,36 @@ Dos vías que dan **el mismo resultado** (la misma `libdivagame.so` y la misma c
 
 **Mejora a largo plazo, para todos:** que el traductor genere C más compacto (menos código por instrucción, funciones compartidas), lo que acorta la preparación también en PC.
 
+## Avances sin teléfono (2026-12-12, tarde)
+
+### An2: el renderizador para OpenGL ES 3 (parche `0029`)
+
+- Con `PSPRECOMP_GLES` definido, `render_gl.c` incluye `GLES3/gl3.h`, compila los shaders como `#version 300 es` con precisión alta, pide «OpenGL ES 3.0» en vez de 3.3, usa `glClearDepthf` y lee las capturas en RGBA, cambiando rojo y azul en la CPU. `window.c` pide a SDL un contexto ES 3.0 con profundidad de 24 bits.
+- **Depth clamp en el shader:** el vertex shader mantiene la profundidad dentro del volumen (no recorta) y pasa `z` y `w`; el fragment shader escribe `gl_FragDepth = clamp(z/w·0,5 + 0,5, 0, 1)`. Es lo mismo que hace `GL_DEPTH_CLAMP`.
+- **Probado en el PC:** `PSPRECOMP_GL_DEPTH_EMU=1` activa ese camino en OpenGL de escritorio. Se jugó ねこみみスイッチ con autoplay, con y sin él, y en los menús, el modelo 3D y la canción (también en primeros planos) no se vio ninguna diferencia.
+- **Sin probar:** compilarlo de verdad con las cabeceras de ES. Eso llega con el NDK (An1). El rendimiento de `gl_FragDepth` en un móvil (desactiva el early-z) se mide en An6.
+
+### An5: «Exportar para Android» (orden del launcher)
+
+```
+diva_launcher.exe --export-android <carpeta>
+```
+
+- Con el juego preparado, compila los 373 archivos del C generado para arm64 en `build\obj-android` (3,5 min en este PC; las siguientes veces solo lo que cambie). Después enlaza `lib\libdivagame.so` (66,6 MB) y deja en la carpeta `game\jp`, `game\lang` (enlaces duros si es el mismo disco, copias si no), una copia de `game\data` (las partidas) y `android.txt`.
+- **El `.so` del juego no usa la biblioteca de C:** solo pide 50 símbolos `psp_*` del runtime. No tiene `TEXTREL` ni TLS, así que no importa que se compile con cabeceras de glibc y cargue en bionic.
+- **Pide `libdivart.so` (DT_NEEDED):** en Android las bibliotecas de una app no se prestan símbolos entre sí por su cuenta. Al enlazar se usa un `libdivart.so` vacío solo para que quede apuntado, y en el teléfono el linker resuelve los `psp_*` en el `libdivart.so` real de la APK (el runtime y el host, compilados con el NDK).
+- **En el teléfono:** la APK copia `libdivagame.so` a su carpeta privada y lo carga con `dlopen` (desde la tarjeta o el almacenamiento compartido no se puede ejecutar código).
+- **Botón en la interfaz:** todavía no. Sin la APK nadie podría usar lo exportado. Se añade con An1.
+
 ## Lo que falta, por fases
 
 | Fase | Trabajo | Necesita |
 |---|---|---|
 | **An1** | Probar en un teléfono que la APK mínima carga `libdivagame.so`, crea el contexto ES y arranca el juego | **Descargar el NDK y el SDK de Android** (~2–3 GB) y un teléfono arm64 con depuración USB |
-| **An2** | Renderizador para ES 3 (tabla de arriba) | An1 para probarlo |
+| **An2** | ✅ Renderizador para ES 3 (parche `0029`, probado en PC con `PSPRECOMP_GL_DEPTH_EMU=1`) | An1 para probarlo en ES |
 | **An3** | Host: carpetas de Android, ciclo de vida (pausar al salir de la app), pantalla completa, sonido (ya es SDL3) | An1 |
 | **An4** | **Controles táctiles** en pantalla (cruceta y △○×□), además de los mandos Bluetooth (SDL3 ya los lee) | An1 |
-| **An5** | «Exportar para Android» en el launcher y en `divaex` | Se puede hacer ya, sin teléfono |
+| **An5** | ✅ `--export-android` en el launcher de Windows. Falta: botón (con An1) y `divaex` en Linux | — |
 | **An7** | Preparar en el teléfono: Zig y nuestras herramientas dentro de la APK, cola de compilación con pausa por temperatura y reanudación | An1 |
 | **An6** | Rendimiento: en el PC el juego usa ~17–23 % de un núcleo a 60 FPS; un móvil de gama media debería bastar a 30 FPS, quizá a 60. Solo se sabe midiendo | An1 |
 

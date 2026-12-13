@@ -630,6 +630,71 @@ static int sdk_changed(void) {
     return strcmp(now, was) != 0;
 }
 
+/* Zig: el del paquete (tools\\zig) o, al desarrollar, el del toolchain de Python (pip ziglang). */
+static void zig_path(wchar_t *out) {
+    path_join(out, MAX_PATH, g_root, ZIG_DIR L"\\zig.exe");
+    if (file_exists(out) || package_mode()) return;
+    wchar_t la[MAX_PATH];
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH))
+        path_join(out, MAX_PATH, la, L"DivaExtendRecomp\\toolchain\\Lib\\site-packages\\ziglang\\zig.exe");
+}
+
+/* Compila cada .c de gen (names) a su .o en obj con Zig, en paralelo. extra: opciones para otra plataforma
+ * (Android); half: solo la mitad de los núcleos. Un .o más nuevo que su .c se salta. */
+static int compile_dir(const wchar_t *gen, const wchar_t *obj, const wchar_t *inc, const wchar_t *extra, int half,
+                       wchar_t (*names)[64], int total) {
+    wchar_t zig[MAX_PATH];
+    zig_path(zig);
+    SYSTEM_INFO si; GetSystemInfo(&si);
+    int jobs = (int)si.dwNumberOfProcessors;
+    if (half) jobs /= 2;
+    if (jobs < 1) jobs = 1;
+    if (jobs > 16) jobs = 16;
+    HANDLE run[16]; int run_idx[16], nrun = 0, next = 0, done = 0, failed = -1, last_pct = -1;
+    while ((next < total || nrun) && failed < 0) {
+        while (nrun < jobs && next < total) {
+            const int i = next++;
+            wchar_t src[MAX_PATH], o[MAX_PATH], cmd[4 * MAX_PATH];
+            path_join(src, MAX_PATH, gen, names[i]);
+            path_join(o, MAX_PATH, obj, names[i]);
+            wcscpy(o + wcslen(o) - 1, L"o");   /* .c -> .o */
+            WIN32_FILE_ATTRIBUTE_DATA as, ao;   /* ya compilado y más nuevo que su .c: se salta */
+            if (GetFileAttributesExW(o, GetFileExInfoStandard, &ao) && GetFileAttributesExW(src, GetFileExInfoStandard, &as) &&
+                CompareFileTime(&ao.ftLastWriteTime, &as.ftLastWriteTime) > 0) { done++; continue; }
+            _snwprintf(cmd, 4 * MAX_PATH,
+                       L"\"%s\" cc -O2 -w -std=gnu11 -fno-sanitize=undefined -fwrapv -fno-strict-aliasing -DNDEBUG "
+                       L"-DPSPRECOMP_REAL_THREADS=1 -DPSPRECOMP_FAST_MEMORY %s -I\"%s\" -I\"%s\" -c \"%s\" -o \"%s\"",
+                       zig, extra, gen, inc, src, o);
+            STARTUPINFOW st = { sizeof st };
+            PROCESS_INFORMATION pi;
+            if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL, g_root, &st, &pi)) {
+                logf_(L"ERROR: no se pudo ejecutar Zig."); failed = i; break;
+            }
+            CloseHandle(pi.hThread);
+            run[nrun] = pi.hProcess; run_idx[nrun] = i; nrun++;
+        }
+        if (!nrun) break;
+        const DWORD w = WaitForMultipleObjects((DWORD)nrun, run, FALSE, INFINITE);
+        const int k = (int)(w - WAIT_OBJECT_0);
+        if (k < 0 || k >= nrun) { failed = 0; break; }
+        DWORD code = 1;
+        GetExitCodeProcess(run[k], &code);
+        CloseHandle(run[k]);
+        if (code) failed = run_idx[k];
+        run[k] = run[nrun - 1]; run_idx[k] = run_idx[nrun - 1]; nrun--;
+        done++;
+        const int pct = done * 100 / total;
+        if (pct / 10 != last_pct / 10) { last_pct = pct; logf_(L"  compilando... %d%% (%d de %d)", pct, done, total); }
+    }
+    for (int k = 0; k < nrun; k++) { WaitForSingleObject(run[k], INFINITE); CloseHandle(run[k]); }
+    if (failed >= 0) {
+        logf_(L"ERROR: falló la compilación de %s.", names[failed]);
+        return 0;
+    }
+    return 1;
+}
+
+
 static int compile_game(void) {
     wchar_t zig[MAX_PATH], gen[MAX_PATH], obj[MAX_PATH], inc[MAX_PATH], pat[MAX_PATH], exe_dir[MAX_PATH];
     path_join(zig, MAX_PATH, g_root, ZIG_DIR L"\\zig.exe");
@@ -671,51 +736,7 @@ static int compile_game(void) {
     do { if (total < 1024) wcsncpy(names[total++], fd.cFileName, 63); } while (FindNextFileW(h, &fd));
     FindClose(h);
 
-    SYSTEM_INFO si; GetSystemInfo(&si);
-    int jobs = (int)si.dwNumberOfProcessors;
-    if (jobs < 1) jobs = 1;
-    if (jobs > 16) jobs = 16;
-    HANDLE run[16]; int run_idx[16], nrun = 0, next = 0, done = 0, failed = -1, last_pct = -1;
-    while ((next < total || nrun) && failed < 0) {
-        while (nrun < jobs && next < total) {
-            const int i = next++;
-            wchar_t src[MAX_PATH], o[MAX_PATH], cmd[4 * MAX_PATH];
-            path_join(src, MAX_PATH, gen, names[i]);
-            path_join(o, MAX_PATH, obj, names[i]);
-            wcscpy(o + wcslen(o) - 1, L"o");   /* .c -> .o */
-            WIN32_FILE_ATTRIBUTE_DATA as, ao;   /* ya compilado y más nuevo que su .c: se salta */
-            if (GetFileAttributesExW(o, GetFileExInfoStandard, &ao) && GetFileAttributesExW(src, GetFileExInfoStandard, &as) &&
-                CompareFileTime(&ao.ftLastWriteTime, &as.ftLastWriteTime) > 0) { done++; continue; }
-            _snwprintf(cmd, 4 * MAX_PATH,
-                       L"\"%s\" cc -O2 -w -std=gnu11 -fno-sanitize=undefined -fwrapv -fno-strict-aliasing -DNDEBUG "
-                       L"-DPSPRECOMP_REAL_THREADS=1 -DPSPRECOMP_FAST_MEMORY -I\"%s\" -I\"%s\" -c \"%s\" -o \"%s\"",
-                       zig, gen, inc, src, o);
-            STARTUPINFOW st = { sizeof st };
-            PROCESS_INFORMATION pi;
-            if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL, g_root, &st, &pi)) {
-                logf_(L"ERROR: no se pudo ejecutar Zig."); failed = i; break;
-            }
-            CloseHandle(pi.hThread);
-            run[nrun] = pi.hProcess; run_idx[nrun] = i; nrun++;
-        }
-        if (!nrun) break;
-        const DWORD w = WaitForMultipleObjects((DWORD)nrun, run, FALSE, INFINITE);
-        const int k = (int)(w - WAIT_OBJECT_0);
-        if (k < 0 || k >= nrun) { failed = 0; break; }
-        DWORD code = 1;
-        GetExitCodeProcess(run[k], &code);
-        CloseHandle(run[k]);
-        if (code) failed = run_idx[k];
-        run[k] = run[nrun - 1]; run_idx[k] = run_idx[nrun - 1]; nrun--;
-        done++;
-        const int pct = done * 100 / total;
-        if (pct / 10 != last_pct / 10) { last_pct = pct; logf_(L"  compilando... %d%% (%d de %d)", pct, done, total); }
-    }
-    for (int k = 0; k < nrun; k++) { WaitForSingleObject(run[k], INFINITE); CloseHandle(run[k]); }
-    if (failed >= 0) {
-        logf_(L"ERROR: falló la compilación de %s.", names[failed]);
-        return 0;
-    }
+    if (!compile_dir(gen, obj, inc, L"", 0, names, total)) return 0;
 
     /* enlace: la lista va en un archivo de respuesta (con / : clang trata \ como escape ahí) */
     wchar_t rsp[MAX_PATH], exe[MAX_PATH], cmd[4 * MAX_PATH];
@@ -754,6 +775,116 @@ static int compile_game(void) {
         FILE *fi = _wfopen(inc_path, L"wb");
         if (fi) { fputs(inc_now, fi); fclose(fi); }
     }
+    return 1;
+}
+
+static void link_tree(const wchar_t *from, const wchar_t *to);
+static int game_ready(void);
+
+/* ---- exportar para Android ---------------------------------------------- */
+
+/* Con el juego preparado, deja en dest todo lo que la app de Android necesita: el C del juego compilado
+ * para arm64 (lib\libdivagame.so), game\jp, los idiomas armados y las partidas. El .so no usa nada de la
+ * biblioteca de C (solo el runtime), así que Zig lo hace sin el NDK; pide libdivart.so, el runtime que
+ * lleva la APK, con un .so vacío de ese nombre al enlazar. Ver docs/android.md. */
+static int export_android(const wchar_t *dest) {
+    wchar_t zig[MAX_PATH], gen[MAX_PATH], obj[MAX_PATH], inc[MAX_PATH], pat[MAX_PATH], p[MAX_PATH], q[MAX_PATH];
+    zig_path(zig);
+    path_join(gen, MAX_PATH, g_root, L"build\\generated");
+    path_join(obj, MAX_PATH, g_root, L"build\\obj-android");
+    path_join(inc, MAX_PATH, g_root, L"sdk\\include");
+    if (!package_mode()) path_join(inc, MAX_PATH, g_root, L"refs\\Rhalekey_psprecomp-diva\\include");
+    if (!game_ready()) { logf_(L"ERROR: primero prepara el juego."); return 0; }
+    if (!file_exists(zig)) { logf_(L"ERROR: falta Zig (%s).", zig); return 0; }
+    mkdirs(obj);
+
+    /* otras cabeceras del runtime: se compila todo de nuevo, como en compile_game */
+    char inc_now[1024] = "", inc_was[1024] = "";
+    wchar_t inc_path[MAX_PATH];
+    path_join(inc_path, MAX_PATH, obj, L"sdk_inc.txt");
+    stamp_dir(package_mode() ? L"sdk\\include\\psprecomp" : L"refs\\Rhalekey_psprecomp-diva\\include\\psprecomp", inc_now, sizeof inc_now);
+    FILE *fi = _wfopen(inc_path, L"rb");
+    if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
+    if (!fi || strcmp(inc_now, inc_was)) {
+        WIN32_FIND_DATAW od;
+        path_join(pat, MAX_PATH, obj, L"*.o");
+        HANDLE oh = FindFirstFileW(pat, &od);
+        if (oh != INVALID_HANDLE_VALUE) {
+            do { path_join(p, MAX_PATH, obj, od.cFileName); DeleteFileW(p); } while (FindNextFileW(oh, &od));
+            FindClose(oh);
+        }
+    }
+
+    static wchar_t names[1024][64];
+    int total = 0;
+    path_join(pat, MAX_PATH, gen, L"*.c");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) { logf_(L"ERROR: no hay C generado en build\\generated."); return 0; }
+    do { if (total < 1024) wcsncpy(names[total++], fd.cFileName, 63); } while (FindNextFileW(h, &fd));
+    FindClose(h);
+
+    logf_(L"Compilando el juego para Android (arm64): unos minutos la primera vez...");
+    /* glibc o bionic da igual: el C del juego no llama a la biblioteca de C */
+    if (!compile_dir(gen, obj, inc, L"-target aarch64-linux-gnu.2.31 -fPIC", 0, names, total)) return 0;
+    fi = _wfopen(inc_path, L"wb");
+    if (fi) { fputs(inc_now, fi); fclose(fi); }
+
+    /* el runtime de la APK, vacío: solo para que libdivagame.so lo pida (DT_NEEDED) */
+    wchar_t stub_c[MAX_PATH], stub[MAX_PATH], cmd[4 * MAX_PATH];
+    path_join(stub_c, MAX_PATH, obj, L"divart_stub.c");
+    path_join(stub, MAX_PATH, obj, L"libdivart.so");
+    FILE *sf = _wfopen(stub_c, L"wb");
+    if (!sf) return 0;
+    fputs("/* vacío: ver export_android en launcher.c */\n", sf);
+    fclose(sf);
+    _snwprintf(cmd, 4 * MAX_PATH, L"\"%s\" cc -target aarch64-linux-android -shared -nostdlib -Wl,-soname,libdivart.so \"%s\" -o \"%s\"",
+               zig, stub_c, stub);
+    if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: no se pudo crear libdivart.so."); return 0; }
+
+    wchar_t lib_dir[MAX_PATH], so[MAX_PATH], rsp[MAX_PATH];
+    path_join(lib_dir, MAX_PATH, dest, L"lib");
+    mkdirs(lib_dir);
+    path_join(so, MAX_PATH, lib_dir, L"libdivagame.so");
+    path_join(rsp, MAX_PATH, obj, L"link.rsp");
+    FILE *r = _wfopen(rsp, L"w");
+    if (!r) return 0;
+    char u8[1024];
+    for (int i = 0; i < total; i++) {
+        path_join(p, MAX_PATH, obj, names[i]);
+        wcscpy(p + wcslen(p) - 1, L"o");
+        WideCharToMultiByte(CP_UTF8, 0, p, -1, u8, sizeof u8, NULL, NULL);
+        for (char *c = u8; *c; c++) if (*c == '\\') *c = '/';
+        fprintf(r, "\"%s\"\n", u8);
+    }
+    fclose(r);
+    logf_(L"  enlazando libdivagame.so...");
+    _snwprintf(cmd, 4 * MAX_PATH,
+               L"\"%s\" cc -target aarch64-linux-android -shared -nostdlib -s -Wl,-z,undefs -Wl,-soname,libdivagame.so "
+               L"@\"%s\" -Wl,--no-as-needed \"%s\" -o \"%s\"", zig, rsp, stub, so);
+    if (run_logged(cmd, g_root) != 0 || !file_exists(so)) { logf_(L"ERROR: falló el enlace de libdivagame.so."); return 0; }
+
+    /* los datos: enlaces duros si dest está en el mismo disco (no ocupan más), si no, copias */
+    logf_(L"  copiando los datos del juego (1,7 GB si es otro disco)...");
+    path_join(p, MAX_PATH, g_root, L"game\\jp");
+    path_join(q, MAX_PATH, dest, L"game\\jp");
+    link_tree(p, q);
+    path_join(p, MAX_PATH, g_root, L"game\\lang");
+    path_join(q, MAX_PATH, dest, L"game\\lang");
+    link_tree(p, q);
+    path_join(p, MAX_PATH, g_root, L"game\\data");   /* las partidas: copia, no enlace, para no compartirlas */
+    path_join(q, MAX_PATH, dest, L"game\\data");
+    if (!copy_tree(p, q)) logf_(L"  (no se pudieron copiar las partidas)");
+
+    path_join(p, MAX_PATH, dest, L"android.txt");
+    FILE *t = _wfopen(p, L"wb");
+    if (t) {
+        fprintf(t, "DivaExtendRecomp %s para Android (arm64)\n"
+                   "Copia esta carpeta entera al teléfono y elígela en la app.\n"
+                   "Contiene tu copia del juego: no la compartas.\n", DIVAEX_VERSION);
+        fclose(t);
+    }
+    logf_(L"Listo: %s", dest);
     return 1;
 }
 
@@ -3105,6 +3236,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     /* Modo de prueba: launcher --prepared dice si «Preparar juego» tendría algo que hacer (0 al día, 1 no). */
     if (args && !wcsncmp(args, L"--prepared", 10)) { recall_iso(); return prepare_up_to_date() ? 0 : 1; }
     /* Modo de prueba: launcher --relink vuelve a enlazar si el runtime cambió (lo que hace JUGAR). Código 2 = no hacía falta. */
+    /* launcher --export-android <carpeta>: el juego preparado, listo para la app de Android */
+    if (args && !wcsncmp(args, L"--export-android ", 17)) {
+        int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argc != 3) return 1;
+        load_options();
+        return export_android(argv[2]) ? 0 : 1;
+    }
     if (args && !wcsncmp(args, L"--relink", 8)) return !sdk_changed() ? 2 : compile_game() && !sdk_changed() ? 0 : 1;
     /* Modo de prueba: launcher --lang-update rehace los idiomas incluidos desactualizados (lo que hace JUGAR). */
     if (args && !wcscmp(args, L"--lang-update")) { load_options(); logf_(L"%d idiomas rehechos.", build_builtin_langs(1)); return 0; }

@@ -1,0 +1,197 @@
+From 1f5516ecf2c75a5273cb9f067b48e583c73e7b2a Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 17:26:51 -0700
+Subject: [PATCH] GL: OpenGL ES 3.0 for Android (PSPRECOMP_GLES): ES shaders
+ and context, depth clamp done in the shader, RGBA reads;
+ PSPRECOMP_GL_DEPTH_EMU=1 tries the shader's depth on a desktop GL
+
+---
+ src/render_gl.c | 71 ++++++++++++++++++++++++++++++++++++++++++++-----
+ src/window.c    |  6 +++++
+ 2 files changed, 70 insertions(+), 7 deletions(-)
+
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 7469bbf..f4f7db6 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -24,8 +24,17 @@
+ #include <SDL3/SDL.h>
+ #define GL_GLEXT_PROTOTYPES 0
+ #endif
++#ifdef PSPRECOMP_GLES
++/* Android: OpenGL ES 3.0. What it lacks (depth clamp, BGRA) is made up for below. */
++#include <GLES3/gl3.h>
++#ifndef GL_TEXTURE_MAX_ANISOTROPY
++#define GL_TEXTURE_MAX_ANISOTROPY 0x84FE
++#define GL_MAX_TEXTURE_MAX_ANISOTROPY 0x84FF
++#endif
++#else
+ #include <GL/gl.h>
+ #include <GL/glext.h>
++#endif
+ 
+ #include <stddef.h>
+ #include <math.h>
+@@ -416,7 +425,6 @@ static void sh_delete_textures(GLsizei n, const GLuint *t) {
+ #endif
+ 
+ static const char VERTEX_SHADER[] =
+-    "#version 330 core\n"
+     "layout(location = 0) in vec4 a_pos;\n"
+     "layout(location = 1) in vec4 a_col;\n"
+     "layout(location = 2) in vec2 a_uv;\n"
+@@ -428,6 +436,7 @@ static const char VERTEX_SHADER[] =
+     "out vec4 v_col;\n"
+     "flat out vec4 v_flat;\n"
+     "out vec2 v_uv;\n"
++    "#ifdef DEPTH_EMU\nout vec2 v_zw;\n#endif\n"
+     "void main() {\n"
+     /* Pixels (times w) to clip space. Depth 0..65535 becomes the window's 0..1. */
+     "    float w = a_pos.w;\n"
+@@ -437,6 +446,13 @@ static const char VERTEX_SHADER[] =
+     "    float x = (a_pos.x - 240.0 * w) * zoom + (240.0 + u_canvas_at.x) * w;\n"
+     "    float y = (a_pos.y - 136.0 * w) * zoom + (136.0 + u_canvas_at.y) * w;\n"
+     "    gl_Position = vec4(x / u_canvas_half.x - w, y / u_canvas_half.y - w, a_pos.z / 32767.5 - w, w);\n"
++    /* Without depth clamp (OpenGL ES) depth past the near or far plane would clip the
++     * triangle: keep it inside and give each pixel its own depth, clamped, instead. */
++    "#ifdef DEPTH_EMU\n"
++    "    v_zw = gl_Position.zw;\n"
++    "    gl_Position.z = clamp(gl_Position.z, -abs(w), abs(w));\n"
++    "#endif\n"
++    "#ifdef GL_ES\n    gl_PointSize = 1.0;\n#endif\n"
+     "    v_col = a_col;\n"
+     "    v_flat = a_col;\n"
+     "    v_uv = a_uv * u_uvscale + u_uvat;\n"
+@@ -445,10 +461,10 @@ static const char VERTEX_SHADER[] =
+ /* The texture functions and alpha test are those of tex_combine and alpha_pass in
+  * render.c. */
+ static const char FRAGMENT_SHADER[] =
+-    "#version 330 core\n"
+     "in vec4 v_col;\n"
+     "flat in vec4 v_flat;\n"
+     "in vec2 v_uv;\n"
++    "#ifdef DEPTH_EMU\nin vec2 v_zw;\n#endif\n"
+     "uniform sampler2D u_tex;\n"
+     "uniform int u_tex_on, u_func, u_talpha, u_double, u_gouraud;\n"
+     "uniform int u_afunc, u_aref, u_amask;\n"
+@@ -476,6 +492,9 @@ static const char FRAGMENT_SHADER[] =
+     "    return sum / 49.0;\n"
+     "}\n"
+     "void main() {\n"
++    "#ifdef DEPTH_EMU\n"
++    "    gl_FragDepth = clamp(v_zw.x / v_zw.y * 0.5 + 0.5, 0.0, 1.0);\n"
++    "#endif\n"
+     "    vec4 c = u_gouraud != 0 ? v_col : v_flat;\n"
+     "    float fade = c.a;\n"
+     "    if (u_tex_on != 0) {\n"
+@@ -1352,7 +1371,17 @@ static void take_screenshot(GLuint source_fbo, int x, int y, int w, int h) {
+     p_glBindFramebuffer(GL_READ_FRAMEBUFFER, source_fbo);
+     glPixelStorei(GL_PACK_ALIGNMENT, 4);
+     /* Rows are kept top first, so they come out in the order a picture file wants. */
++#ifdef PSPRECOMP_GLES
++    /* ES only promises RGBA: swap red and blue here. */
++    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
++    for (size_t i = 0; i < (size_t)w * h * 4; i += 4) {
++        const uint8_t r = pixels[i];
++        pixels[i] = pixels[i + 2];
++        pixels[i + 2] = r;
++    }
++#else
+     glReadPixels(x, y, w, h, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
++#endif
+     fn(pixels, w, h);
+     free(pixels);
+ }
+@@ -1382,9 +1411,19 @@ static int in_vram(uint32_t addr) {
+ 
+ /* ---- setup --------------------------------------------------------------- */
+ 
+-static GLuint compile(GLenum kind, const char *src) {
++/* 1 where the GL has no depth clamp (OpenGL ES), or PSPRECOMP_GL_DEPTH_EMU=1 asks to try
++ * the shader's way on a desktop GL. */
++static int g_depth_emu;
++
++static GLuint compile(GLenum kind, const char *body) {
+     const GLuint s = p_glCreateShader(kind);
+-    p_glShaderSource(s, 1, &src, NULL);
++#ifdef PSPRECOMP_GLES
++    const char *head = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
++#else
++    const char *head = "#version 330 core\n";
++#endif
++    const char *src[3] = { head, g_depth_emu ? "#define DEPTH_EMU 1\n" : "", body };
++    p_glShaderSource(s, 3, src, NULL);
+     p_glCompileShader(s);
+     GLint ok = 0;
+     p_glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+@@ -1520,13 +1559,27 @@ static int gl_thread_init(void) {
+ 
+     const char *version = (const char *)glGetString(GL_VERSION);
+     int major = 0, minor = 0;
++#ifdef PSPRECOMP_GLES
++    if (version) sscanf(version, "OpenGL ES %d.%d", &major, &minor);
++    g_depth_emu = 1;
++#else
+     if (version) sscanf(version, "%d.%d", &major, &minor);
+-    fprintf(stderr, "gl: %s, %s, render scale %d\n", (const char *)glGetString(GL_RENDERER),
+-            version ? version : "(unknown)", g_scale);
++    const char *emu = getenv("PSPRECOMP_GL_DEPTH_EMU");
++    g_depth_emu = emu && emu[0] == '1';
++#endif
++    fprintf(stderr, "gl: %s, %s, render scale %d%s\n", (const char *)glGetString(GL_RENDERER),
++            version ? version : "(unknown)", g_scale, g_depth_emu ? ", depth clamp in the shader" : "");
++#ifdef PSPRECOMP_GLES
++    if (major < 3) {
++        fprintf(stderr, "gl: OpenGL ES 3.0 is needed\n");
++        return -1;
++    }
++#else
+     if (major < 3 || (major == 3 && minor < 3)) {
+         fprintf(stderr, "gl: OpenGL 3.3 is needed\n");
+         return -1;
+     }
++#endif
+     if (g_aniso) {   /* GL_MAX_TEXTURE_MAX_ANISOTROPY: 0 (and an error, cleared) where it is missing */
+         GLfloat most = 0.0f;
+         glGetFloatv(0x84FF, &most);
+@@ -1573,7 +1626,7 @@ static int gl_thread_init(void) {
+     g_small_fbo = make_color_target(&g_small_tex, PSP_W, PSP_H, GL_NEAREST);
+ 
+     /* Depth outside its range is clamped, not clipped: the GE keeps such pixels. */
+-    glEnable(0x864F /* GL_DEPTH_CLAMP */);
++    if (!g_depth_emu) glEnable(0x864F /* GL_DEPTH_CLAMP */);
+     glDisable(GL_DITHER);
+     glCullFace(GL_BACK);
+     return 0;
+@@ -1631,7 +1684,11 @@ static gl_target *get_target(uint32_t addr) {
+     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+     glDepthMask(GL_TRUE);
+     glClearColor(0, 0, 0, 0);
++#ifdef PSPRECOMP_GLES
++    glClearDepthf(0.0f);
++#else
+     glClearDepth(0.0);
++#endif
+     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+     g_bound = NULL;
+     return t;
+diff --git a/src/window.c b/src/window.c
+index aa59c43..525263a 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -643,6 +643,12 @@ static int window_main(void *arg) {
+         g_scale = SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &wa) ? wa.h * 7 / 10 / H : 2;
+         if (g_scale < 1) g_scale = 1;
+     }
++#ifdef PSPRECOMP_GLES
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
++    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
++#endif
+     SDL_Window *w = SDL_CreateWindow(g_title, W * g_scale, H * g_scale, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+     if (!w) {
+         fprintf(stderr, "window: no window (%s)\n", SDL_GetError());
+-- 
+2.53.0.windows.1
+
