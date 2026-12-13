@@ -1416,3 +1416,10 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
   - **60 FPS:** PERFECT, 440 COOL, Chance Time 130 000.
   - **144 Hz:** PERFECT, 437 COOL y 3 FINE, el mismo Chance Time, 144 vblanks/s en la canción y vuelta a 59,94 al acabar (los resultados cuentan a velocidad normal). Los FINE caen junto a dos tirones de la PC.
 - **Arreglo:** con un tirón, el juicio dejaba de llamarse más de 200 ms y el refresco bajaba a 59,94 durante 0,14 s. `SONG_GONE_MS` pasa a 500.
+
+## 2026-12-12: exploración de Android
+
+- Informe completo en `docs/android.md`.
+- **Compila para arm64:** con `cmake/zig-arm64.cmake` (Zig, `aarch64-linux-gnu`), 444 de 444 objetos sin errores, incluido el C del juego. `CMakeLists.txt` ya no pide `-mcpu=x86_64_v2` en `aarch64`.
+- **Sin NDK en el PC:** `zcc -target aarch64-linux-android -shared -nostdlib` enlaza los 371 objetos del juego en un `libdivagame.so` de AArch64 (66 MB) en 4 s. Falta ver que Android lo cargue.
+- **Renderizador:** para OpenGL ES 3 cambian los shaders (`300 es`), el contexto, `GL_BGRA` (2 sitios), `GL_DEPTH_CLAMP` (imitarlo en el shader, lo único delicado), `glClearDepth` y `gl_PointSize`.
