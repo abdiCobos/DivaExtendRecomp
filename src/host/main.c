@@ -695,7 +695,7 @@ static int divaex_main(int argc, char **argv) {
         return 1;
     }
     /* Renderizador y opciones gráficas desde settings.ini (ver settings.c). Las variables
-     * DIVAEX_RENDERER=gl|software y DIVAEX_SCALE=1..8 lo anulan, para las pruebas.
+     * DIVAEX_RENDERER=gl|d3d11|software y DIVAEX_SCALE=1..8 lo anulan, para las pruebas.
      * El renderizador se elige antes de psp_ge_set_async(1). */
     const char *renderer = getenv("DIVAEX_RENDERER");
     if (renderer) g_settings.software = !strcmp(renderer, "software");
@@ -733,6 +733,12 @@ static int divaex_main(int argc, char **argv) {
         }
         /* Medido: con VSync los flips siguen sin bloquear (~0,07 ms) y el ritmo no cambia. */
         psp_render_gl_set_vsync(getenv("DIVAEX_VSYNC") ? strcmp(getenv("DIVAEX_VSYNC"), "0") != 0 : g_settings.vsync);
+#ifdef PSPRECOMP_HAS_D3D11
+        /* DIVAEX_RENDERER=d3d11: lo mismo que OpenGL, dibujado con Direct3D 11 (en pruebas). */
+        if (renderer && !strcmp(renderer, "d3d11")) {
+            if (psp_render_select("d3d11") == 0) psp_window_set_external(1);
+        } else
+#endif
         if (psp_render_select("gl") == 0) psp_window_set_external(1);
         else fprintf(stderr, "[host] OpenGL no disponible, se usa el renderizador por software\n");
     }

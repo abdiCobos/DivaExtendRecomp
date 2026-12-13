@@ -1,0 +1,1679 @@
+From 603453bbdc75335065fa2d6a239396c9e93b820d Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 18:32:38 -0700
+Subject: [PATCH] Direct3D 11 through a common layer: render_gl.c's GL calls go
+ through a table of functions (gpu_api.h), which OpenGL fills with its own and
+ gpu_d3d11.c with the same calls done in Direct3D 11, so "d3d11" draws all
+ that GL draws (wide canvas, pictures from files, footer, notes, copies of the
+ screen); its DLLs are loaded when chosen
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt             |    7 +
+ include/psprecomp/render.h |    4 +
+ src/gpu_api.h              |  110 ++++
+ src/gpu_d3d11.c            | 1185 ++++++++++++++++++++++++++++++++++++
+ src/render.c               |    3 +
+ src/render_gl.c            |  167 ++---
+ 6 files changed, 1408 insertions(+), 68 deletions(-)
+ create mode 100644 src/gpu_api.h
+ create mode 100644 src/gpu_d3d11.c
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e2437fb..24455b4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -92,6 +92,13 @@ if(PSPRECOMP_REAL_THREADS AND WIN32)
+     target_compile_definitions(psprecomp PRIVATE PSPRECOMP_HAS_GL=1)
+     target_link_libraries(psprecomp PUBLIC opengl32 gdi32)
+ endif()
++# Direct3D 11, a choice beside OpenGL on Windows (the host picks it by name): render_gl.c's logic
++# drawing with Direct3D 11 (gpu_d3d11.c). Its DLLs are loaded when it is chosen, so nothing is linked.
++option(PSPRECOMP_D3D11 "Build the Direct3D 11 render backend" ON)
++if(PSPRECOMP_REAL_THREADS AND WIN32 AND PSPRECOMP_D3D11 AND NOT PSPRECOMP_GLES)
++    target_sources(psprecomp PRIVATE src/gpu_d3d11.c)
++    target_compile_definitions(psprecomp PUBLIC PSPRECOMP_HAS_D3D11=1)
++endif()
+ if(PSPRECOMP_REAL_THREADS AND NOT WIN32)
+     find_package(Threads REQUIRED)
+     target_link_libraries(psprecomp PUBLIC Threads::Threads)
+diff --git a/include/psprecomp/render.h b/include/psprecomp/render.h
+index 99defb1..775611b 100644
+--- a/include/psprecomp/render.h
++++ b/include/psprecomp/render.h
+@@ -215,6 +215,10 @@ void psp_render_gl_show_message(const char *utf8);
+ /* Textures decoded so far and the real time that took, in microseconds. */
+ void psp_render_gl_texture_stats(uint64_t *count, uint64_t *total_us, uint64_t *worst_us);
+ 
++/* Direct3D 11 (Windows): all of render_gl.c, drawing with Direct3D 11 (gpu_d3d11.c). It takes the
++ * psp_render_gl_set_* settings and screenshots as they are. */
++extern const psp_render_backend psp_render_d3d11;
++
+ /* Pixels written by the active backend -- the proof of life during bring-up. */
+ uint64_t psp_render_pixels(void);
+ void     psp_render_reset_pixels(void);
+diff --git a/src/gpu_api.h b/src/gpu_api.h
+new file mode 100644
+index 0000000..af0b20e
+--- /dev/null
++++ b/src/gpu_api.h
+@@ -0,0 +1,110 @@
++/* psprecomp -- the part of OpenGL that render_gl.c uses, as a table of functions.
++ *
++ * render_gl.c is DIVA extend's drawing logic (targets, textures, the wide canvas, the footer, the
++ * note styles, the copies of the screen...) written against OpenGL. Every GL call it makes goes
++ * through the p_gl* pointers below, so the same logic can draw with another API: the pointers are
++ * either OpenGL's own functions, or gpu_d3d11.c's, which do the same with Direct3D 11. A new API
++ * (Vulkan) only has to do these calls, with GL's meaning, and gets all of that logic as it is.
++ *
++ * GL's meaning includes its conventions: rows of a framebuffer count from the bottom, a texture's
++ * row 0 is the first row given, clip depth runs -1..1, and flat shading takes a primitive's last
++ * vertex. gpu_d3d11.c keeps them. */
++#ifndef PSPRECOMP_GPU_API_H
++#define PSPRECOMP_GPU_API_H
++
++#ifndef APIENTRY
++#define APIENTRY
++#endif
++
++/* Extensions and GL 2+: loaded by name with OpenGL. */
++#define GL_FUNCS(X) \
++    X(PFNGLCREATESHADERPROC, glCreateShader) \
++    X(PFNGLSHADERSOURCEPROC, glShaderSource) \
++    X(PFNGLCOMPILESHADERPROC, glCompileShader) \
++    X(PFNGLGETSHADERIVPROC, glGetShaderiv) \
++    X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog) \
++    X(PFNGLCREATEPROGRAMPROC, glCreateProgram) \
++    X(PFNGLATTACHSHADERPROC, glAttachShader) \
++    X(PFNGLLINKPROGRAMPROC, glLinkProgram) \
++    X(PFNGLGETPROGRAMIVPROC, glGetProgramiv) \
++    X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) \
++    X(PFNGLUSEPROGRAMPROC, glUseProgram) \
++    X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation) \
++    X(PFNGLUNIFORM1FPROC, glUniform1f) \
++    X(PFNGLUNIFORM1IPROC, glUniform1i) \
++    X(PFNGLUNIFORM2FPROC, glUniform2f) \
++    X(PFNGLUNIFORM3FPROC, glUniform3f) \
++    X(PFNGLGENBUFFERSPROC, glGenBuffers) \
++    X(PFNGLBINDBUFFERPROC, glBindBuffer) \
++    X(PFNGLBUFFERDATAPROC, glBufferData) \
++    X(PFNGLBUFFERSUBDATAPROC, glBufferSubData) \
++    X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays) \
++    X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
++    X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray) \
++    X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer) \
++    X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers) \
++    X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) \
++    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D) \
++    X(PFNGLFRAMEBUFFERRENDERBUFFERPROC, glFramebufferRenderbuffer) \
++    X(PFNGLGENRENDERBUFFERSPROC, glGenRenderbuffers) \
++    X(PFNGLBINDRENDERBUFFERPROC, glBindRenderbuffer) \
++    X(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers) \
++    X(PFNGLDELETERENDERBUFFERSPROC, glDeleteRenderbuffers) \
++    X(PFNGLRENDERBUFFERSTORAGEPROC, glRenderbufferStorage) \
++    X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus) \
++    X(PFNGLBLITFRAMEBUFFERPROC, glBlitFramebuffer) \
++    X(PFNGLGENERATEMIPMAPPROC, glGenerateMipmap) \
++    X(PFNGLBLENDEQUATIONSEPARATEPROC, glBlendEquationSeparate) \
++    X(PFNGLBLENDFUNCSEPARATEPROC, glBlendFuncSeparate) \
++    X(PFNGLBLENDCOLORPROC, glBlendColor)
++
++/* OpenGL 1.x: linked directly with OpenGL. */
++#ifdef PSPRECOMP_GLES
++#define GPU_CLEAR_DEPTH(X) X(void, glClearDepthf, (GLfloat d))
++#else
++#define GPU_CLEAR_DEPTH(X) X(void, glClearDepth, (GLclampd d))
++#endif
++#define GL_CORE_FUNCS(X) \
++    X(void, glEnable, (GLenum cap)) \
++    X(void, glDisable, (GLenum cap)) \
++    X(void, glScissor, (GLint x, GLint y, GLsizei w, GLsizei h)) \
++    X(void, glColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) \
++    X(void, glDepthFunc, (GLenum f)) \
++    X(void, glDepthMask, (GLboolean m)) \
++    X(void, glFrontFace, (GLenum f)) \
++    X(void, glCullFace, (GLenum f)) \
++    X(void, glBlendFunc, (GLenum s, GLenum d)) \
++    X(void, glBindTexture, (GLenum target, GLuint tex)) \
++    X(void, glDeleteTextures, (GLsizei n, const GLuint *t)) \
++    X(void, glGenTextures, (GLsizei n, GLuint *t)) \
++    X(void, glTexImage2D, (GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type, const void *data)) \
++    X(void, glTexSubImage2D, (GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *data)) \
++    X(void, glTexParameteri, (GLenum target, GLenum name, GLint v)) \
++    X(void, glTexParameterf, (GLenum target, GLenum name, GLfloat v)) \
++    X(void, glDrawArrays, (GLenum mode, GLint first, GLsizei n)) \
++    X(void, glClear, (GLbitfield mask)) \
++    X(void, glClearColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) \
++    GPU_CLEAR_DEPTH(X) \
++    X(void, glReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void *out)) \
++    X(void, glPixelStorei, (GLenum name, GLint v)) \
++    X(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) \
++    X(const GLubyte *, glGetString, (GLenum name)) \
++    X(void, glGetFloatv, (GLenum name, GLfloat *out)) \
++    X(GLenum, glGetError, (void))
++
++typedef struct gpu_api {
++#define X(type, name) type name;
++    GL_FUNCS(X)
++#undef X
++#define X(ret, name, params) ret (APIENTRY *name) params;
++    GL_CORE_FUNCS(X)
++#undef X
++} gpu_api;
++
++#ifdef PSPRECOMP_HAS_D3D11
++/* gpu_d3d11.c. Opens Direct3D 11 on the window and fills `api`; 0 on success. */
++int  psp_gpu_d3d11_open(void *hwnd, int vsync, gpu_api *api);
++void psp_gpu_d3d11_present(int vsync);
++#endif
++
++#endif
+diff --git a/src/gpu_d3d11.c b/src/gpu_d3d11.c
+new file mode 100644
+index 0000000..d1bb51e
+--- /dev/null
++++ b/src/gpu_d3d11.c
+@@ -0,0 +1,1185 @@
++/* psprecomp -- the GL calls render_gl.c makes (gpu_api.h), done with Direct3D 11.
++ *
++ * render_gl.c keeps all of DIVA extend's drawing logic; this file only answers its calls with GL's
++ * meaning, so Direct3D 11 draws exactly what OpenGL draws. What has to be kept:
++ *
++ *  - Rows. A GL framebuffer's row 0 is its bottom one, and render_gl.c is written for that. Here a
++ *    target texture keeps GL's rows as they are (texture row r is GL row r), so sampling one as a
++ *    texture, copying it or reading it back needs no change. Drawing into it, clip space is turned
++ *    upside down (`flip` in the shader), which also turns clockwise into counter-clockwise. The
++ *    window's back buffer is not turned: its GL rows are counted from the bottom instead.
++ *  - Depth. GL's clip depth runs -1..1, Direct3D's 0..1; and nothing is clipped by depth (GL's
++ *    depth clamp, which render_gl.c turns on).
++ *  - Flat shading. GL takes a triangle's colour from its last vertex, Direct3D from its first: every
++ *    primitive becomes a list, each triangle starting at its last vertex (its winding kept).
++ *  - Clears and blits go by the scissor and the colour mask, as GL's do.
++ *
++ * Shaders: render_gl.c's GLSL is not read; the HLSL below is the same program. Uniforms are known by
++ * name. d3d11.dll and d3dcompiler_47.dll are loaded when this backend is chosen, so the game does not
++ * need them otherwise. */
++
++#define COBJMACROS
++#define INITGUID
++#include <windows.h>
++#include <d3d11.h>
++#include <dxgi1_2.h>
++#include <d3dcompiler.h>
++#include <GL/gl.h>
++#include <GL/glext.h>
++#include "gpu_api.h"
++
++#include <float.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define RELEASE(p) do { if (p) { IUnknown_Release((IUnknown *)(p)); (p) = NULL; } } while (0)
++
++#define MAX_TEX      4096
++#define MAX_FBO      64
++#define MAX_RB       64
++#define VB_BYTES     (8u << 20)
++#define STATE_CACHE  256
++
++/* render_gl.c's vertex: position times w, colour, texture coordinates. */
++typedef struct { float x, y, z, w; uint32_t rgba; float u, v; } gv;
++
++typedef struct {
++    int used, w, h, mips;
++    ID3D11Texture2D *tex;
++    ID3D11ShaderResourceView *srv;
++    ID3D11RenderTargetView *rtv;
++    GLint min, mag, wrap_s, wrap_t;
++    float aniso;
++} gtex;
++
++typedef struct { int used; GLuint color, depth; } gfbo;
++typedef struct { int used, w, h; ID3D11Texture2D *tex; ID3D11DepthStencilView *dsv; } grb;
++
++/* The shader's constants: cbuffer C below. */
++typedef struct {
++    float uvscale[2], uvat[2];
++    float canvas_at[2], canvas_half[2];
++    float env[4];
++    float sfix[4];
++    float zoom, blur, blur_lod, flip;
++    int tex_on, func, talpha, dbl;
++    int gouraud, afunc, aref, amask;
++} gcb;
++
++static ID3D11Device *g_dev;
++static ID3D11DeviceContext *g_ctx;
++static IDXGISwapChain1 *g_swap;
++static ID3D11Texture2D *g_back;
++static ID3D11RenderTargetView *g_back_rtv;
++static int g_back_w, g_back_h;
++static HWND g_hwnd;
++static char g_renderer[160] = "Direct3D 11";
++
++static ID3D11VertexShader *g_vs, *g_blit_vs, *g_clear_vs;
++static ID3D11PixelShader *g_ps, *g_blit_ps, *g_clear_ps;
++static ID3D11InputLayout *g_layout;
++static ID3D11Buffer *g_vb, *g_cb, *g_small_cb;
++static UINT g_vb_off;
++static ID3D11Texture2D *g_staging;
++static int g_staging_w, g_staging_h;
++
++static gtex g_tex[MAX_TEX];
++static gfbo g_fbo[MAX_FBO];
++static grb g_rb[MAX_RB];
++
++/* GL's state, as render_gl.c set it. */
++static struct {
++    int scissor_on, blend_on, depth_on, cull_on;
++    GLint sc[4], vp[4];
++    GLboolean mask[4];
++    GLenum depth_func;
++    GLboolean depth_mask;
++    GLenum front, cull_face;
++    GLenum bsrc, bdst, bsrca, bdsta, beq, beqa;
++    float bcolor[4];
++    float clear_color[4];
++    float clear_depth;
++    GLuint tex2d, draw_fbo, read_fbo, rb;
++} S;
++
++/* Uniforms by location; see uniform_names. */
++enum { U_TEX_ON, U_FUNC, U_TALPHA, U_DOUBLE, U_GOURAUD, U_AFUNC, U_AREF, U_AMASK, U_ENV, U_SFIX, U_UVSCALE, U_UVAT,
++       U_CANVAS_AT, U_CANVAS_HALF, U_ZOOM, U_BLUR, U_BLUR_LOD, U_COUNT };
++static const char *const uniform_names[U_COUNT] = {
++    "u_tex_on", "u_func", "u_talpha", "u_double", "u_gouraud", "u_afunc", "u_aref", "u_amask", "u_env", "u_sfix",
++    "u_uvscale", "u_uvat", "u_canvas_at", "u_canvas_half", "u_zoom", "u_blur", "u_blur_lod" };
++static gcb g_consts;
++static int g_consts_dirty = 1;
++
++/* The vertex buffer render_gl.c fills, kept here: draws read their vertices from it. */
++static uint8_t *g_mirror;
++static size_t g_mirror_size;
++static gv *g_conv;
++static size_t g_conv_cap;
++
++/* What the context has, so that a draw sets only what changed. */
++static struct {
++    int pipeline;   /* 0 unknown, 1 draws, 2 blits, 3 clears */
++    ID3D11RenderTargetView *rtv;
++    ID3D11DepthStencilView *dsv;
++    ID3D11BlendState *blend;
++    float bfactor[4];
++    ID3D11DepthStencilState *depth;
++    ID3D11RasterizerState *raster;
++    ID3D11ShaderResourceView *srv;
++    ID3D11SamplerState *sampler;
++    D3D11_RECT scissor;
++    D3D11_VIEWPORT vp;
++    D3D11_PRIMITIVE_TOPOLOGY topology;
++} C;
++
++static struct { uint32_t key; ID3D11BlendState *s; } g_blends[STATE_CACHE];
++static int g_blend_n;
++static struct { uint32_t key; ID3D11RasterizerState *s; } g_rasters[32];
++static int g_raster_n;
++static ID3D11DepthStencilState *g_depths[2][8][2];
++static struct { uint32_t key; ID3D11SamplerState *s; } g_samplers[STATE_CACHE];
++static int g_sampler_n;
++
++static pD3DCompile p_D3DCompile;
++
++/* ---- shaders --------------------------------------------------------------------- */
++
++static const char SHADERS[] =
++    "cbuffer C : register(b0) {\n"
++    "    float2 uvscale; float2 uvat; float2 canvas_at; float2 canvas_half;\n"
++    "    float4 env; float4 sfix;\n"
++    "    float zoom; float blur; float blur_lod; float flip;\n"
++    "    int tex_on; int func; int talpha; int dbl;\n"
++    "    int gouraud; int afunc; int aref; int amask;\n"
++    "};\n"
++    "Texture2D t0 : register(t0);\n"
++    "SamplerState s0 : register(s0);\n"
++    "struct VI { float4 pos : POSITION; float4 col : COLOR; float2 uv : TEXCOORD; };\n"
++    "struct VO { float4 pos : SV_Position; float4 col : COLOR0; nointerpolation float4 flat_col : COLOR1; float2 uv : TEXCOORD0; };\n"
++    /* render_gl.c's vertex shader; then GL's clip space to Direct3D's. */
++    "VO vs(VI i) {\n"
++    "    VO o;\n"
++    "    float w = i.pos.w;\n"
++    "    float z = abs(w - 1.0) < 0.01 ? 1.0 : zoom;\n"
++    "    float x = (i.pos.x - 240.0 * w) * z + (240.0 + canvas_at.x) * w;\n"
++    "    float y = (i.pos.y - 136.0 * w) * z + (136.0 + canvas_at.y) * w;\n"
++    "    float zc = i.pos.z / 32767.5 - w;\n"
++    "    o.pos = float4(x / canvas_half.x - w, (y / canvas_half.y - w) * flip, (zc + w) * 0.5, w);\n"
++    "    o.col = i.col;\n"
++    "    o.flat_col = i.col;\n"
++    "    o.uv = i.uv * uvscale + uvat;\n"
++    "    return o;\n"
++    "}\n"
++    "float4 look(float2 uv, float2 fc) {\n"
++    "    if (blur <= 0.0) return t0.Sample(s0, uv);\n"
++    "    if (blur_lod > 0.0) {\n"
++    "        float2 d = float2(blur * 0.5, blur * 0.5);\n"
++    "        return (t0.SampleLevel(s0, uv, blur_lod) + t0.SampleLevel(s0, uv + float2(d.x, d.y), blur_lod) +\n"
++    "                t0.SampleLevel(s0, uv + float2(-d.x, d.y), blur_lod) + t0.SampleLevel(s0, uv + float2(d.x, -d.y), blur_lod) +\n"
++    "                t0.SampleLevel(s0, uv - d, blur_lod)) / 5.0;\n"
++    "    }\n"
++    "    float turn = frac(sin(dot(fc, float2(12.9898, 78.233))) * 43758.5453) * 6.283185;\n"
++    "    float4 sum = t0.SampleLevel(s0, uv, 0.0);\n"
++    "    [unroll] for (int i = 0; i < 48; i++) {\n"
++    "        float angle = float(i) * 2.399963 + turn;\n"
++    "        float r = blur * sqrt((float(i) + 1.0) / 48.0);\n"
++    "        sum += t0.SampleLevel(s0, uv + r * float2(cos(angle), sin(angle)), 0.0);\n"
++    "    }\n"
++    "    return sum / 49.0;\n"
++    "}\n"
++    "float4 ps(VO i) : SV_Target {\n"
++    "    float4 c = gouraud != 0 ? i.col : i.flat_col;\n"
++    "    float fade = c.a;\n"
++    "    if (tex_on != 0) {\n"
++    "        float4 t = look(i.uv, i.pos.xy);\n"
++    "        float a = talpha != 0 ? t.a * c.a : c.a;\n"
++    "        float3 rgb;\n"
++    "        if (func == 0) rgb = t.rgb * c.rgb;\n"
++    "        else if (func == 1) rgb = talpha != 0 ? lerp(c.rgb, t.rgb, t.a) : t.rgb;\n"
++    "        else if (func == 2) rgb = lerp(c.rgb, env.rgb, t.rgb);\n"
++    "        else if (func == 3) rgb = t.rgb;\n"
++    "        else rgb = t.rgb + c.rgb;\n"
++    "        if (func == 1) a = c.a;\n"
++    "        else if (func == 3) a = talpha != 0 ? t.a : c.a;\n"
++    "        if (dbl != 0) rgb *= 2.0;\n"
++    "        c = float4(saturate(rgb), a);\n"
++    "    }\n"
++    "    if (afunc >= 0) {\n"
++    "        int a = int(c.a * 255.0 + 0.5) & amask;\n"
++    "        int r = aref & amask;\n"
++    "        bool ok = afunc == 1;\n"
++    "        if (afunc == 2) ok = a == r;\n"
++    "        else if (afunc == 3) ok = a != r;\n"
++    "        else if (afunc == 4) ok = a < r;\n"
++    "        else if (afunc == 5) ok = a <= r;\n"
++    "        else if (afunc == 6) ok = a > r;\n"
++    "        else if (afunc == 7) ok = a >= r;\n"
++    "        if (!ok) discard;\n"
++    "    }\n"
++    "    return float4(c.rgb * sfix.rgb, blur > 0.0 ? fade : c.a);\n"
++    "}\n"
++    /* A blit: a rectangle of one texture onto a rectangle of the target, corners given. */
++    "cbuffer B : register(b0) { float4 dst; float4 src; };\n"
++    "struct BO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
++    "BO blit_vs(uint id : SV_VertexID) {\n"
++    "    float2 p = float2(id & 1, id >> 1);\n"
++    "    BO o;\n"
++    "    o.pos = float4(lerp(dst.x, dst.z, p.x), lerp(dst.y, dst.w, p.y), 0.0, 1.0);\n"
++    "    o.uv = float2(lerp(src.x, src.z, p.x), lerp(src.y, src.w, p.y));\n"
++    "    return o;\n"
++    "}\n"
++    "float4 blit_ps(BO i) : SV_Target { return t0.SampleLevel(s0, i.uv, 0.0); }\n"
++    /* A clear that goes by the scissor and the masks: one colour and one depth over the target. */
++    "float4 clear_vs(uint id : SV_VertexID) : SV_Position {\n"
++    "    float2 p = float2(id & 1, id >> 1);\n"
++    "    return float4(p.x * 2.0 - 1.0, p.y * 2.0 - 1.0, 0.0, 1.0);\n"
++    "}\n"
++    "struct CO { float4 c : SV_Target; float d : SV_Depth; };\n"
++    "CO clear_ps(float4 pos : SV_Position) { CO o; o.c = dst; o.d = src.x; return o; }\n";
++
++static ID3DBlob *compile(const char *entry, const char *target) {
++    ID3DBlob *code = NULL, *errors = NULL;
++    const HRESULT hr = p_D3DCompile(SHADERS, sizeof SHADERS - 1, "gpu_d3d11", NULL, NULL, entry, target,
++                                    D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
++    if (FAILED(hr)) {
++        fprintf(stderr, "d3d11: shader %s failed:\n%s\n", entry, errors ? (const char *)ID3D10Blob_GetBufferPointer(errors) : "?");
++        RELEASE(errors);
++        return NULL;
++    }
++    RELEASE(errors);
++    return code;
++}
++
++static int build_shaders(void) {
++    ID3DBlob *vs = compile("vs", "vs_4_0"), *ps = compile("ps", "ps_4_0");
++    ID3DBlob *bvs = compile("blit_vs", "vs_4_0"), *bps = compile("blit_ps", "ps_4_0");
++    ID3DBlob *cvs = compile("clear_vs", "vs_4_0"), *cps = compile("clear_ps", "ps_4_0");
++    int ok = vs && ps && bvs && bps && cvs && cps;
++    if (ok) {
++        static const D3D11_INPUT_ELEMENT_DESC layout[] = {
++            { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(gv, x), D3D11_INPUT_PER_VERTEX_DATA, 0 },
++            { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, offsetof(gv, rgba), D3D11_INPUT_PER_VERTEX_DATA, 0 },
++            { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(gv, u), D3D11_INPUT_PER_VERTEX_DATA, 0 },
++        };
++        ok = SUCCEEDED(ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(vs), ID3D10Blob_GetBufferSize(vs), NULL, &g_vs)) &&
++             SUCCEEDED(ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(ps), ID3D10Blob_GetBufferSize(ps), NULL, &g_ps)) &&
++             SUCCEEDED(ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(bvs), ID3D10Blob_GetBufferSize(bvs), NULL, &g_blit_vs)) &&
++             SUCCEEDED(ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(bps), ID3D10Blob_GetBufferSize(bps), NULL, &g_blit_ps)) &&
++             SUCCEEDED(ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(cvs), ID3D10Blob_GetBufferSize(cvs), NULL, &g_clear_vs)) &&
++             SUCCEEDED(ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(cps), ID3D10Blob_GetBufferSize(cps), NULL, &g_clear_ps)) &&
++             SUCCEEDED(ID3D11Device_CreateInputLayout(g_dev, layout, 3, ID3D10Blob_GetBufferPointer(vs), ID3D10Blob_GetBufferSize(vs), &g_layout));
++    }
++    RELEASE(vs); RELEASE(ps); RELEASE(bvs); RELEASE(bps); RELEASE(cvs); RELEASE(cps);
++    return ok ? 0 : -1;
++}
++
++static ID3D11Buffer *make_buffer(UINT bytes, UINT bind) {
++    D3D11_BUFFER_DESC d = { 0 };
++    d.ByteWidth = bytes;
++    d.Usage = D3D11_USAGE_DYNAMIC;
++    d.BindFlags = bind;
++    d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
++    ID3D11Buffer *b = NULL;
++    return SUCCEEDED(ID3D11Device_CreateBuffer(g_dev, &d, NULL, &b)) ? b : NULL;
++}
++
++static void write_buffer(ID3D11Buffer *b, const void *data, size_t n) {
++    D3D11_MAPPED_SUBRESOURCE m;
++    if (FAILED(ID3D11DeviceContext_Map(g_ctx, (ID3D11Resource *)b, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return;
++    memcpy(m.pData, data, n);
++    ID3D11DeviceContext_Unmap(g_ctx, (ID3D11Resource *)b, 0);
++}
++
++/* ---- state objects ----------------------------------------------------------------- */
++
++static D3D11_BLEND blend_factor(GLenum f, int alpha) {
++    switch (f) {
++    case GL_ZERO:                     return D3D11_BLEND_ZERO;
++    case GL_ONE:                      return D3D11_BLEND_ONE;
++    case GL_SRC_COLOR:                return alpha ? D3D11_BLEND_SRC_ALPHA : D3D11_BLEND_SRC_COLOR;
++    case GL_ONE_MINUS_SRC_COLOR:      return alpha ? D3D11_BLEND_INV_SRC_ALPHA : D3D11_BLEND_INV_SRC_COLOR;
++    case GL_DST_COLOR:                return alpha ? D3D11_BLEND_DEST_ALPHA : D3D11_BLEND_DEST_COLOR;
++    case GL_ONE_MINUS_DST_COLOR:      return alpha ? D3D11_BLEND_INV_DEST_ALPHA : D3D11_BLEND_INV_DEST_COLOR;
++    case GL_SRC_ALPHA:                return D3D11_BLEND_SRC_ALPHA;
++    case GL_ONE_MINUS_SRC_ALPHA:      return D3D11_BLEND_INV_SRC_ALPHA;
++    case GL_DST_ALPHA:                return D3D11_BLEND_DEST_ALPHA;
++    case GL_ONE_MINUS_DST_ALPHA:      return D3D11_BLEND_INV_DEST_ALPHA;
++    case GL_CONSTANT_COLOR:           return D3D11_BLEND_BLEND_FACTOR;
++    case GL_ONE_MINUS_CONSTANT_COLOR: return D3D11_BLEND_INV_BLEND_FACTOR;
++    default:                          return D3D11_BLEND_ONE;
++    }
++}
++
++static D3D11_BLEND_OP blend_op(GLenum e) {
++    switch (e) {
++    case GL_FUNC_SUBTRACT:         return D3D11_BLEND_OP_SUBTRACT;
++    case GL_FUNC_REVERSE_SUBTRACT: return D3D11_BLEND_OP_REV_SUBTRACT;
++    case GL_MIN:                   return D3D11_BLEND_OP_MIN;
++    case GL_MAX:                   return D3D11_BLEND_OP_MAX;
++    default:                       return D3D11_BLEND_OP_ADD;
++    }
++}
++
++static UINT8 write_mask(void) {
++    return (UINT8)((S.mask[0] ? D3D11_COLOR_WRITE_ENABLE_RED : 0) | (S.mask[1] ? D3D11_COLOR_WRITE_ENABLE_GREEN : 0) |
++                   (S.mask[2] ? D3D11_COLOR_WRITE_ENABLE_BLUE : 0) | (S.mask[3] ? D3D11_COLOR_WRITE_ENABLE_ALPHA : 0));
++}
++
++static ID3D11BlendState *blend_state(int on, UINT8 mask) {
++    D3D11_BLEND_DESC d = { 0 };
++    D3D11_RENDER_TARGET_BLEND_DESC *r = &d.RenderTarget[0];
++    r->RenderTargetWriteMask = mask;
++    uint32_t key = (uint32_t)mask;
++    if (on) {
++        r->BlendEnable = TRUE;
++        r->SrcBlend = blend_factor(S.bsrc, 0);
++        r->DestBlend = blend_factor(S.bdst, 0);
++        r->BlendOp = blend_op(S.beq);
++        r->SrcBlendAlpha = blend_factor(S.bsrca, 1);
++        r->DestBlendAlpha = blend_factor(S.bdsta, 1);
++        r->BlendOpAlpha = blend_op(S.beqa);
++        key |= 1u << 4 | (uint32_t)r->SrcBlend << 5 | (uint32_t)r->DestBlend << 10 | (uint32_t)r->BlendOp << 15 |
++               (uint32_t)r->SrcBlendAlpha << 18 | (uint32_t)r->DestBlendAlpha << 23 | (uint32_t)r->BlendOpAlpha << 28;
++    }
++    for (int i = 0; i < g_blend_n; i++) if (g_blends[i].key == key) return g_blends[i].s;
++    ID3D11BlendState *s = NULL;
++    if (FAILED(ID3D11Device_CreateBlendState(g_dev, &d, &s))) return NULL;
++    if (g_blend_n < STATE_CACHE) { g_blends[g_blend_n].key = key; g_blends[g_blend_n++].s = s; }
++    return s;
++}
++
++static ID3D11RasterizerState *raster_state(int cull, int cull_front, int front_ccw, int scissor) {
++    const uint32_t key = (uint32_t)cull | (uint32_t)cull_front << 1 | (uint32_t)front_ccw << 2 | (uint32_t)scissor << 3;
++    for (int i = 0; i < g_raster_n; i++) if (g_rasters[i].key == key) return g_rasters[i].s;
++    D3D11_RASTERIZER_DESC d = { 0 };
++    d.FillMode = D3D11_FILL_SOLID;
++    d.CullMode = !cull ? D3D11_CULL_NONE : cull_front ? D3D11_CULL_FRONT : D3D11_CULL_BACK;
++    d.FrontCounterClockwise = front_ccw ? TRUE : FALSE;
++    d.DepthClipEnable = FALSE;   /* GL's depth clamp */
++    d.ScissorEnable = scissor ? TRUE : FALSE;
++    ID3D11RasterizerState *s = NULL;
++    if (FAILED(ID3D11Device_CreateRasterizerState(g_dev, &d, &s))) return NULL;
++    if (g_raster_n < 32) { g_rasters[g_raster_n].key = key; g_rasters[g_raster_n++].s = s; }
++    return s;
++}
++
++static D3D11_COMPARISON_FUNC compare(GLenum f) {
++    switch (f) {
++    case GL_NEVER:    return D3D11_COMPARISON_NEVER;
++    case GL_LESS:     return D3D11_COMPARISON_LESS;
++    case GL_EQUAL:    return D3D11_COMPARISON_EQUAL;
++    case GL_LEQUAL:   return D3D11_COMPARISON_LESS_EQUAL;
++    case GL_GREATER:  return D3D11_COMPARISON_GREATER;
++    case GL_NOTEQUAL: return D3D11_COMPARISON_NOT_EQUAL;
++    case GL_GEQUAL:   return D3D11_COMPARISON_GREATER_EQUAL;
++    default:          return D3D11_COMPARISON_ALWAYS;
++    }
++}
++
++static ID3D11DepthStencilState *depth_state(int on, GLenum func, int write) {
++    const int fi = (int)(func - GL_NEVER) & 7;
++    ID3D11DepthStencilState **s = &g_depths[on != 0][on ? fi : 0][on && write];
++    if (!*s) {
++        D3D11_DEPTH_STENCIL_DESC d = { 0 };
++        d.DepthEnable = on ? TRUE : FALSE;
++        d.DepthWriteMask = on && write ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO;
++        d.DepthFunc = on ? compare(func) : D3D11_COMPARISON_ALWAYS;
++        if (FAILED(ID3D11Device_CreateDepthStencilState(g_dev, &d, s))) return NULL;
++    }
++    return *s;
++}
++
++static ID3D11SamplerState *sampler_state(GLint min, GLint mag, GLint ws, GLint wt, float aniso) {
++    const int mip = min == GL_LINEAR_MIPMAP_LINEAR || min == GL_NEAREST_MIPMAP_LINEAR || min == GL_LINEAR_MIPMAP_NEAREST ||
++                    min == GL_NEAREST_MIPMAP_NEAREST;
++    const int min_lin = min == GL_LINEAR || min == GL_LINEAR_MIPMAP_LINEAR || min == GL_LINEAR_MIPMAP_NEAREST;
++    const int mip_lin = min == GL_LINEAR_MIPMAP_LINEAR || min == GL_NEAREST_MIPMAP_LINEAR;
++    const int mag_lin = mag == GL_LINEAR;
++    const int an = aniso > 1.0f && mip ? (int)aniso : 0;
++    const uint32_t key = (uint32_t)mip | (uint32_t)min_lin << 1 | (uint32_t)mip_lin << 2 | (uint32_t)mag_lin << 3 |
++                         (uint32_t)(ws == GL_CLAMP_TO_EDGE) << 4 | (uint32_t)(wt == GL_CLAMP_TO_EDGE) << 5 | (uint32_t)an << 6;
++    for (int i = 0; i < g_sampler_n; i++) if (g_samplers[i].key == key) return g_samplers[i].s;
++    D3D11_SAMPLER_DESC d = { 0 };
++    if (an) {
++        d.Filter = D3D11_FILTER_ANISOTROPIC;
++        d.MaxAnisotropy = (UINT)(an > 16 ? 16 : an);
++    } else {
++        d.Filter = (D3D11_FILTER)((min_lin ? 0x10 : 0) | (mag_lin ? 0x04 : 0) | (mip_lin ? 0x01 : 0));
++    }
++    d.AddressU = ws == GL_CLAMP_TO_EDGE ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
++    d.AddressV = wt == GL_CLAMP_TO_EDGE ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
++    d.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
++    d.ComparisonFunc = D3D11_COMPARISON_NEVER;
++    d.MaxLOD = mip ? FLT_MAX : 0.0f;   /* GL reads only the first level unless the filter is a mipmap one */
++    ID3D11SamplerState *s = NULL;
++    if (FAILED(ID3D11Device_CreateSamplerState(g_dev, &d, &s))) return NULL;
++    if (g_sampler_n < STATE_CACHE) { g_samplers[g_sampler_n].key = key; g_samplers[g_sampler_n++].s = s; }
++    return s;
++}
++
++/* ---- textures, renderbuffers, framebuffers ---------------------------------------------- */
++
++static gtex *tex_of(GLuint id) { return id && id < MAX_TEX && g_tex[id].used ? &g_tex[id] : NULL; }
++static gfbo *fbo_of(GLuint id) { return id && id < MAX_FBO && g_fbo[id].used ? &g_fbo[id] : NULL; }
++static grb *rb_of(GLuint id) { return id && id < MAX_RB && g_rb[id].used ? &g_rb[id] : NULL; }
++
++/* Something was bound or made anew: the next draw sets its targets and texture again. */
++static void forget_bindings(void) {
++    ID3D11ShaderResourceView *none = NULL;
++    ID3D11DeviceContext_PSSetShaderResources(g_ctx, 0, 1, &none);
++    ID3D11DeviceContext_OMSetRenderTargets(g_ctx, 0, NULL, NULL);
++    C.rtv = NULL;
++    C.dsv = NULL;
++    C.srv = NULL;
++}
++
++static void tex_free(gtex *t) {
++    RELEASE(t->rtv); RELEASE(t->srv); RELEASE(t->tex);
++}
++
++/* Every texture can be drawn on (a framebuffer's) and have its smaller levels made. */
++static int tex_make(gtex *t, int w, int h, int mips) {
++    D3D11_TEXTURE2D_DESC d = { 0 };
++    d.Width = (UINT)w;
++    d.Height = (UINT)h;
++    d.MipLevels = mips ? 0 : 1;
++    d.ArraySize = 1;
++    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
++    d.SampleDesc.Count = 1;
++    d.Usage = D3D11_USAGE_DEFAULT;
++    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
++    d.MiscFlags = mips ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0;
++    if (FAILED(ID3D11Device_CreateTexture2D(g_dev, &d, NULL, &t->tex))) return -1;
++    if (FAILED(ID3D11Device_CreateShaderResourceView(g_dev, (ID3D11Resource *)t->tex, NULL, &t->srv))) { tex_free(t); return -1; }
++    D3D11_RENDER_TARGET_VIEW_DESC r = { 0 };
++    r.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
++    r.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
++    if (FAILED(ID3D11Device_CreateRenderTargetView(g_dev, (ID3D11Resource *)t->tex, &r, &t->rtv))) { tex_free(t); return -1; }
++    t->w = w;
++    t->h = h;
++    t->mips = mips;
++    return 0;
++}
++
++static void APIENTRY d_glGenTextures(GLsizei n, GLuint *out) {
++    for (GLsizei k = 0; k < n; k++) {
++        out[k] = 0;
++        for (GLuint i = 1; i < MAX_TEX; i++) {
++            if (g_tex[i].used) continue;
++            memset(&g_tex[i], 0, sizeof g_tex[i]);
++            g_tex[i].used = 1;
++            g_tex[i].min = GL_NEAREST_MIPMAP_LINEAR;   /* GL's first values */
++            g_tex[i].mag = GL_LINEAR;
++            g_tex[i].wrap_s = g_tex[i].wrap_t = GL_REPEAT;
++            g_tex[i].aniso = 1.0f;
++            out[k] = i;
++            break;
++        }
++    }
++}
++
++static void APIENTRY d_glDeleteTextures(GLsizei n, const GLuint *ids) {
++    for (GLsizei k = 0; k < n; k++) {
++        gtex *t = tex_of(ids[k]);
++        if (!t) continue;
++        if (C.srv == t->srv || C.rtv == t->rtv) forget_bindings();
++        tex_free(t);
++        t->used = 0;
++        if (S.tex2d == ids[k]) S.tex2d = 0;
++    }
++}
++
++static void APIENTRY d_glBindTexture(GLenum target, GLuint id) { if (target == GL_TEXTURE_2D) S.tex2d = id; }
++
++/* Rows in `data` as GL's: RGBA bytes, or BGRA turned into RGBA. */
++static const void *as_rgba(GLenum format, const void *data, int w, int h, uint32_t **tmp) {
++    *tmp = NULL;
++    if (!data || format != GL_BGRA) return data;
++    const size_t n = (size_t)w * (size_t)h;
++    uint32_t *out = malloc(n * 4);
++    if (!out) return NULL;
++    const uint32_t *in = data;
++    for (size_t i = 0; i < n; i++) out[i] = (in[i] & 0xFF00FF00u) | (in[i] >> 16 & 0xFFu) | (in[i] & 0xFFu) << 16;
++    *tmp = out;
++    return out;
++}
++
++static void APIENTRY d_glTexImage2D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format,
++                                     GLenum type, const void *data) {
++    (void)internal; (void)border; (void)type;
++    gtex *t = tex_of(S.tex2d);
++    if (target != GL_TEXTURE_2D || level != 0 || !t || w <= 0 || h <= 0) return;
++    if (!t->tex || t->w != w || t->h != h) {
++        if (C.srv == t->srv || C.rtv == t->rtv) forget_bindings();
++        tex_free(t);
++        if (tex_make(t, w, h, 0) != 0) { fprintf(stderr, "d3d11: no texture %dx%d\n", (int)w, (int)h); return; }
++    }
++    uint32_t *tmp;
++    const void *rgba = as_rgba(format, data, w, h, &tmp);
++    if (rgba) ID3D11DeviceContext_UpdateSubresource(g_ctx, (ID3D11Resource *)t->tex, 0, NULL, rgba, (UINT)w * 4u, 0);
++    free(tmp);
++}
++
++static void APIENTRY d_glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
++                                        const void *data) {
++    (void)type;
++    gtex *t = tex_of(S.tex2d);
++    if (target != GL_TEXTURE_2D || level != 0 || !t || !t->tex || w <= 0 || h <= 0) return;
++    D3D11_BOX box = { (UINT)x, (UINT)y, 0, (UINT)(x + w), (UINT)(y + h), 1 };
++    uint32_t *tmp;
++    const void *rgba = as_rgba(format, data, w, h, &tmp);
++    if (rgba) ID3D11DeviceContext_UpdateSubresource(g_ctx, (ID3D11Resource *)t->tex, 0, &box, rgba, (UINT)w * 4u, 0);
++    free(tmp);
++}
++
++static void APIENTRY d_glTexParameteri(GLenum target, GLenum name, GLint v) {
++    gtex *t = tex_of(S.tex2d);
++    if (target != GL_TEXTURE_2D || !t) return;
++    if (name == GL_TEXTURE_MIN_FILTER) t->min = v;
++    else if (name == GL_TEXTURE_MAG_FILTER) t->mag = v;
++    else if (name == GL_TEXTURE_WRAP_S) t->wrap_s = v;
++    else if (name == GL_TEXTURE_WRAP_T) t->wrap_t = v;
++}
++
++static void APIENTRY d_glTexParameterf(GLenum target, GLenum name, GLfloat v) {
++    gtex *t = tex_of(S.tex2d);
++    if (target != GL_TEXTURE_2D || !t) return;
++    if (name == 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY */) t->aniso = v;
++    else d_glTexParameteri(target, name, (GLint)v);
++}
++
++/* The smaller levels: the texture is made again with room for them, its first level kept. */
++static void APIENTRY d_glGenerateMipmap(GLenum target) {
++    gtex *t = tex_of(S.tex2d);
++    if (target != GL_TEXTURE_2D || !t || !t->tex) return;
++    if (!t->mips) {
++        gtex old = *t;
++        t->tex = NULL; t->srv = NULL; t->rtv = NULL;
++        if (tex_make(t, old.w, old.h, 1) != 0) { *t = old; return; }
++        ID3D11DeviceContext_CopySubresourceRegion(g_ctx, (ID3D11Resource *)t->tex, 0, 0, 0, 0, (ID3D11Resource *)old.tex, 0, NULL);
++        if (C.srv == old.srv || C.rtv == old.rtv) forget_bindings();
++        tex_free(&old);
++    }
++    if (C.rtv == t->rtv) forget_bindings();
++    ID3D11DeviceContext_GenerateMips(g_ctx, t->srv);
++}
++
++static void APIENTRY d_glGenRenderbuffers(GLsizei n, GLuint *out) {
++    for (GLsizei k = 0; k < n; k++) {
++        out[k] = 0;
++        for (GLuint i = 1; i < MAX_RB; i++)
++            if (!g_rb[i].used) { memset(&g_rb[i], 0, sizeof g_rb[i]); g_rb[i].used = 1; out[k] = i; break; }
++    }
++}
++
++static void APIENTRY d_glDeleteRenderbuffers(GLsizei n, const GLuint *ids) {
++    for (GLsizei k = 0; k < n; k++) {
++        grb *r = rb_of(ids[k]);
++        if (!r) continue;
++        if (C.dsv == r->dsv) forget_bindings();
++        RELEASE(r->dsv); RELEASE(r->tex);
++        r->used = 0;
++    }
++}
++
++static void APIENTRY d_glBindRenderbuffer(GLenum target, GLuint id) { (void)target; S.rb = id; }
++
++static void APIENTRY d_glRenderbufferStorage(GLenum target, GLenum format, GLsizei w, GLsizei h) {
++    (void)target; (void)format;
++    grb *r = rb_of(S.rb);
++    if (!r) return;
++    if (C.dsv == r->dsv && r->dsv) forget_bindings();
++    RELEASE(r->dsv); RELEASE(r->tex);
++    D3D11_TEXTURE2D_DESC d = { 0 };
++    d.Width = (UINT)w;
++    d.Height = (UINT)h;
++    d.MipLevels = d.ArraySize = 1;
++    d.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
++    d.SampleDesc.Count = 1;
++    d.Usage = D3D11_USAGE_DEFAULT;
++    d.BindFlags = D3D11_BIND_DEPTH_STENCIL;
++    if (FAILED(ID3D11Device_CreateTexture2D(g_dev, &d, NULL, &r->tex)) ||
++        FAILED(ID3D11Device_CreateDepthStencilView(g_dev, (ID3D11Resource *)r->tex, NULL, &r->dsv))) {
++        fprintf(stderr, "d3d11: no depth buffer %dx%d\n", (int)w, (int)h);
++        RELEASE(r->tex);
++        return;
++    }
++    r->w = w;
++    r->h = h;
++}
++
++static void APIENTRY d_glGenFramebuffers(GLsizei n, GLuint *out) {
++    for (GLsizei k = 0; k < n; k++) {
++        out[k] = 0;
++        for (GLuint i = 1; i < MAX_FBO; i++)
++            if (!g_fbo[i].used) { memset(&g_fbo[i], 0, sizeof g_fbo[i]); g_fbo[i].used = 1; out[k] = i; break; }
++    }
++}
++
++static void APIENTRY d_glDeleteFramebuffers(GLsizei n, const GLuint *ids) {
++    for (GLsizei k = 0; k < n; k++) {
++        gfbo *f = fbo_of(ids[k]);
++        if (!f) continue;
++        f->used = 0;
++        if (S.draw_fbo == ids[k]) S.draw_fbo = 0;
++        if (S.read_fbo == ids[k]) S.read_fbo = 0;
++    }
++}
++
++/* The window's buffers follow its size, as GL's own framebuffer does. */
++static void back_buffer_fit(void) {
++    RECT r;
++    if (!GetClientRect(g_hwnd, &r)) return;
++    const int w = r.right - r.left, h = r.bottom - r.top;
++    if (w <= 0 || h <= 0 || (w == g_back_w && h == g_back_h && g_back_rtv)) return;
++    forget_bindings();
++    RELEASE(g_back_rtv);
++    RELEASE(g_back);
++    if (g_back_w && FAILED(IDXGISwapChain1_ResizeBuffers(g_swap, 0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, 0))) return;
++    if (FAILED(IDXGISwapChain1_GetBuffer(g_swap, 0, &IID_ID3D11Texture2D, (void **)&g_back))) return;
++    if (FAILED(ID3D11Device_CreateRenderTargetView(g_dev, (ID3D11Resource *)g_back, NULL, &g_back_rtv))) { RELEASE(g_back); return; }
++    g_back_w = w;
++    g_back_h = h;
++}
++
++static void APIENTRY d_glBindFramebuffer(GLenum target, GLuint id) {
++    if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) {
++        S.draw_fbo = id;
++        if (!id) back_buffer_fit();
++    }
++    if (target == GL_FRAMEBUFFER || target == GL_READ_FRAMEBUFFER) S.read_fbo = id;
++}
++
++static void APIENTRY d_glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint tex, GLint level) {
++    (void)textarget; (void)level;
++    gfbo *f = fbo_of(target == GL_READ_FRAMEBUFFER ? S.read_fbo : S.draw_fbo);
++    if (f && attachment == GL_COLOR_ATTACHMENT0) f->color = tex;
++}
++
++static void APIENTRY d_glFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum rbtarget, GLuint rb) {
++    (void)rbtarget;
++    gfbo *f = fbo_of(target == GL_READ_FRAMEBUFFER ? S.read_fbo : S.draw_fbo);
++    if (f && attachment == GL_DEPTH_ATTACHMENT) f->depth = rb;
++}
++
++static GLenum APIENTRY d_glCheckFramebufferStatus(GLenum target) { (void)target; return GL_FRAMEBUFFER_COMPLETE; }
++
++/* The target a draw goes to: its views, its height, and whether it is a texture (turned upside down). */
++typedef struct { ID3D11RenderTargetView *rtv; ID3D11DepthStencilView *dsv; int w, h, fbo; } gtarget;
++
++static int draw_target(gtarget *o) {
++    memset(o, 0, sizeof *o);
++    if (!S.draw_fbo) {
++        if (!g_back_rtv) back_buffer_fit();
++        o->rtv = g_back_rtv;
++        o->w = g_back_w;
++        o->h = g_back_h;
++        return o->rtv ? 0 : -1;
++    }
++    gfbo *f = fbo_of(S.draw_fbo);
++    gtex *t = f ? tex_of(f->color) : NULL;
++    if (!t || !t->rtv) return -1;
++    grb *r = rb_of(f->depth);
++    o->rtv = t->rtv;
++    o->dsv = r && r->w == t->w && r->h == t->h ? r->dsv : NULL;
++    o->w = t->w;
++    o->h = t->h;
++    o->fbo = 1;
++    return 0;
++}
++
++/* A GL rectangle (rows from the bottom) as Direct3D's on the target. */
++static D3D11_RECT to_rect(const gtarget *t, GLint x, GLint y, GLint w, GLint h) {
++    D3D11_RECT r;
++    r.left = x;
++    r.right = x + w;
++    r.top = t->fbo ? y : t->h - (y + h);
++    r.bottom = r.top + h;
++    return r;
++}
++
++static void set_targets(const gtarget *t, ID3D11ShaderResourceView *reading) {
++    if (C.rtv == t->rtv && C.dsv == t->dsv) return;
++    /* A texture being drawn on cannot be read at the same time: let go of it first. */
++    if (C.srv && C.srv == reading) { ID3D11ShaderResourceView *none = NULL; ID3D11DeviceContext_PSSetShaderResources(g_ctx, 0, 1, &none); C.srv = NULL; }
++    else if (C.srv) { ID3D11ShaderResourceView *none = NULL; ID3D11DeviceContext_PSSetShaderResources(g_ctx, 0, 1, &none); C.srv = NULL; }
++    ID3D11DeviceContext_OMSetRenderTargets(g_ctx, 1, (ID3D11RenderTargetView **)&t->rtv, t->dsv);
++    C.rtv = t->rtv;
++    C.dsv = t->dsv;
++}
++
++static void set_pipeline(int which) {
++    if (C.pipeline == which) return;
++    C.pipeline = which;
++    if (which == 1) {
++        const UINT stride = sizeof(gv), offset = 0;
++        ID3D11DeviceContext_IASetInputLayout(g_ctx, g_layout);
++        ID3D11DeviceContext_IASetVertexBuffers(g_ctx, 0, 1, &g_vb, &stride, &offset);
++        ID3D11DeviceContext_VSSetShader(g_ctx, g_vs, NULL, 0);
++        ID3D11DeviceContext_PSSetShader(g_ctx, g_ps, NULL, 0);
++        ID3D11DeviceContext_VSSetConstantBuffers(g_ctx, 0, 1, &g_cb);
++        ID3D11DeviceContext_PSSetConstantBuffers(g_ctx, 0, 1, &g_cb);
++    } else {
++        ID3D11DeviceContext_IASetInputLayout(g_ctx, NULL);
++        ID3D11DeviceContext_VSSetShader(g_ctx, which == 2 ? g_blit_vs : g_clear_vs, NULL, 0);
++        ID3D11DeviceContext_PSSetShader(g_ctx, which == 2 ? g_blit_ps : g_clear_ps, NULL, 0);
++        ID3D11DeviceContext_VSSetConstantBuffers(g_ctx, 0, 1, &g_small_cb);
++        ID3D11DeviceContext_PSSetConstantBuffers(g_ctx, 0, 1, &g_small_cb);
++    }
++}
++
++static void set_topology(D3D11_PRIMITIVE_TOPOLOGY t) {
++    if (C.topology != t) { ID3D11DeviceContext_IASetPrimitiveTopology(g_ctx, t); C.topology = t; }
++}
++
++static void set_raster(ID3D11RasterizerState *r) { if (r && C.raster != r) { ID3D11DeviceContext_RSSetState(g_ctx, r); C.raster = r; } }
++static void set_depth(ID3D11DepthStencilState *d) { if (d && C.depth != d) { ID3D11DeviceContext_OMSetDepthStencilState(g_ctx, d, 0); C.depth = d; } }
++
++static void set_blend(ID3D11BlendState *b, const float *factor) {
++    static const float none[4] = { 0, 0, 0, 0 };
++    if (!factor) factor = none;
++    if (b && (C.blend != b || memcmp(C.bfactor, factor, sizeof C.bfactor))) {
++        ID3D11DeviceContext_OMSetBlendState(g_ctx, b, factor, 0xFFFFFFFFu);
++        C.blend = b;
++        memcpy(C.bfactor, factor, sizeof C.bfactor);
++    }
++}
++
++static void set_scissor(const D3D11_RECT *r) {
++    if (memcmp(&C.scissor, r, sizeof *r)) { ID3D11DeviceContext_RSSetScissorRects(g_ctx, 1, r); C.scissor = *r; }
++}
++
++static void set_viewport(float x, float y, float w, float h) {
++    D3D11_VIEWPORT v = { x, y, w, h, 0.0f, 1.0f };
++    if (memcmp(&C.vp, &v, sizeof v)) { ID3D11DeviceContext_RSSetViewports(g_ctx, 1, &v); C.vp = v; }
++}
++
++static void set_texture(ID3D11ShaderResourceView *srv, ID3D11SamplerState *smp) {
++    if (C.srv != srv) { ID3D11DeviceContext_PSSetShaderResources(g_ctx, 0, 1, &srv); C.srv = srv; }
++    if (smp && C.sampler != smp) { ID3D11DeviceContext_PSSetSamplers(g_ctx, 0, 1, &smp); C.sampler = smp; }
++}
++
++/* `n` vertices into the ring and drawn. */
++static void put_vertices(const gv *v, size_t n) {
++    const size_t bytes = n * sizeof(gv);
++    if (!n || bytes > VB_BYTES) return;
++    D3D11_MAPPED_SUBRESOURCE m;
++    D3D11_MAP how = D3D11_MAP_WRITE_NO_OVERWRITE;
++    UINT at = (g_vb_off + (UINT)sizeof(gv) - 1) / (UINT)sizeof(gv) * (UINT)sizeof(gv);
++    if (at + bytes > VB_BYTES) { at = 0; how = D3D11_MAP_WRITE_DISCARD; }
++    if (FAILED(ID3D11DeviceContext_Map(g_ctx, (ID3D11Resource *)g_vb, 0, how, 0, &m))) return;
++    memcpy((uint8_t *)m.pData + at, v, bytes);
++    ID3D11DeviceContext_Unmap(g_ctx, (ID3D11Resource *)g_vb, 0);
++    ID3D11DeviceContext_Draw(g_ctx, (UINT)n, at / (UINT)sizeof(gv));
++    g_vb_off = at + (UINT)bytes;
++}
++
++static gv *conv_room(size_t n) {
++    if (n > g_conv_cap) {
++        gv *p = realloc(g_conv, n * sizeof(gv));
++        if (!p) return NULL;
++        g_conv = p;
++        g_conv_cap = n;
++    }
++    return g_conv;
++}
++
++/* ---- drawing ------------------------------------------------------------------------- */
++
++static void APIENTRY d_glDrawArrays(GLenum mode, GLint first, GLsizei n) {
++    if (n <= 0 || first < 0 || (size_t)(first + n) * sizeof(gv) > g_mirror_size) return;
++    gtarget t;
++    if (draw_target(&t) != 0) return;
++    const gv *v = (const gv *)g_mirror + first;
++
++    /* Every primitive a list, each starting at its last vertex: flat shading's is the last in GL. */
++    size_t out_n = 0;
++    D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
++    gv *o;
++    switch (mode) {
++    case GL_TRIANGLES: case GL_TRIANGLE_STRIP: case GL_TRIANGLE_FAN: {
++        const int tris = mode == GL_TRIANGLES ? n / 3 : n - 2;
++        if (tris <= 0 || !(o = conv_room((size_t)tris * 3))) return;
++        for (int k = 0; k < tris; k++) {
++            int a, b, c;
++            if (mode == GL_TRIANGLES)          { a = k * 3; b = a + 1; c = a + 2; }
++            else if (mode == GL_TRIANGLE_FAN)  { a = 0; b = k + 1; c = k + 2; }
++            else if (k & 1)                    { a = k + 1; b = k; c = k + 2; }
++            else                               { a = k; b = k + 1; c = k + 2; }
++            o[out_n++] = v[c]; o[out_n++] = v[a]; o[out_n++] = v[b];
++        }
++        break;
++    }
++    case GL_LINES: case GL_LINE_STRIP: {
++        const int lines = mode == GL_LINES ? n / 2 : n - 1;
++        if (lines <= 0 || !(o = conv_room((size_t)lines * 2))) return;
++        for (int k = 0; k < lines; k++) {
++            const int a = mode == GL_LINES ? k * 2 : k, b = a + 1;
++            o[out_n++] = v[b]; o[out_n++] = v[a];
++        }
++        topo = D3D11_PRIMITIVE_TOPOLOGY_LINELIST;
++        break;
++    }
++    case GL_POINTS:
++        if (!(o = conv_room((size_t)n))) return;
++        memcpy(o, v, (size_t)n * sizeof(gv));
++        out_n = (size_t)n;
++        topo = D3D11_PRIMITIVE_TOPOLOGY_POINTLIST;
++        break;
++    default:
++        return;
++    }
++
++    gtex *tex = tex_of(S.tex2d);
++    ID3D11ShaderResourceView *srv = tex && tex->rtv != t.rtv ? tex->srv : NULL;
++    set_targets(&t, srv);
++    set_pipeline(1);
++    set_topology(topo);
++    const float flip = t.fbo ? -1.0f : 1.0f;
++    if (g_consts.flip != flip) { g_consts.flip = flip; g_consts_dirty = 1; }
++    if (g_consts_dirty) { write_buffer(g_cb, &g_consts, sizeof g_consts); g_consts_dirty = 0; }
++    const D3D11_RECT vp = to_rect(&t, S.vp[0], S.vp[1], S.vp[2], S.vp[3]);
++    set_viewport((float)vp.left, (float)vp.top, (float)S.vp[2], (float)S.vp[3]);
++    if (S.scissor_on) { const D3D11_RECT sc = to_rect(&t, S.sc[0], S.sc[1], S.sc[2], S.sc[3]); set_scissor(&sc); }
++    /* Both count turns as seen on the target; turned upside down, a texture target sees GL's
++     * counter-clockwise as clockwise. */
++    set_raster(raster_state(S.cull_on && topo == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, S.cull_face == GL_FRONT,
++                            (S.front == GL_CCW) != t.fbo, S.scissor_on));
++    set_blend(blend_state(S.blend_on, write_mask()), S.bcolor);
++    set_depth(depth_state(S.depth_on && t.dsv, S.depth_func, S.depth_mask));
++    set_texture(srv, tex ? sampler_state(tex->min, tex->mag, tex->wrap_s, tex->wrap_t, tex->aniso) : NULL);
++    put_vertices(o, out_n);
++}
++
++/* Draws a quad of the blit or clear shader over the whole target, with `cb` as its constants. */
++static void small_quad(int which, const gtarget *t, const float cb[8], ID3D11BlendState *blend, ID3D11DepthStencilState *depth) {
++    set_targets(t, NULL);
++    set_pipeline(which);
++    write_buffer(g_small_cb, cb, 32);
++    set_topology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
++    set_viewport(0.0f, 0.0f, (float)t->w, (float)t->h);
++    if (S.scissor_on) { const D3D11_RECT sc = to_rect(t, S.sc[0], S.sc[1], S.sc[2], S.sc[3]); set_scissor(&sc); }
++    set_raster(raster_state(0, 0, 0, S.scissor_on));
++    set_blend(blend, NULL);
++    set_depth(depth);
++    ID3D11DeviceContext_Draw(g_ctx, 4, 0);
++}
++
++static int covers(const gtarget *t) {
++    return !S.scissor_on || (S.sc[0] <= 0 && S.sc[1] <= 0 && S.sc[0] + S.sc[2] >= t->w && S.sc[1] + S.sc[3] >= t->h);
++}
++
++static void APIENTRY d_glClear(GLbitfield mask) {
++    gtarget t;
++    if (draw_target(&t) != 0) return;
++    const int color = (mask & GL_COLOR_BUFFER_BIT) != 0;
++    const int depth = (mask & GL_DEPTH_BUFFER_BIT) && S.depth_mask && t.dsv;
++    const UINT8 wm = write_mask();
++    if (covers(&t)) {   /* the whole of it: Direct3D's own clears */
++        if (color && wm == D3D11_COLOR_WRITE_ENABLE_ALL) ID3D11DeviceContext_ClearRenderTargetView(g_ctx, t.rtv, S.clear_color);
++        if (depth) ID3D11DeviceContext_ClearDepthStencilView(g_ctx, t.dsv, D3D11_CLEAR_DEPTH, S.clear_depth, 0);
++        if (!color || wm == D3D11_COLOR_WRITE_ENABLE_ALL || !wm) return;
++        if (depth) {   /* only the masked colour is left */
++            const float cb[8] = { S.clear_color[0], S.clear_color[1], S.clear_color[2], S.clear_color[3], S.clear_depth, 0, 0, 0 };
++            small_quad(3, &t, cb, blend_state(0, wm), depth_state(0, GL_ALWAYS, 0));
++            return;
++        }
++    }
++    if (!(color && wm) && !depth) return;
++    const float cb[8] = { S.clear_color[0], S.clear_color[1], S.clear_color[2], S.clear_color[3], S.clear_depth, 0, 0, 0 };
++    small_quad(3, &t, cb, blend_state(0, color ? wm : 0), depth ? depth_state(1, GL_ALWAYS, 1) : depth_state(0, GL_ALWAYS, 0));
++}
++
++/* A copy as GL's: corner to corner, so a rectangle given upside down comes out turned. */
++static void APIENTRY d_glBlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1,
++                                          GLbitfield mask, GLenum filter) {
++    if (!(mask & GL_COLOR_BUFFER_BIT)) return;
++    gfbo *sf = fbo_of(S.read_fbo);
++    gtex *src = sf ? tex_of(sf->color) : NULL;
++    gtarget t;
++    if (!src || !src->srv || draw_target(&t) != 0 || src->rtv == t.rtv) return;
++    const float yd0 = (float)(t.fbo ? dy0 : t.h - dy0), yd1 = (float)(t.fbo ? dy1 : t.h - dy1);
++    const float cb[8] = {
++        2.0f * (float)dx0 / (float)t.w - 1.0f, 1.0f - 2.0f * yd0 / (float)t.h,
++        2.0f * (float)dx1 / (float)t.w - 1.0f, 1.0f - 2.0f * yd1 / (float)t.h,
++        (float)sx0 / (float)src->w, (float)sy0 / (float)src->h, (float)sx1 / (float)src->w, (float)sy1 / (float)src->h };
++    set_targets(&t, src->srv);
++    set_texture(src->srv, sampler_state(filter == GL_LINEAR ? GL_LINEAR : GL_NEAREST, filter == GL_LINEAR ? GL_LINEAR : GL_NEAREST,
++                                        GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, 1.0f));
++    small_quad(2, &t, cb, blend_state(0, D3D11_COLOR_WRITE_ENABLE_ALL), depth_state(0, GL_ALWAYS, 0));
++}
++
++/* GL's rows from the bottom; from a texture target they are its rows as they are. */
++static void APIENTRY d_glReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void *out) {
++    (void)type;
++    ID3D11Texture2D *from = NULL;
++    int fh = 0, fbo = 1;
++    if (!S.read_fbo) { from = g_back; fh = g_back_h; fbo = 0; }
++    else {
++        gfbo *f = fbo_of(S.read_fbo);
++        gtex *t = f ? tex_of(f->color) : NULL;
++        if (t) { from = t->tex; fh = t->h; }
++    }
++    if (!from || w <= 0 || h <= 0) return;
++    if (!g_staging || g_staging_w < w || g_staging_h < h) {
++        RELEASE(g_staging);
++        D3D11_TEXTURE2D_DESC d = { 0 };
++        d.Width = (UINT)w;
++        d.Height = (UINT)h;
++        d.MipLevels = d.ArraySize = 1;
++        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
++        d.SampleDesc.Count = 1;
++        d.Usage = D3D11_USAGE_STAGING;
++        d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
++        if (FAILED(ID3D11Device_CreateTexture2D(g_dev, &d, NULL, &g_staging))) return;
++        g_staging_w = w;
++        g_staging_h = h;
++    }
++    const UINT top = (UINT)(fbo ? y : fh - (y + h));
++    D3D11_BOX box = { (UINT)x, top, 0, (UINT)(x + w), top + (UINT)h, 1 };
++    ID3D11DeviceContext_CopySubresourceRegion(g_ctx, (ID3D11Resource *)g_staging, 0, 0, 0, 0, (ID3D11Resource *)from, 0, &box);
++    D3D11_MAPPED_SUBRESOURCE m;
++    if (FAILED(ID3D11DeviceContext_Map(g_ctx, (ID3D11Resource *)g_staging, 0, D3D11_MAP_READ, 0, &m))) return;
++    for (int r = 0; r < h; r++) {
++        const uint32_t *in = (const uint32_t *)((const uint8_t *)m.pData + (size_t)(fbo ? r : h - 1 - r) * m.RowPitch);
++        uint32_t *o = (uint32_t *)out + (size_t)r * (size_t)w;
++        if (format == GL_BGRA)
++            for (int c = 0; c < w; c++) o[c] = (in[c] & 0xFF00FF00u) | (in[c] >> 16 & 0xFFu) | (in[c] & 0xFFu) << 16;
++        else
++            memcpy(o, in, (size_t)w * 4);
++    }
++    ID3D11DeviceContext_Unmap(g_ctx, (ID3D11Resource *)g_staging, 0);
++}
++
++/* ---- plain state ----------------------------------------------------------------------- */
++
++static void APIENTRY d_glEnable(GLenum cap) {
++    if (cap == GL_SCISSOR_TEST) S.scissor_on = 1;
++    else if (cap == GL_BLEND) S.blend_on = 1;
++    else if (cap == GL_DEPTH_TEST) S.depth_on = 1;
++    else if (cap == GL_CULL_FACE) S.cull_on = 1;
++}
++static void APIENTRY d_glDisable(GLenum cap) {
++    if (cap == GL_SCISSOR_TEST) S.scissor_on = 0;
++    else if (cap == GL_BLEND) S.blend_on = 0;
++    else if (cap == GL_DEPTH_TEST) S.depth_on = 0;
++    else if (cap == GL_CULL_FACE) S.cull_on = 0;
++}
++static void APIENTRY d_glScissor(GLint x, GLint y, GLsizei w, GLsizei h) { S.sc[0] = x; S.sc[1] = y; S.sc[2] = w; S.sc[3] = h; }
++static void APIENTRY d_glViewport(GLint x, GLint y, GLsizei w, GLsizei h) { S.vp[0] = x; S.vp[1] = y; S.vp[2] = w; S.vp[3] = h; }
++static void APIENTRY d_glColorMask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) { S.mask[0] = r; S.mask[1] = g; S.mask[2] = b; S.mask[3] = a; }
++static void APIENTRY d_glDepthFunc(GLenum f) { S.depth_func = f; }
++static void APIENTRY d_glDepthMask(GLboolean m) { S.depth_mask = m; }
++static void APIENTRY d_glFrontFace(GLenum f) { S.front = f; }
++static void APIENTRY d_glCullFace(GLenum f) { S.cull_face = f; }
++static void APIENTRY d_glBlendFuncSeparate(GLenum s, GLenum d, GLenum sa, GLenum da) { S.bsrc = s; S.bdst = d; S.bsrca = sa; S.bdsta = da; }
++static void APIENTRY d_glBlendFunc(GLenum s, GLenum d) { d_glBlendFuncSeparate(s, d, s, d); }
++static void APIENTRY d_glBlendEquationSeparate(GLenum c, GLenum a) { S.beq = c; S.beqa = a; }
++static void APIENTRY d_glBlendColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a) { S.bcolor[0] = r; S.bcolor[1] = g; S.bcolor[2] = b; S.bcolor[3] = a; }
++static void APIENTRY d_glClearColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a) { S.clear_color[0] = r; S.clear_color[1] = g; S.clear_color[2] = b; S.clear_color[3] = a; }
++static void APIENTRY d_glClearDepth(GLclampd d) { S.clear_depth = (float)d; }
++static void APIENTRY d_glPixelStorei(GLenum name, GLint v) { (void)name; (void)v; }
++
++static const GLubyte *APIENTRY d_glGetString(GLenum name) {
++    if (name == GL_VERSION) return (const GLubyte *)"3.3 (Direct3D 11)";
++    if (name == GL_RENDERER) return (const GLubyte *)g_renderer;
++    return (const GLubyte *)"";
++}
++static void APIENTRY d_glGetFloatv(GLenum name, GLfloat *out) { *out = name == 0x84FF /* max anisotropy */ ? 16.0f : 0.0f; }
++static GLenum APIENTRY d_glGetError(void) { return GL_NO_ERROR; }
++
++/* ---- shaders and uniforms: one program, the HLSL above ------------------------------------ */
++
++static GLuint APIENTRY d_glCreateShader(GLenum kind) { (void)kind; return 1; }
++static void APIENTRY d_glShaderSource(GLuint s, GLsizei n, const GLchar *const *src, const GLint *len) { (void)s; (void)n; (void)src; (void)len; }
++static void APIENTRY d_glCompileShader(GLuint s) { (void)s; }
++static void APIENTRY d_glGetShaderiv(GLuint s, GLenum name, GLint *out) { (void)s; (void)name; *out = GL_TRUE; }
++static void APIENTRY d_glGetShaderInfoLog(GLuint s, GLsizei n, GLsizei *len, GLchar *log) { (void)s; if (n > 0) log[0] = 0; if (len) *len = 0; }
++static GLuint APIENTRY d_glCreateProgram(void) { return 1; }
++static void APIENTRY d_glAttachShader(GLuint p, GLuint s) { (void)p; (void)s; }
++static void APIENTRY d_glLinkProgram(GLuint p) { (void)p; }
++static void APIENTRY d_glGetProgramiv(GLuint p, GLenum name, GLint *out) { (void)p; (void)name; *out = GL_TRUE; }
++static void APIENTRY d_glGetProgramInfoLog(GLuint p, GLsizei n, GLsizei *len, GLchar *log) { (void)p; if (n > 0) log[0] = 0; if (len) *len = 0; }
++static void APIENTRY d_glUseProgram(GLuint p) { (void)p; }
++
++static GLint APIENTRY d_glGetUniformLocation(GLuint p, const GLchar *name) {
++    (void)p;
++    for (int i = 0; i < U_COUNT; i++) if (!strcmp(name, uniform_names[i])) return i;
++    return -1;
++}
++
++static void uniform(GLint loc, int i, float x, float y, float z) {
++    gcb *c = &g_consts;
++    switch (loc) {
++    case U_TEX_ON:  c->tex_on = i; break;
++    case U_FUNC:    c->func = i; break;
++    case U_TALPHA:  c->talpha = i; break;
++    case U_DOUBLE:  c->dbl = i; break;
++    case U_GOURAUD: c->gouraud = i; break;
++    case U_AFUNC:   c->afunc = i; break;
++    case U_AREF:    c->aref = i; break;
++    case U_AMASK:   c->amask = i; break;
++    case U_ENV:     c->env[0] = x; c->env[1] = y; c->env[2] = z; break;
++    case U_SFIX:    c->sfix[0] = x; c->sfix[1] = y; c->sfix[2] = z; break;
++    case U_UVSCALE: c->uvscale[0] = x; c->uvscale[1] = y; break;
++    case U_UVAT:    c->uvat[0] = x; c->uvat[1] = y; break;
++    case U_CANVAS_AT:   c->canvas_at[0] = x; c->canvas_at[1] = y; break;
++    case U_CANVAS_HALF: c->canvas_half[0] = x; c->canvas_half[1] = y; break;
++    case U_ZOOM:     c->zoom = x; break;
++    case U_BLUR:     c->blur = x; break;
++    case U_BLUR_LOD: c->blur_lod = x; break;
++    default: return;
++    }
++    g_consts_dirty = 1;
++}
++static void APIENTRY d_glUniform1i(GLint l, GLint v) { uniform(l, v, 0, 0, 0); }
++static void APIENTRY d_glUniform1f(GLint l, GLfloat x) { uniform(l, 0, x, 0, 0); }
++static void APIENTRY d_glUniform2f(GLint l, GLfloat x, GLfloat y) { uniform(l, 0, x, y, 0); }
++static void APIENTRY d_glUniform3f(GLint l, GLfloat x, GLfloat y, GLfloat z) { uniform(l, 0, x, y, z); }
++
++/* ---- the vertex buffer: kept here, as draws convert their vertices ---------------------------- */
++
++static void APIENTRY d_glGenBuffers(GLsizei n, GLuint *out) { for (GLsizei k = 0; k < n; k++) out[k] = 1; }
++static void APIENTRY d_glBindBuffer(GLenum target, GLuint b) { (void)target; (void)b; }
++static void APIENTRY d_glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {
++    (void)target; (void)usage;
++    if ((size_t)size > g_mirror_size) {
++        uint8_t *p = realloc(g_mirror, (size_t)size);
++        if (!p) return;
++        g_mirror = p;
++    }
++    g_mirror_size = (size_t)size;
++    if (data) memcpy(g_mirror, data, (size_t)size);
++}
++static void APIENTRY d_glBufferSubData(GLenum target, GLintptr at, GLsizeiptr size, const void *data) {
++    (void)target;
++    if (at < 0 || (size_t)(at + size) > g_mirror_size) return;
++    memcpy(g_mirror + at, data, (size_t)size);
++}
++static void APIENTRY d_glGenVertexArrays(GLsizei n, GLuint *out) { for (GLsizei k = 0; k < n; k++) out[k] = 1; }
++static void APIENTRY d_glBindVertexArray(GLuint a) { (void)a; }
++static void APIENTRY d_glEnableVertexAttribArray(GLuint i) { (void)i; }
++static void APIENTRY d_glVertexAttribPointer(GLuint i, GLint n, GLenum type, GLboolean norm, GLsizei stride, const void *at) {
++    (void)i; (void)n; (void)type; (void)norm; (void)at;
++    if (stride != (GLsizei)sizeof(gv)) fprintf(stderr, "d3d11: vertex of %d bytes, %d expected\n", (int)stride, (int)sizeof(gv));
++}
++
++/* ---- the device ------------------------------------------------------------------------------ */
++
++/* PSPRECOMP_D3D11_DEBUG=1: what Direct3D's debug layer finds wrong, on stderr (needs Windows' Graphics Tools). */
++static ID3D11InfoQueue *g_info;
++static void tell_debug_messages(void) {
++    static int told;
++    const UINT64 n = g_info ? ID3D11InfoQueue_GetNumStoredMessages(g_info) : 0;
++    for (UINT64 i = 0; i < n && told < 200; i++, told++) {
++        SIZE_T len = 0;
++        ID3D11InfoQueue_GetMessage(g_info, i, NULL, &len);
++        D3D11_MESSAGE *m = malloc(len);
++        if (m && SUCCEEDED(ID3D11InfoQueue_GetMessage(g_info, i, m, &len))) fprintf(stderr, "d3d11 debug: %.*s\n", (int)m->DescriptionByteLength, m->pDescription);
++        free(m);
++    }
++    if (g_info) ID3D11InfoQueue_ClearStoredMessages(g_info);
++}
++
++void psp_gpu_d3d11_present(int vsync) {
++    if (g_swap) IDXGISwapChain1_Present(g_swap, vsync ? 1 : 0, 0);
++    tell_debug_messages();
++    /* The flip model unbinds the back buffer; the next draw binds it again. */
++    C.rtv = NULL;
++    C.dsv = NULL;
++}
++
++int psp_gpu_d3d11_open(void *hwnd, int vsync, gpu_api *api) {
++    (void)vsync;
++    g_hwnd = (HWND)hwnd;
++    HMODULE d3d = LoadLibraryA("d3d11.dll");
++    PFN_D3D11_CREATE_DEVICE create = d3d ? (PFN_D3D11_CREATE_DEVICE)(void *)GetProcAddress(d3d, "D3D11CreateDevice") : NULL;
++    HMODULE compiler = LoadLibraryA("d3dcompiler_47.dll");
++    if (!compiler) compiler = LoadLibraryA("d3dcompiler_43.dll");
++    p_D3DCompile = compiler ? (pD3DCompile)(void *)GetProcAddress(compiler, "D3DCompile") : NULL;
++    if (!create || !p_D3DCompile) { fprintf(stderr, "d3d11: d3d11.dll or d3dcompiler_47.dll missing\n"); return -1; }
++
++    static const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
++    D3D_FEATURE_LEVEL got;
++    UINT flags = D3D11_CREATE_DEVICE_SINGLETHREADED;
++    if (getenv("PSPRECOMP_D3D11_DEBUG")) flags |= D3D11_CREATE_DEVICE_DEBUG;
++    HRESULT hr = create(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, flags, levels, 3, D3D11_SDK_VERSION, &g_dev, &got, &g_ctx);
++    if (FAILED(hr) && (flags & D3D11_CREATE_DEVICE_DEBUG)) {   /* no debug layer installed */
++        flags &= ~(UINT)D3D11_CREATE_DEVICE_DEBUG;
++        hr = create(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, flags, levels, 3, D3D11_SDK_VERSION, &g_dev, &got, &g_ctx);
++    }
++    if (FAILED(hr)) { fprintf(stderr, "d3d11: no device (0x%08lX)\n", (unsigned long)hr); return -1; }
++    if (flags & D3D11_CREATE_DEVICE_DEBUG) ID3D11Device_QueryInterface(g_dev, &IID_ID3D11InfoQueue, (void **)&g_info);
++    fprintf(stderr, "d3d11: debug layer %s\n", g_info ? "on" : "off");
++
++    IDXGIDevice *dxgi = NULL;
++    IDXGIAdapter *adapter = NULL;
++    IDXGIFactory2 *factory = NULL;
++    hr = ID3D11Device_QueryInterface(g_dev, &IID_IDXGIDevice, (void **)&dxgi);
++    if (SUCCEEDED(hr)) hr = IDXGIDevice_GetAdapter(dxgi, &adapter);
++    if (SUCCEEDED(hr)) hr = IDXGIAdapter_GetParent(adapter, &IID_IDXGIFactory2, (void **)&factory);
++    if (SUCCEEDED(hr)) {
++        DXGI_ADAPTER_DESC ad;
++        if (SUCCEEDED(IDXGIAdapter_GetDesc(adapter, &ad)))
++            snprintf(g_renderer, sizeof g_renderer, "%ls, Direct3D 11 feature level %X", ad.Description, (unsigned)got);
++        DXGI_SWAP_CHAIN_DESC1 sd = { 0 };
++        sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
++        sd.SampleDesc.Count = 1;
++        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
++        sd.BufferCount = 2;
++        sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
++        hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)g_dev, g_hwnd, &sd, NULL, NULL, &g_swap);
++        if (FAILED(hr)) {   /* Windows 8.1 and older have no FLIP_DISCARD */
++            sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
++            sd.BufferCount = 1;
++            hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)g_dev, g_hwnd, &sd, NULL, NULL, &g_swap);
++        }
++        if (SUCCEEDED(hr)) IDXGIFactory2_MakeWindowAssociation(factory, g_hwnd, DXGI_MWA_NO_ALT_ENTER);
++    }
++    RELEASE(factory); RELEASE(adapter); RELEASE(dxgi);
++    if (FAILED(hr)) { fprintf(stderr, "d3d11: no swap chain (0x%08lX)\n", (unsigned long)hr); return -1; }
++    if (build_shaders() != 0) return -1;
++    g_vb = make_buffer(VB_BYTES, D3D11_BIND_VERTEX_BUFFER);
++    g_cb = make_buffer(sizeof(gcb), D3D11_BIND_CONSTANT_BUFFER);
++    g_small_cb = make_buffer(32, D3D11_BIND_CONSTANT_BUFFER);
++    if (!g_vb || !g_cb || !g_small_cb) { fprintf(stderr, "d3d11: no buffers\n"); return -1; }
++    back_buffer_fit();
++
++    /* GL's first state. */
++    S.mask[0] = S.mask[1] = S.mask[2] = S.mask[3] = GL_TRUE;
++    S.depth_func = GL_LESS;
++    S.depth_mask = GL_TRUE;
++    S.front = GL_CCW;
++    S.cull_face = GL_BACK;
++    S.bsrc = S.bsrca = GL_ONE;
++    S.bdst = S.bdsta = GL_ZERO;
++    S.beq = S.beqa = GL_FUNC_ADD;
++    S.clear_depth = 1.0f;
++    S.vp[2] = g_back_w;
++    S.vp[3] = g_back_h;
++    S.sc[2] = g_back_w;
++    S.sc[3] = g_back_h;
++    g_consts.zoom = 1.0f;
++    g_consts.sfix[0] = g_consts.sfix[1] = g_consts.sfix[2] = 1.0f;
++    g_consts.afunc = -1;
++    memset(&C, 0, sizeof C);
++
++#define D(name) api->name = d_##name;
++    D(glCreateShader) D(glShaderSource) D(glCompileShader) D(glGetShaderiv) D(glGetShaderInfoLog) D(glCreateProgram)
++    D(glAttachShader) D(glLinkProgram) D(glGetProgramiv) D(glGetProgramInfoLog) D(glUseProgram) D(glGetUniformLocation)
++    D(glUniform1f) D(glUniform1i) D(glUniform2f) D(glUniform3f) D(glGenBuffers) D(glBindBuffer) D(glBufferData)
++    D(glBufferSubData) D(glGenVertexArrays) D(glBindVertexArray) D(glEnableVertexAttribArray) D(glVertexAttribPointer)
++    D(glGenFramebuffers) D(glBindFramebuffer) D(glFramebufferTexture2D) D(glFramebufferRenderbuffer) D(glGenRenderbuffers)
++    D(glBindRenderbuffer) D(glDeleteFramebuffers) D(glDeleteRenderbuffers) D(glRenderbufferStorage) D(glCheckFramebufferStatus)
++    D(glBlitFramebuffer) D(glGenerateMipmap) D(glBlendEquationSeparate) D(glBlendFuncSeparate) D(glBlendColor)
++    D(glEnable) D(glDisable) D(glScissor) D(glColorMask) D(glDepthFunc) D(glDepthMask) D(glFrontFace) D(glCullFace)
++    D(glBlendFunc) D(glBindTexture) D(glDeleteTextures) D(glGenTextures) D(glTexImage2D) D(glTexSubImage2D)
++    D(glTexParameteri) D(glTexParameterf) D(glDrawArrays) D(glClear) D(glClearColor) D(glClearDepth) D(glReadPixels)
++    D(glPixelStorei) D(glViewport) D(glGetString) D(glGetFloatv) D(glGetError)
++#undef D
++    return 0;
++}
+diff --git a/src/render.c b/src/render.c
+index 05b07d0..05f100c 100644
+--- a/src/render.c
++++ b/src/render.c
+@@ -618,6 +618,9 @@ int psp_render_select(const char *name) {
+         &psp_render_software, &psp_render_null,
+ #ifdef PSPRECOMP_HAS_GL
+         &psp_render_gl,
++#endif
++#ifdef PSPRECOMP_HAS_D3D11
++        &psp_render_d3d11,
+ #endif
+     };
+     if (!name) return -1;
+diff --git a/src/render_gl.c b/src/render_gl.c
+index f4f7db6..b3cd088 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -35,6 +35,7 @@
+ #include <GL/gl.h>
+ #include <GL/glext.h>
+ #endif
++#include "gpu_api.h"
+ 
+ #include <stddef.h>
+ #include <math.h>
+@@ -91,50 +92,34 @@
+ #define TEX_MAX_SIDE  1024
+ #define SNAPSHOT_WAIT_MS 500     /* how long a capture waits for a present */
+ 
+-#define GL_FUNCS(X) \
+-    X(PFNGLCREATESHADERPROC, glCreateShader) \
+-    X(PFNGLSHADERSOURCEPROC, glShaderSource) \
+-    X(PFNGLCOMPILESHADERPROC, glCompileShader) \
+-    X(PFNGLGETSHADERIVPROC, glGetShaderiv) \
+-    X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog) \
+-    X(PFNGLCREATEPROGRAMPROC, glCreateProgram) \
+-    X(PFNGLATTACHSHADERPROC, glAttachShader) \
+-    X(PFNGLLINKPROGRAMPROC, glLinkProgram) \
+-    X(PFNGLGETPROGRAMIVPROC, glGetProgramiv) \
+-    X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) \
+-    X(PFNGLUSEPROGRAMPROC, glUseProgram) \
+-    X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation) \
+-    X(PFNGLUNIFORM1FPROC, glUniform1f) \
+-    X(PFNGLUNIFORM1IPROC, glUniform1i) \
+-    X(PFNGLUNIFORM2FPROC, glUniform2f) \
+-    X(PFNGLUNIFORM3FPROC, glUniform3f) \
+-    X(PFNGLGENBUFFERSPROC, glGenBuffers) \
+-    X(PFNGLBINDBUFFERPROC, glBindBuffer) \
+-    X(PFNGLBUFFERDATAPROC, glBufferData) \
+-    X(PFNGLBUFFERSUBDATAPROC, glBufferSubData) \
+-    X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays) \
+-    X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
+-    X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray) \
+-    X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer) \
+-    X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers) \
+-    X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) \
+-    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D) \
+-    X(PFNGLFRAMEBUFFERRENDERBUFFERPROC, glFramebufferRenderbuffer) \
+-    X(PFNGLGENRENDERBUFFERSPROC, glGenRenderbuffers) \
+-    X(PFNGLBINDRENDERBUFFERPROC, glBindRenderbuffer) \
+-    X(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers) \
+-    X(PFNGLDELETERENDERBUFFERSPROC, glDeleteRenderbuffers) \
+-    X(PFNGLRENDERBUFFERSTORAGEPROC, glRenderbufferStorage) \
+-    X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus) \
+-    X(PFNGLBLITFRAMEBUFFERPROC, glBlitFramebuffer) \
+-    X(PFNGLGENERATEMIPMAPPROC, glGenerateMipmap) \
+-    X(PFNGLBLENDEQUATIONSEPARATEPROC, glBlendEquationSeparate) \
+-    X(PFNGLBLENDFUNCSEPARATEPROC, glBlendFuncSeparate) \
+-    X(PFNGLBLENDCOLORPROC, glBlendColor)
+-
++/* Every GL call goes through these pointers (see gpu_api.h): OpenGL's own functions, or the same
++ * calls done with Direct3D 11. */
+ #define X(type, name) static type p_##name;
+ GL_FUNCS(X)
+ #undef X
++#define X(ret, name, params) static ret (APIENTRY *p_##name) params;
++GL_CORE_FUNCS(X)
++#undef X
++
++static int g_d3d;   /* drawing with Direct3D 11 (gpu_d3d11.c) */
++
++/* OpenGL's own 1.x functions, taken here, before their names stand for the pointers below. */
++static void core_from_gl(void) {
++#define X(ret, name, params) p_##name = name;
++    GL_CORE_FUNCS(X)
++#undef X
++}
++
++#ifdef PSPRECOMP_HAS_D3D11
++static void api_take(const gpu_api *a) {
++#define X(type, name) p_##name = a->name;
++    GL_FUNCS(X)
++#undef X
++#define X(ret, name, params) p_##name = a->name;
++    GL_CORE_FUNCS(X)
++#undef X
++}
++#endif
+ 
+ /* ---- state shadow -----------------------------------------------------------
+  *
+@@ -190,7 +175,7 @@ static void sh_enable(GLenum c, int on) {
+     if (i >= 0 && g_sh.cap[i] == on) { g_sh.skipped++; return; }
+     if (i >= 0) g_sh.cap[i] = (signed char)on;
+     g_sh.issued++; batch_flush();
+-    if (on) glEnable(c); else glDisable(c);
++    if (on) p_glEnable(c); else p_glDisable(c);
+ }
+ 
+ static void sh_scissor(GLint x, GLint y, GLsizei w, GLsizei h) {
+@@ -201,7 +186,7 @@ static void sh_scissor(GLint x, GLint y, GLsizei w, GLsizei h) {
+     g_sh.scissor_known = 1;
+     g_sh.scissor[0] = x; g_sh.scissor[1] = y; g_sh.scissor[2] = w; g_sh.scissor[3] = h;
+     g_sh.issued++; batch_flush();
+-    glScissor(x, y, w, h);
++    p_glScissor(x, y, w, h);
+ }
+ 
+ static void sh_color_mask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
+@@ -212,25 +197,25 @@ static void sh_color_mask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
+     g_sh.mask_known = 1;
+     g_sh.mask[0] = r; g_sh.mask[1] = g; g_sh.mask[2] = b; g_sh.mask[3] = a;
+     g_sh.issued++; batch_flush();
+-    glColorMask(r, g, b, a);
++    p_glColorMask(r, g, b, a);
+ }
+ 
+ static void sh_depth_func(GLenum f) {
+     if (g_sh.depth_func_known && g_sh.depth_func == f) { g_sh.skipped++; return; }
+     g_sh.depth_func_known = 1; g_sh.depth_func = f; g_sh.issued++; batch_flush();
+-    glDepthFunc(f);
++    p_glDepthFunc(f);
+ }
+ 
+ static void sh_depth_mask(GLboolean m) {
+     if (g_sh.depth_mask_known && g_sh.depth_mask == m) { g_sh.skipped++; return; }
+     g_sh.depth_mask_known = 1; g_sh.depth_mask = m; g_sh.issued++; batch_flush();
+-    glDepthMask(m);
++    p_glDepthMask(m);
+ }
+ 
+ static void sh_front_face(GLenum f) {
+     if (g_sh.front_known && g_sh.front == f) { g_sh.skipped++; return; }
+     g_sh.front_known = 1; g_sh.front = f; g_sh.issued++; batch_flush();
+-    glFrontFace(f);
++    p_glFrontFace(f);
+ }
+ 
+ static void sh_blend_func_separate(GLenum a, GLenum b, GLenum c, GLenum d) {
+@@ -323,7 +308,7 @@ static void stream_draw(GLenum mode, const void *data, int n, size_t stride) {
+     if (!g_stream_ready || at + bytes > (GLsizeiptr)STREAM_BYTES) {
+         if (bytes > (GLsizeiptr)STREAM_BYTES) {   /* larger than the whole store: as before */
+             p_glBufferData(GL_ARRAY_BUFFER, bytes, data, GL_STREAM_DRAW);
+-            glDrawArrays(mode, 0, n);
++            p_glDrawArrays(mode, 0, n);
+             return;
+         }
+         p_glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)STREAM_BYTES, NULL, GL_STREAM_DRAW);
+@@ -331,7 +316,7 @@ static void stream_draw(GLenum mode, const void *data, int n, size_t stride) {
+         at = 0;
+     }
+     p_glBufferSubData(GL_ARRAY_BUFFER, at, bytes, data);
+-    glDrawArrays(mode, (GLint)(at / (GLsizeiptr)stride), n);
++    p_glDrawArrays(mode, (GLint)(at / (GLsizeiptr)stride), n);
+     g_stream_off = at + bytes;
+ }
+ 
+@@ -391,38 +376,45 @@ static void sh_bind_texture(GLenum target, GLuint tex) {
+     if (target == GL_TEXTURE_2D && tex == g_sh_texture) { g_sh.skipped++; return; }
+     batch_flush();
+     if (target == GL_TEXTURE_2D) g_sh_texture = tex;
+-    glBindTexture(target, tex);
++    p_glBindTexture(target, tex);
+ }
+ static void sh_delete_textures(GLsizei n, const GLuint *t) {
+     batch_flush();
+     for (GLsizei i = 0; i < n; i++) if (t[i] == g_sh_texture) g_sh_texture = (GLuint)-1;
+-    glDeleteTextures(n, t);
++    p_glDeleteTextures(n, t);
+ }
+ #define glBindTexture(t, x)    sh_bind_texture((t), (x))
+ #define glDeleteTextures(n, t) sh_delete_textures((n), (t))
+ 
+ /* Everything else that draws, clears, reads or changes what a draw would use. */
+ #define BATCH_FIRST(call) (batch_flush(), (call))
+-#define glDrawArrays(...)              BATCH_FIRST(glDrawArrays(__VA_ARGS__))
+-#define glClear(...)                   BATCH_FIRST(glClear(__VA_ARGS__))
+-#define glReadPixels(...)              BATCH_FIRST(glReadPixels(__VA_ARGS__))
+-#define glTexParameteri(...)           BATCH_FIRST(glTexParameteri(__VA_ARGS__))
+-#define glTexImage2D(...)              BATCH_FIRST(glTexImage2D(__VA_ARGS__))
+-#define glTexSubImage2D(...)           BATCH_FIRST(glTexSubImage2D(__VA_ARGS__))
+-#define glViewport(...)                BATCH_FIRST(glViewport(__VA_ARGS__))
+-#define glCullFace(...)                BATCH_FIRST(glCullFace(__VA_ARGS__))
+-#define glBlendFunc(...)               BATCH_FIRST(glBlendFunc(__VA_ARGS__))
++#define glDrawArrays(...)              BATCH_FIRST(p_glDrawArrays(__VA_ARGS__))
++#define glClear(...)                   BATCH_FIRST(p_glClear(__VA_ARGS__))
++#define glReadPixels(...)              BATCH_FIRST(p_glReadPixels(__VA_ARGS__))
++#define glTexParameteri(...)           BATCH_FIRST(p_glTexParameteri(__VA_ARGS__))
++#define glTexImage2D(...)              BATCH_FIRST(p_glTexImage2D(__VA_ARGS__))
++#define glTexSubImage2D(...)           BATCH_FIRST(p_glTexSubImage2D(__VA_ARGS__))
++#define glViewport(...)                BATCH_FIRST(p_glViewport(__VA_ARGS__))
++#define glCullFace(...)                BATCH_FIRST(p_glCullFace(__VA_ARGS__))
++#define glBlendFunc(...)               BATCH_FIRST(p_glBlendFunc(__VA_ARGS__))
+ #define p_glBindFramebuffer(...)       BATCH_FIRST(p_glBindFramebuffer(__VA_ARGS__))
+ #define p_glBlitFramebuffer(...)       BATCH_FIRST(p_glBlitFramebuffer(__VA_ARGS__))
+ #define p_glGenerateMipmap(...)        BATCH_FIRST(p_glGenerateMipmap(__VA_ARGS__))
+ #define p_glDeleteFramebuffers(...)    BATCH_FIRST(p_glDeleteFramebuffers(__VA_ARGS__))
+ #define p_glFramebufferTexture2D(...)  BATCH_FIRST(p_glFramebufferTexture2D(__VA_ARGS__))
+ #define p_glRenderbufferStorage(...)   BATCH_FIRST(p_glRenderbufferStorage(__VA_ARGS__))
+-#ifdef _WIN32
+-#define SwapBuffers(dc)                BATCH_FIRST(SwapBuffers(dc))
+-#else
+-#define SwapBuffers(dc)                BATCH_FIRST(SDL_GL_SwapWindow(dc))
+-#endif
++static void swap_buffers(void);
++#define SwapBuffers(dc)                BATCH_FIRST(swap_buffers())
++/* The rest, which neither draw nor change what a draw would use. */
++#define glGenTextures                  p_glGenTextures
++#define glClearColor                   p_glClearColor
++#define glClearDepth                   p_glClearDepth
++#define glClearDepthf                  p_glClearDepthf
++#define glPixelStorei                  p_glPixelStorei
++#define glGetString                    p_glGetString
++#define glGetFloatv                    p_glGetFloatv
++#define glGetError                     p_glGetError
++#define glTexParameterf                p_glTexParameterf
+ 
+ static const char VERTEX_SHADER[] =
+     "layout(location = 0) in vec4 a_pos;\n"
+@@ -1520,8 +1512,31 @@ static GLuint halved_towards(GLuint source, int *x, int *y, int *w, int *h, int
+     return source;
+ }
+ 
++static void swap_buffers(void) {
++#ifdef PSPRECOMP_HAS_D3D11
++    if (g_d3d) { psp_gpu_d3d11_present(g_vsync); return; }
++#endif
++#ifdef _WIN32
++    (SwapBuffers)(g_dc);
++#else
++    SDL_GL_SwapWindow(g_dc);
++#endif
++}
++
+ /* The context has to be created and used on one thread, and that is the GE's. */
+ static int gl_thread_init(void) {
++#ifdef PSPRECOMP_HAS_D3D11
++    if (g_d3d) {
++        HWND window = (HWND)psp_window_handle();
++        if (!window) { fprintf(stderr, "d3d11: no window\n"); return -1; }
++        g_dc = GetDC(window);   /* only to measure the window, as with GL */
++        gpu_api api;
++        memset(&api, 0, sizeof api);
++        if (psp_gpu_d3d11_open(window, g_vsync, &api) != 0) return -1;
++        api_take(&api);
++    } else
++#endif
++    {
+ #ifdef _WIN32
+     HWND window = (HWND)psp_window_handle();
+     if (!window) { fprintf(stderr, "gl: no window\n"); return -1; }
+@@ -1553,6 +1568,8 @@ static int gl_thread_init(void) {
+         return -1;
+     }
+ #endif
++    core_from_gl();
++    }
+     sh_forget();   /* a new context: nothing about its state is known yet */
+     g_sh_texture = (GLuint)-1;
+     g_batch_n = 0;
+@@ -1565,7 +1582,7 @@ static int gl_thread_init(void) {
+ #else
+     if (version) sscanf(version, "%d.%d", &major, &minor);
+     const char *emu = getenv("PSPRECOMP_GL_DEPTH_EMU");
+-    g_depth_emu = emu && emu[0] == '1';
++    g_depth_emu = emu && emu[0] == '1' && !g_d3d;   /* Direct3D does not clip depth anyway */
+ #endif
+     fprintf(stderr, "gl: %s, %s, render scale %d%s\n", (const char *)glGetString(GL_RENDERER),
+             version ? version : "(unknown)", g_scale, g_depth_emu ? ", depth clamp in the shader" : "");
+@@ -1597,14 +1614,14 @@ static int gl_thread_init(void) {
+ #define X(type, name) \
+     p_##name = (type)(void *)GL_PROC(#name); \
+     if (!p_##name) { fprintf(stderr, "gl: missing " #name "\n"); return -1; }
+-    GL_FUNCS(X)
++    if (!g_d3d) { GL_FUNCS(X) }
+ #undef X
+ 
+     /* Pacing is the game's. Waiting for the monitor here would stall the GE. */
+ #ifdef _WIN32
+     typedef BOOL (WINAPI *swap_interval_fn)(int);
+     swap_interval_fn swap_interval = (swap_interval_fn)(void *)wglGetProcAddress("wglSwapIntervalEXT");
+-    if (swap_interval) swap_interval(g_vsync);
++    if (swap_interval && !g_d3d) swap_interval(g_vsync);
+ #else
+     SDL_GL_SetSwapInterval(g_vsync);
+ #endif
+@@ -3598,3 +3615,17 @@ const psp_render_backend psp_render_gl = {
+     "gl", gl_init, gl_shutdown, gl_target_changed, gl_draw, gl_noop, gl_noop,
+     gl_thread_init, gl_flip, gl_read_frame
+ };
++
++#ifdef PSPRECOMP_HAS_D3D11
++/* All of the above, with Direct3D 11 doing the GL calls: the same settings (psp_render_gl_set_*),
++ * the wide canvas, the pictures from files, the footer, everything. */
++static int d3d_thread_init(void) {
++    g_d3d = 1;
++    return gl_thread_init();
++}
++
++const psp_render_backend psp_render_d3d11 = {
++    "d3d11", gl_init, gl_shutdown, gl_target_changed, gl_draw, gl_noop, gl_noop,
++    d3d_thread_init, gl_flip, gl_read_frame
++};
++#endif
+-- 
+2.53.0.windows.1
+
