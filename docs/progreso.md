@@ -1430,4 +1430,5 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **An5:** `diva_launcher.exe --export-android <carpeta>` compila el juego para arm64 (373 archivos, 3,5 min) y junta `lib/libdivagame.so`, los datos, los idiomas y las partidas.
   - El `.so` solo pide 50 símbolos `psp_*` (nada de la biblioteca de C) y apunta a `libdivart.so`, el runtime de la APK.
   - El bucle de compilación del launcher pasó a `compile_dir()`, compartido con `compile_game()`.
+- **Linux:** `divaex export-android <carpeta>` hace lo mismo (comparte `compile_dir()` con `compile_game()`). Compila, pero falta probarlo en un paquete preparado.
 - **Renderizador Direct3D 11:** lo empezó una sesión aparte en un worktree del fork (rama `d3d11`, `refs/psprecomp-d3d`).

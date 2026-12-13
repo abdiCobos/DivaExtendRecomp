@@ -96,7 +96,7 @@ diva_launcher.exe --export-android <carpeta>
 | **An2** | ✅ Renderizador para ES 3 (parche `0029`, probado en PC con `PSPRECOMP_GL_DEPTH_EMU=1`) | An1 para probarlo en ES |
 | **An3** | Host: carpetas de Android, ciclo de vida (pausar al salir de la app), pantalla completa, sonido (ya es SDL3) | An1 |
 | **An4** | **Controles táctiles** en pantalla (cruceta y △○×□), además de los mandos Bluetooth (SDL3 ya los lee) | An1 |
-| **An5** | ✅ `--export-android` en el launcher de Windows. Falta: botón (con An1) y `divaex` en Linux | — |
+| **An5** | ✅ `--export-android` en el launcher de Windows (probado) y `divaex export-android` en Linux (compila, sin probar). Falta el botón (con An1) | — |
 | **An7** | Preparar en el teléfono: Zig y nuestras herramientas dentro de la APK, cola de compilación con pausa por temperatura y reanudación | An1 |
 | **An6** | Rendimiento: en el PC el juego usa ~17–23 % de un núcleo a 60 FPS; un móvil de gama media debería bastar a 30 FPS, quizá a 60. Solo se sabe midiendo | An1 |
 

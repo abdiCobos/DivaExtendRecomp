@@ -358,6 +358,50 @@ static int sdk_changed(void) {
     return strcmp(now, was) != 0;
 }
 
+/* Compila cada .c de gen (names) a su .o en obj con Zig, en paralelo (uno por núcleo). target: la
+ * plataforma (TARGET, o arm64 para Android, con pic). Un .o más nuevo que su .c se salta. */
+static int compile_dir(const char *gen, const char *obj, const char *inc, const char *target, int pic, char **names, int total) {
+    char zig[PATH_MAX];
+    join(zig, g_root, ZIG_DIR "/zig");
+    long jobs = sysconf(_SC_NPROCESSORS_ONLN);
+    if (jobs < 1) jobs = 1;
+    if (jobs > 16) jobs = 16;
+    pid_t run_pid[16];
+    int run_idx[16], nrun = 0, next = 0, done = 0, failed = -1, last_pct = -1;
+    while ((next < total || nrun) && failed < 0) {
+        while (nrun < jobs && next < total) {
+            const int i = next++;
+            char src[PATH_MAX], o[PATH_MAX];
+            join(src, gen, names[i]);
+            join(o, obj, names[i]);
+            o[strlen(o) - 1] = 'o';
+            struct stat ss, so;   /* ya compilado y más nuevo que su .c: se salta */
+            if (!stat(o, &so) && !stat(src, &ss) && so.st_mtime > ss.st_mtime) { done++; continue; }
+            char *argv[] = { zig, "cc", "-target", (char *)target, pic ? "-fPIC" : "-O2", "-O2", "-g0", "-w", "-std=gnu11", "-fno-sanitize=undefined",
+                             "-fwrapv", "-fno-strict-aliasing", "-DNDEBUG", "-DPSPRECOMP_REAL_THREADS=1", "-DPSPRECOMP_FAST_MEMORY",
+                             "-I", (char *)gen, "-I", (char *)inc, "-c", src, "-o", o, NULL };
+            pid_t pid;
+            if (posix_spawn(&pid, zig, NULL, NULL, argv, environ)) { printf("ERROR: no se pudo ejecutar Zig.\n"); failed = i; break; }
+            run_pid[nrun] = pid; run_idx[nrun] = i; nrun++;
+        }
+        if (!nrun) break;
+        int st;
+        const pid_t pid = waitpid(-1, &st, 0);
+        int k = 0;
+        while (k < nrun && run_pid[k] != pid) k++;
+        if (k == nrun) { if (pid < 0) failed = 0; continue; }
+        if (!WIFEXITED(st) || WEXITSTATUS(st)) failed = run_idx[k];
+        run_pid[k] = run_pid[nrun - 1]; run_idx[k] = run_idx[nrun - 1]; nrun--;
+        done++;
+        const int pct = done * 100 / total;
+        if (pct / 10 != last_pct / 10) { last_pct = pct; printf("  compilando... %d%% (%d de %d)\n", pct, done, total); fflush(stdout); }
+    }
+    for (int st; nrun > 0; nrun--) wait(&st);
+    if (failed >= 0) { printf("ERROR: falló la compilación de %s.\n", names[failed]); return 0; }
+    return 1;
+}
+
+
 /* Compila cada .c de build/generated a su .o en build/obj con Zig, en paralelo (uno por núcleo), y enlaza
  * build/game/diva_extend con el runtime y el host del paquete (sdk/lib). */
 static int compile_game(void) {
@@ -414,41 +458,7 @@ static int compile_game(void) {
     closedir(d);
     qsort(names, (size_t)total, sizeof *names, by_name);
 
-    long jobs = sysconf(_SC_NPROCESSORS_ONLN);
-    if (jobs < 1) jobs = 1;
-    if (jobs > 16) jobs = 16;
-    pid_t run_pid[16];
-    int run_idx[16], nrun = 0, next = 0, done = 0, failed = -1, last_pct = -1;
-    while ((next < total || nrun) && failed < 0) {
-        while (nrun < jobs && next < total) {
-            const int i = next++;
-            char src[PATH_MAX], o[PATH_MAX];
-            join(src, gen, names[i]);
-            join(o, obj, names[i]);
-            o[strlen(o) - 1] = 'o';
-            struct stat ss, so;   /* ya compilado y más nuevo que su .c: se salta */
-            if (!stat(o, &so) && !stat(src, &ss) && so.st_mtime > ss.st_mtime) { done++; continue; }
-            char *argv[] = { zig, "cc", "-target", TARGET, "-O2", "-g0", "-w", "-std=gnu11", "-fno-sanitize=undefined",
-                             "-fwrapv", "-fno-strict-aliasing", "-DNDEBUG", "-DPSPRECOMP_REAL_THREADS=1", "-DPSPRECOMP_FAST_MEMORY",
-                             "-I", gen, "-I", inc, "-c", src, "-o", o, NULL };
-            pid_t pid;
-            if (posix_spawn(&pid, zig, NULL, NULL, argv, environ)) { printf("ERROR: no se pudo ejecutar Zig.\n"); failed = i; break; }
-            run_pid[nrun] = pid; run_idx[nrun] = i; nrun++;
-        }
-        if (!nrun) break;
-        int st;
-        const pid_t pid = waitpid(-1, &st, 0);
-        int k = 0;
-        while (k < nrun && run_pid[k] != pid) k++;
-        if (k == nrun) { if (pid < 0) failed = 0; continue; }
-        if (!WIFEXITED(st) || WEXITSTATUS(st)) failed = run_idx[k];
-        run_pid[k] = run_pid[nrun - 1]; run_idx[k] = run_idx[nrun - 1]; nrun--;
-        done++;
-        const int pct = done * 100 / total;
-        if (pct / 10 != last_pct / 10) { last_pct = pct; printf("  compilando... %d%% (%d de %d)\n", pct, done, total); fflush(stdout); }
-    }
-    for (int st; nrun > 0; nrun--) wait(&st);
-    if (failed >= 0) { printf("ERROR: falló la compilación de %s.\n", names[failed]); return 0; }
+    if (!compile_dir(gen, obj, inc, TARGET, 0, names, total)) return 0;
 
     /* enlace */
     char host[PATH_MAX], lib[PATH_MAX], exe[PATH_MAX];
@@ -948,6 +958,104 @@ static int play(void) {
 
 /* ---- main -------------------------------------------------------------------------------------- */
 
+#ifndef DIVAEX_VERSION
+#define DIVAEX_VERSION "dev"   /* el paquete la pasa al compilar (CMakeLists.txt) */
+#endif
+
+/* ---- exportar para Android ---------------------------------------------- */
+
+/* Lo mismo que diva_launcher.exe --export-android (ver allí y docs/android.md): el C del juego para arm64
+ * en lib/libdivagame.so, que pide libdivart.so (el runtime de la APK), y game/jp, los idiomas y las partidas. */
+static int export_android(const char *dest) {
+    char zig[PATH_MAX], gen[PATH_MAX], obj[PATH_MAX], inc[PATH_MAX], p[PATH_MAX], q[PATH_MAX];
+    join(zig, g_root, ZIG_DIR "/zig");
+    join(gen, g_root, "build/generated");
+    join(obj, g_root, "build/obj-android");
+    join(inc, g_root, "sdk/include");
+    join(p, g_root, "build/game/diva_extend");
+    join(q, g_root, "game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf");
+    if (!file_exists(p) || !file_exists(q)) { printf("ERROR: primero prepara el juego (divaex prepare <ISO>).\n"); return 0; }
+    mkdirs(obj);
+
+    /* otras cabeceras del runtime: se compila todo de nuevo */
+    char inc_now[1024] = "", inc_was[1024] = "", inc_path[PATH_MAX];
+    join(inc_path, obj, "sdk_inc.txt");
+    stamp_dir("sdk/include/psprecomp", inc_now, sizeof inc_now);
+    FILE *fi = fopen(inc_path, "rb");
+    if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
+    if (!fi || strcmp(inc_now, inc_was)) {
+        DIR *od = opendir(obj);
+        for (struct dirent *e; od && (e = readdir(od));) {
+            const size_t l = strlen(e->d_name);
+            if (l > 2 && !strcmp(e->d_name + l - 2, ".o")) { join(p, obj, e->d_name); unlink(p); }
+        }
+        if (od) closedir(od);
+    }
+
+    static char *names[1024];
+    int total = 0;
+    DIR *d = opendir(gen);
+    if (!d) { printf("ERROR: no hay C generado en build/generated.\n"); return 0; }
+    for (struct dirent *e; (e = readdir(d)) && total < 1024;) {
+        const size_t l = strlen(e->d_name);
+        if (l > 2 && !strcmp(e->d_name + l - 2, ".c")) names[total++] = strdup(e->d_name);
+    }
+    closedir(d);
+    qsort(names, (size_t)total, sizeof *names, by_name);
+
+    printf("Compilando el juego para Android (arm64): unos minutos la primera vez...\n");
+    /* glibc o bionic da igual: el C del juego no llama a la biblioteca de C */
+    if (!compile_dir(gen, obj, inc, "aarch64-linux-gnu.2.31", 1, names, total)) return 0;
+    if ((fi = fopen(inc_path, "wb"))) { fputs(inc_now, fi); fclose(fi); }
+
+    /* el runtime de la APK, vacío: solo para que libdivagame.so lo pida (DT_NEEDED) */
+    char stub_c[PATH_MAX], stub[PATH_MAX], lib_dir[PATH_MAX], so[PATH_MAX];
+    join(stub_c, obj, "divart_stub.c");
+    join(stub, obj, "libdivart.so");
+    if (!write_all(stub_c, "/* vacío: ver export_android */\n", 31)) return 0;
+    char *sv[] = { zig, "cc", "-target", "aarch64-linux-android", "-shared", "-nostdlib", "-Wl,-soname,libdivart.so", stub_c, "-o", stub, NULL };
+    if (run(sv)) { printf("ERROR: no se pudo crear libdivart.so.\n"); return 0; }
+
+    join(lib_dir, dest, "lib");
+    mkdirs(lib_dir);
+    join(so, lib_dir, "libdivagame.so");
+    char **argv = calloc((size_t)total + 32, sizeof *argv);
+    int n = 0;
+    argv[n++] = zig; argv[n++] = "cc"; argv[n++] = "-target"; argv[n++] = "aarch64-linux-android";
+    argv[n++] = "-shared"; argv[n++] = "-nostdlib"; argv[n++] = "-s"; argv[n++] = "-Wl,-z,undefs"; argv[n++] = "-Wl,-soname,libdivagame.so";
+    for (int i = 0; i < total; i++) {
+        char *o = malloc(PATH_MAX);
+        join(o, obj, names[i]);
+        o[strlen(o) - 1] = 'o';
+        argv[n++] = o;
+    }
+    argv[n++] = "-Wl,--no-as-needed"; argv[n++] = stub;
+    argv[n++] = "-o"; argv[n++] = so; argv[n] = NULL;
+    printf("  enlazando libdivagame.so...\n");
+    if (run(argv) || !file_exists(so)) { printf("ERROR: falló el enlace de libdivagame.so.\n"); return 0; }
+
+    printf("  copiando los datos del juego (1,7 GB si es otro disco)...\n");
+    char to[PATH_MAX];
+    join(p, g_root, "game/jp"); join(to, dest, "game/jp"); link_tree(p, to);
+    join(p, g_root, "game/lang"); join(to, dest, "game/lang"); link_tree(p, to);
+    /* las partidas: copias, no enlaces, para no compartirlas con las del PC */
+    join(p, g_root, "game/data"); join(to, dest, "game/data");
+    char *cp[] = { "cp", "-r", "-T", p, to, NULL };
+    mkdirs(to);
+    if (run(cp)) printf("  (no se pudieron copiar las partidas)\n");
+
+    join(p, dest, "android.txt");
+    FILE *t = fopen(p, "wb");
+    if (t) {
+        fprintf(t, "DivaExtendRecomp %s para Android (arm64)\n"
+                   "Copia esta carpeta entera al teléfono y elígela en la app.\n"
+                   "Contiene tu copia del juego: no la compartas.\n", DIVAEX_VERSION);
+        fclose(t);
+    }
+    printf("Listo: %s\n", dest);
+    return 1;
+}
+
 int main(int argc, char **argv) {
     const ssize_t l = readlink("/proc/self/exe", g_root, sizeof g_root - 1);
     if (l <= 0) return 1;
@@ -959,6 +1067,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc == 3 && !strcmp(argv[1], "prepare")) return prepare(argv[2]) ? 0 : 1;
     if (argc == 1 || (argc == 2 && !strcmp(argv[1], "play"))) return play();
+    if (argc == 3 && !strcmp(argv[1], "export-android")) return export_android(argv[2]) ? 0 : 1;
     if (argc == 3 && !strcmp(argv[1], "lang")) {   /* el idioma del juego, en settings.ini */
         char data[PATH_MAX], tab[PATH_MAX];
         join(data, g_root, "game/data");
@@ -972,6 +1081,6 @@ int main(int argc, char **argv) {
         printf("Idioma: %s.\n", ja ? "japonés (original)" : argv[2]);
         return 0;
     }
-    fprintf(stderr, "Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n", argv[0], argv[0], argv[0]);
+    fprintf(stderr, "Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <carpeta>\n", argv[0], argv[0], argv[0], argv[0]);
     return 2;
 }
