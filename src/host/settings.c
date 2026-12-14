@@ -7,9 +7,9 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
+#endif
 
 #define RENDERER_NAME (g_settings.software ? "software" : g_settings.d3d11 ? "d3d11" : "gl")
-#endif
 
 #define PAD(n) (1u << (n))
 static const int DEFAULT_KEYS[DIVAEX_BUTTONS] = { 0x26, 0x27, 0x28, 0x25, 'Z', 'X', 'A', 'S', 'Q', 'W', 0x0D, 0x08 };
