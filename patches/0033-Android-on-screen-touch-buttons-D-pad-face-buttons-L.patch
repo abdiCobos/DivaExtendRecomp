@@ -1,0 +1,370 @@
+From d73e13ec7e96a77c59b24ab757d1acdd651c6a06 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:42:59 -0700
+Subject: [PATCH] Android: on-screen touch buttons (D-pad, face buttons, L, R,
+ Select, Start), drawn over the game and lit while held; a finger presses
+ every button it is near
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt            |   2 +-
+ include/psprecomp/touch.h |  14 +++
+ src/render_gl.c           |  73 +++++++++++++++
+ src/touch.c               | 181 ++++++++++++++++++++++++++++++++++++++
+ src/window.c              |  13 ++-
+ 5 files changed, 281 insertions(+), 2 deletions(-)
+ create mode 100644 include/psprecomp/touch.h
+ create mode 100644 src/touch.c
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fbd25eb..ad95333 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -109,7 +109,7 @@ set(PSPRECOMP_LINUX_LIB "" CACHE PATH "libSDL3.so and libGL.so when cross-compil
+ if(PSPRECOMP_REAL_THREADS AND ANDROID)
+     # Android: SDL3 built with the NDK (SDL3_DIR) and OpenGL ES 3.0, linked from the system.
+     find_package(SDL3 CONFIG REQUIRED)
+-    target_sources(psprecomp PRIVATE src/render_gl.c)
++    target_sources(psprecomp PRIVATE src/render_gl.c src/touch.c)
+     target_compile_definitions(psprecomp PRIVATE PSPRECOMP_HAS_GL=1 PSPRECOMP_SDL=1 PSPRECOMP_GLES=1)
+     target_link_libraries(psprecomp PUBLIC SDL3::SDL3 GLESv3 log ${CMAKE_DL_LIBS})
+ elseif(PSPRECOMP_REAL_THREADS AND NOT WIN32)
+diff --git a/include/psprecomp/touch.h b/include/psprecomp/touch.h
+new file mode 100644
+index 0000000..3acefff
+--- /dev/null
++++ b/include/psprecomp/touch.h
+@@ -0,0 +1,14 @@
++/* On-screen buttons for touch screens (Android): which fingers press which PSP buttons, and their
++ * picture, which the renderer lays over the game. */
++#pragma once
++#include <stdint.h>
++
++union SDL_Event;
++
++/* From the window's thread, with every SDL event; aspect is the window's width over its height. */
++void psp_touch_event(const union SDL_Event *e, float aspect);
++/* The PSP buttons the fingers hold now (the same bits as psp_ctrl_set). */
++uint32_t psp_touch_buttons(void);
++/* The buttons drawn into a w x h RGBA picture (straight alpha, top row first). Returns 1 when it
++ * differs from the last call's: another size, or other buttons held. */
++int psp_touch_image(int w, int h, const uint32_t **rgba);
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 9630688..383fbc0 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -3441,6 +3441,76 @@ static void draw_message(int image_x, int image_y, int image_w, int image_h) {
+                         GL_COLOR_BUFFER_BIT, GL_NEAREST);
+ }
+ 
++#ifdef __ANDROID__
++/* ---- touch buttons ------------------------------------------------------- *
++ *
++ * Their picture (touch.c), at half the window's size, laid over everything with its alpha. The only
++ * draw here with a program of its own: the game's is put back after it. */
++#include "psprecomp/touch.h"
++
++static const char TOUCH_VS[] =
++    "layout(location = 0) in vec2 a_pos;\n"
++    "out vec2 v_uv;\n"
++    "void main() { v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5); gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
++static const char TOUCH_FS[] =
++    "uniform sampler2D u_img;\n"
++    "in vec2 v_uv;\n"
++    "out vec4 o_color;\n"
++    "void main() { o_color = texture(u_img, v_uv); }\n";
++static GLuint g_touch_program, g_touch_vao, g_touch_vbo, g_touch_tex;
++
++static void draw_touch(int cw, int ch) {
++    if (g_touch_program == (GLuint)-1) return;
++    if (!g_touch_program) {
++        const GLuint vs = compile(GL_VERTEX_SHADER, TOUCH_VS), fs = compile(GL_FRAGMENT_SHADER, TOUCH_FS);
++        GLint ok = 0;
++        if (vs && fs) {
++            g_touch_program = p_glCreateProgram();
++            p_glAttachShader(g_touch_program, vs);
++            p_glAttachShader(g_touch_program, fs);
++            p_glLinkProgram(g_touch_program);
++            p_glGetProgramiv(g_touch_program, GL_LINK_STATUS, &ok);
++        }
++        if (!ok) { fprintf(stderr, "gl: no touch buttons\n"); g_touch_program = (GLuint)-1; return; }
++        static const float quad[8] = { -1, -1, 1, -1, -1, 1, 1, 1 };
++        p_glGenVertexArrays(1, &g_touch_vao);
++        p_glBindVertexArray(g_touch_vao);
++        p_glGenBuffers(1, &g_touch_vbo);
++        p_glBindBuffer(GL_ARRAY_BUFFER, g_touch_vbo);
++        p_glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
++        p_glEnableVertexAttribArray(0);
++        p_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
++        p_glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
++        glGenTextures(1, &g_touch_tex);
++    }
++    const int w = cw / 2, h = ch / 2;
++    const uint32_t *img;
++    const int changed = psp_touch_image(w, h, &img);
++    glBindTexture(GL_TEXTURE_2D, g_touch_tex);
++    if (changed) {
++        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++    }
++    glDisable(GL_SCISSOR_TEST);
++    glDisable(GL_DEPTH_TEST);
++    glDisable(GL_CULL_FACE);
++    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    glEnable(GL_BLEND);
++    p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
++    p_glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
++    glViewport(0, 0, cw, ch);
++    p_glUseProgram(g_touch_program);
++    p_glBindVertexArray(g_touch_vao);
++    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++    p_glBindVertexArray(g_vao);
++    p_glUseProgram(g_program);
++}
++#endif
++
+ static void keep_snapshot(GLuint source_fbo, int source_x, int source_y, int source_w, int source_h) {
+     p_glBindFramebuffer(GL_READ_FRAMEBUFFER, source_fbo);
+     p_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_small_fbo);
+@@ -3604,6 +3674,9 @@ static void gl_flip(uint32_t addr, uint32_t stride, int fmt) {
+     p_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+     draw_message(x0, y0, w, h);
+     if (g_overlay) draw_overlay(x0, y0 + h, h);
++#ifdef __ANDROID__
++    draw_touch(cw, ch);
++#endif
+     SwapBuffers(g_dc);
+ 
+     g_bound = NULL;
+diff --git a/src/touch.c b/src/touch.c
+new file mode 100644
+index 0000000..8da66fb
+--- /dev/null
++++ b/src/touch.c
+@@ -0,0 +1,181 @@
++/* On-screen buttons for touch screens (Android): see psprecomp/touch.h.
++ *
++ * Positions are in screen heights from the top left, so the layout keeps its size on any screen;
++ * those at the right are placed from the window's aspect. A finger presses every button it is
++ * near, so one finger between two notes' buttons can hold both, as a thumb does on a PSP. */
++#include "psprecomp/touch.h"
++
++#include <SDL3/SDL.h>
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum {
++    SELECT = 0x0001, START = 0x0008, UP = 0x0010, RIGHT = 0x0020, DOWN = 0x0040, LEFT = 0x0080,
++    L = 0x0100, R = 0x0200, TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQUARE = 0x8000
++};
++
++/* Symbols as strokes, in units of the button's radius around its middle (y down). */
++static const float S_TRIANGLE[] = { 0, -.45f, .42f, .3f,  .42f, .3f, -.42f, .3f,  -.42f, .3f, 0, -.45f };
++static const float S_CROSS[] = { -.35f, -.35f, .35f, .35f,  -.35f, .35f, .35f, -.35f };
++static const float S_SQUARE[] = { -.33f, -.33f, .33f, -.33f,  .33f, -.33f, .33f, .33f,  .33f, .33f, -.33f, .33f,  -.33f, .33f, -.33f, -.33f };
++static const float S_UP[] = { -.35f, .15f, 0, -.25f,  0, -.25f, .35f, .15f };
++static const float S_DOWN[] = { -.35f, -.15f, 0, .25f,  0, .25f, .35f, -.15f };
++static const float S_LEFT[] = { .15f, -.35f, -.25f, 0,  -.25f, 0, .15f, .35f };
++static const float S_RIGHT[] = { -.15f, -.35f, .25f, 0,  .25f, 0, -.15f, .35f };
++static const float S_L[] = { -.15f, -.35f, -.15f, .35f,  -.15f, .35f, .25f, .35f };
++static const float S_R[] = { -.2f, .35f, -.2f, -.35f,  -.2f, -.35f, .12f, -.35f,  .12f, -.35f, .25f, -.2f,
++                             .25f, -.2f, .12f, 0,  .12f, 0, -.2f, 0,  0, 0, .25f, .35f };
++static const float S_START[] = { -.25f, -.3f, .3f, 0,  .3f, 0, -.25f, .3f,  -.25f, .3f, -.25f, -.3f };
++static const float S_SELECT[] = { -.25f, -.25f, .25f, -.25f,  .25f, -.25f, .25f, .25f,  .25f, .25f, -.25f, .25f,  -.25f, .25f, -.25f, -.25f };
++
++typedef struct {
++    uint32_t bit;
++    float x, y, r;                /* x below 0 counts from the right edge */
++    float red, green, blue;
++    const float *seg;             /* NULL: a ring (the circle button) */
++    int nseg;
++} button;
++
++#define SEG(s) s, (int)(sizeof s / sizeof s[0] / 4)
++#define FACE_X -.2f
++#define PAD_X  .2f
++#define ROW_Y  .66f
++#define GAP    .125f
++#define BIG    .065f
++static const button BUTTONS[] = {
++    { TRIANGLE, FACE_X, ROW_Y - GAP, BIG, .35f, .95f, .75f, SEG(S_TRIANGLE) },
++    { CIRCLE, FACE_X + GAP, ROW_Y, BIG, 1, .4f, .45f, NULL, 0 },
++    { CROSS, FACE_X, ROW_Y + GAP, BIG, .5f, .7f, 1, SEG(S_CROSS) },
++    { SQUARE, FACE_X - GAP, ROW_Y, BIG, 1, .55f, .9f, SEG(S_SQUARE) },
++    { UP, PAD_X, ROW_Y - GAP, BIG, 1, 1, 1, SEG(S_UP) },
++    { RIGHT, PAD_X + GAP, ROW_Y, BIG, 1, 1, 1, SEG(S_RIGHT) },
++    { DOWN, PAD_X, ROW_Y + GAP, BIG, 1, 1, 1, SEG(S_DOWN) },
++    { LEFT, PAD_X - GAP, ROW_Y, BIG, 1, 1, 1, SEG(S_LEFT) },
++    { L, .09f, .1f, .055f, 1, 1, 1, SEG(S_L) },
++    { R, -.09f, .1f, .055f, 1, 1, 1, SEG(S_R) },
++    /* Select and Start sit under the picture's middle, a little apart */
++    { SELECT, -1000, .94f, .04f, 1, 1, 1, SEG(S_SELECT) },
++    { START, -1001, .94f, .04f, 1, 1, 1, SEG(S_START) },
++};
++#define NBUTTONS (int)(sizeof BUTTONS / sizeof BUTTONS[0])
++#define REACH 1.3f                /* a finger presses a button up to this many radii away */
++
++static float button_x(const button *b, float aspect) {
++    if (b->x == -1000) return aspect / 2 - .09f;
++    if (b->x == -1001) return aspect / 2 + .09f;
++    return b->x < 0 ? aspect + b->x : b->x;
++}
++
++#define MAX_FINGERS 10
++static struct { SDL_FingerID id; float x, y; int on; } g_fingers[MAX_FINGERS];
++static volatile uint32_t g_held;
++
++void psp_touch_event(const SDL_Event *e, float aspect) {
++    if (e->type != SDL_EVENT_FINGER_DOWN && e->type != SDL_EVENT_FINGER_MOTION &&
++        e->type != SDL_EVENT_FINGER_UP && e->type != SDL_EVENT_FINGER_CANCELED) return;
++    int slot = -1, free_slot = -1;
++    for (int i = 0; i < MAX_FINGERS; i++) {
++        if (g_fingers[i].on && g_fingers[i].id == e->tfinger.fingerID) slot = i;
++        if (!g_fingers[i].on && free_slot < 0) free_slot = i;
++    }
++    if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) {
++        if (slot >= 0) g_fingers[slot].on = 0;
++    } else {
++        if (slot < 0) slot = free_slot;
++        if (slot < 0) return;     /* more fingers than anyone has */
++        g_fingers[slot].on = 1;
++        g_fingers[slot].id = e->tfinger.fingerID;
++        g_fingers[slot].x = e->tfinger.x * aspect;
++        g_fingers[slot].y = e->tfinger.y;
++    }
++    uint32_t held = 0;
++    for (int f = 0; f < MAX_FINGERS; f++) {
++        if (!g_fingers[f].on) continue;
++        for (int i = 0; i < NBUTTONS; i++) {
++            const float dx = g_fingers[f].x - button_x(&BUTTONS[i], aspect), dy = g_fingers[f].y - BUTTONS[i].y;
++            const float reach = BUTTONS[i].r * REACH;
++            if (dx * dx + dy * dy < reach * reach) held |= BUTTONS[i].bit;
++        }
++    }
++    g_held = held;
++}
++
++uint32_t psp_touch_buttons(void) { return g_held; }
++
++/* ---- the picture --------------------------------------------------------- */
++
++static float coverage(float outside) { return outside <= -.5f ? 1 : outside >= .5f ? 0 : .5f - outside; }
++
++static float segment_distance(float px, float py, const float *s) {
++    const float dx = s[2] - s[0], dy = s[3] - s[1];
++    float t = ((px - s[0]) * dx + (py - s[1]) * dy) / (dx * dx + dy * dy);
++    t = t < 0 ? 0 : t > 1 ? 1 : t;
++    return hypotf(px - s[0] - t * dx, py - s[1] - t * dy);
++}
++
++/* Straight-alpha "over": colour c at alpha a onto the pixel. */
++static void over(float *px, float r, float g, float b, float a) {
++    if (a <= 0) return;
++    const float out = a + px[3] * (1 - a);
++    for (int k = 0; k < 3; k++) {
++        const float c = k == 0 ? r : k == 1 ? g : b;
++        px[k] = (c * a + px[k] * px[3] * (1 - a)) / out;
++    }
++    px[3] = out;
++}
++
++static uint32_t *g_image;
++static int g_image_w, g_image_h;
++static uint32_t g_image_held = (uint32_t)-1;
++
++int psp_touch_image(int w, int h, const uint32_t **rgba) {
++    const uint32_t held = g_held;
++    if (g_image && w == g_image_w && h == g_image_h && held == g_image_held) { *rgba = g_image; return 0; }
++    if (w != g_image_w || h != g_image_h) {
++        free(g_image);
++        g_image = (uint32_t *)malloc((size_t)w * h * 4);
++        g_image_w = w;
++        g_image_h = h;
++    }
++    g_image_held = held;
++    *rgba = g_image;
++    if (!g_image) return 0;
++    memset(g_image, 0, (size_t)w * h * 4);
++    const float aspect = (float)w / (float)h;
++    for (int i = 0; i < NBUTTONS; i++) {
++        const button *b = &BUTTONS[i];
++        const int on = (held & b->bit) != 0;
++        const float cx = button_x(b, aspect) * h, cy = b->y * h, rad = b->r * h;
++        const float stroke = rad * .1f > 1.5f ? rad * .1f : 1.5f;
++        const int x0 = (int)(cx - rad - 2), x1 = (int)(cx + rad + 2), y0 = (int)(cy - rad - 2), y1 = (int)(cy + rad + 2);
++        for (int y = y0 < 0 ? 0 : y0; y <= y1 && y < h; y++)
++            for (int x = x0 < 0 ? 0 : x0; x <= x1 && x < w; x++) {
++                const float px = x + .5f, py = y + .5f, d = hypotf(px - cx, py - cy);
++                float p[4] = { 0, 0, 0, 0 };
++                /* a dark disc so the button reads over a bright scene, lit in the symbol's colour while held */
++                if (on) over(p, b->red, b->green, b->blue, .45f * coverage(d - rad));
++                else over(p, 0, 0, 0, .25f * coverage(d - rad));
++                over(p, 1, 1, 1, .55f * coverage(fabsf(d - (rad - stroke)) - stroke / 2));
++                /* the symbol, in units of the radius */
++                const float ux = (px - cx) / rad, uy = (py - cy) / rad;
++                float sd;
++                if (!b->seg) sd = fabsf(hypotf(ux, uy) - .42f);
++                else {
++                    sd = 1e9f;
++                    for (int s = 0; s < b->nseg; s++) {
++                        const float t = segment_distance(ux, uy, b->seg + s * 4);
++                        if (t < sd) sd = t;
++                    }
++                }
++                over(p, b->red, b->green, b->blue, .9f * coverage(sd * rad - stroke / 2));
++                if (p[3] <= 0) continue;
++                uint8_t *o = (uint8_t *)&g_image[(size_t)y * w + x];
++                o[0] = (uint8_t)(p[0] * 255 + .5f);
++                o[1] = (uint8_t)(p[1] * 255 + .5f);
++                o[2] = (uint8_t)(p[2] * 255 + .5f);
++                o[3] = (uint8_t)(p[3] * 255 + .5f);
++            }
++    }
++    return 1;
++}
+diff --git a/src/window.c b/src/window.c
+index 525263a..4de94fd 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -452,6 +452,9 @@ uint32_t psp_window_buttons(void) { return (uint32_t)g_buttons; }
+ #include <SDL3/SDL.h>
+ #include <stdio.h>
+ #include "psprecomp/port.h"
++#ifdef __ANDROID__
++#include "psprecomp/touch.h"
++#endif
+ 
+ #define W 480
+ #define H 272
+@@ -666,6 +669,11 @@ static int window_main(void *arg) {
+         while (SDL_PollEvent(&e)) {
+             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) InterlockedExchange(&g_closed, 1);
+             pad_event(&e);
++#ifdef __ANDROID__
++            int ww = 1, wh = 1;
++            SDL_GetWindowSize(w, &ww, &wh);
++            psp_touch_event(&e, wh > 0 ? (float)ww / (float)wh : 1.0f);
++#endif
+         }
+         const bool *keys = SDL_GetKeyboardState(NULL);
+         const int focused = (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS) != 0;
+@@ -676,7 +684,10 @@ static int window_main(void *arg) {
+         take_up_mode();
+ 
+         uint8_t ax = 128, ay = 128;
+-        const uint32_t b = pad(&ax, &ay) | keyboard();
++        uint32_t b = pad(&ax, &ay) | keyboard();
++#ifdef __ANDROID__
++        b |= psp_touch_buttons();
++#endif
+         psp_ctrl_set(b, ax, ay);
+         InterlockedExchange(&g_buttons, (LONG)b);
+         SDL_Delay(4);
+-- 
+2.53.0.windows.1
+

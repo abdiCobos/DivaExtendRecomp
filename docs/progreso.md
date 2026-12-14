@@ -1483,3 +1483,8 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Redmi Note 12 (Android 15, Mali-G57, OpenGL ES 3.2):** la APK carga `libdivagame.so` (exportada por el launcher del PC), crea el contexto ES y llega al aviso de autoguardado a 43–58 FPS, apaisado.
 - **Piezas:** SDL3 3.4.18 compilado con el NDK, `libdivart.so` (runtime y host; parche `0032` para la compilación de Android), `src/android/` (manifiesto y `DivaActivity`) y `scripts/android-apk.ps1` (APK sin Gradle).
 - **Detalle, y cómo copiar los datos al teléfono:** `docs/android.md`.
+
+## 2026-12-14: An4, controles táctiles en Android
+
+- Cruceta, △○×□, L, R, Select y Start en pantalla, semitransparentes y encendidos al tocarlos; varios dedos a la vez (parche `0033`, `src/touch.c` del fork).
+- Probado en el teléfono: con ○ se pasa al título. Dibujarlos no cambia los FPS (A/B). La pantalla de título va a ~30 FPS en ese teléfono: queda para An6.

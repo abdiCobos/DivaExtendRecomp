@@ -95,7 +95,7 @@ diva_launcher.exe --export-android <carpeta>
 | **An1** | ✅ El juego arranca en un teléfono (2026-12-14, ver abajo). Falta elegir la carpeta desde la app (An3) | — |
 | **An2** | ✅ Renderizador para ES 3 (parche `0029`, probado en PC con `PSPRECOMP_GL_DEPTH_EMU=1`) | An1 para probarlo en ES |
 | **An3** | Host: carpetas de Android, ciclo de vida (pausar al salir de la app), pantalla completa, sonido (ya es SDL3) | An1 |
-| **An4** | **Controles táctiles** en pantalla (cruceta y △○×□), además de los mandos Bluetooth (SDL3 ya los lee) | An1 |
+| **An4** | ✅ Controles táctiles (2026-12-14, ver abajo). Falta poder moverlos o esconderlos, y probar un mando Bluetooth | — |
 | **An5** | ✅ `--export-android` en el launcher de Windows (probado) y `divaex export-android` en Linux (compila, sin probar). Falta el botón (con An1) | — |
 | **An7** | Preparar en el teléfono: Zig y nuestras herramientas dentro de la APK, cola de compilación con pausa por temperatura y reanudación | An1 |
 | **An6** | Rendimiento: en el PC el juego usa ~17–23 % de un núcleo a 60 FPS; un móvil de gama media debería bastar a 30 FPS, quizá a 60. Solo se sabe midiendo | An1 |
@@ -138,4 +138,12 @@ Cómo se arma, todo desde Windows:
   ```
   Para los jugadores hará falta que la app copie o lea la carpeta que elijan (An3, con el selector de Android).
 
-**Pendiente:** en el teléfono no se puede tocar nada (An4: controles táctiles; un mando Bluetooth debería funcionar ya, sin probar), el idioma (el host arranca `game/jp`; An3), y medir el rendimiento (An6).
+**Pendiente:** el idioma (el host arranca `game/jp`; An3), y medir el rendimiento (An6).
+
+## An4: controles táctiles (2026-12-14)
+
+- **Qué hay:** cruceta a la izquierda, △○×□ a la derecha (a media altura, donde caen los pulgares), L y R arriba en las esquinas, Select y Start abajo en el centro. Son anillos blancos semitransparentes con el símbolo en su color, y se iluminan mientras se tocan (parche `0033`).
+- **Cómo:** `src/touch.c` del fork lee los dedos de SDL (hasta 10 a la vez) y suma sus botones a los del mando y el teclado en `window.c`. Las posiciones van en alturas de pantalla, así que miden lo mismo en cualquier teléfono. Un dedo pulsa todo botón a menos de 1,3 radios: uno entre dos botones pulsa los dos, como en las notas dobles.
+- **El dibujo:** `touch.c` pinta la imagen en la CPU, a la mitad de la resolución de la pantalla, y solo cuando cambia (otro tamaño u otros botones pulsados). `render_gl.c` la sube a una textura y la pone encima de todo con un programa propio. Solo en Android.
+- **Probado** en el Redmi Note 12: tocar ○ pasa del aviso de autoguardado a la pantalla de título. Con y sin botones da los mismos FPS (29–33 en la pantalla de título, comparado en A/B).
+- **Falta:** moverlos o cambiar su tamaño, esconderlos con un mando conectado y la vibración al tocar.
