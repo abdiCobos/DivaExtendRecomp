@@ -92,7 +92,7 @@ diva_launcher.exe --export-android <carpeta>
 
 | Fase | Trabajo | Necesita |
 |---|---|---|
-| **An1** | Probar en un teléfono que la APK mínima carga `libdivagame.so`, crea el contexto ES y arranca el juego | **Descargar el NDK y el SDK de Android** (~2–3 GB) y un teléfono arm64 con depuración USB |
+| **An1** | Probar en un teléfono que la APK mínima carga `libdivagame.so`, crea el contexto ES y arranca el juego | ✅ SDK y NDK ya instalados (ver abajo). Falta el código fuente de SDL3 3.4.18 para Android y un teléfono arm64 con depuración USB, o el emulador |
 | **An2** | ✅ Renderizador para ES 3 (parche `0029`, probado en PC con `PSPRECOMP_GL_DEPTH_EMU=1`) | An1 para probarlo en ES |
 | **An3** | Host: carpetas de Android, ciclo de vida (pausar al salir de la app), pantalla completa, sonido (ya es SDL3) | An1 |
 | **An4** | **Controles táctiles** en pantalla (cruceta y △○×□), además de los mandos Bluetooth (SDL3 ya los lee) | An1 |
@@ -101,3 +101,12 @@ diva_launcher.exe --export-android <carpeta>
 | **An6** | Rendimiento: en el PC el juego usa ~17–23 % de un núcleo a 60 FPS; un móvil de gama media debería bastar a 30 FPS, quizá a 60. Solo se sabe midiendo | An1 |
 
 **Pantalla ancha:** ya funciona (fase G) y le viene bien a los teléfonos (19,5:9 y más).
+
+## SDK, NDK y emulador en esta PC (revisado el 2026-12-14)
+
+No hizo falta descargar nada: ya estaban instalados (los usa Flutter).
+
+- **`C:\AndroidSDK`** (en el PATH): NDK 28.2.13676358, build-tools 34–36, plataformas android-33 a 36, `cmdline-tools`, `platform-tools` (adb 1.0.41), un JDK 21 y las licencias del SDK ya aceptadas.
+- **`%LOCALAPPDATA%\Android\Sdk`**: NDK 28.2 y 29.0, build-tools 35–36.1, android-36, el **emulador** e imágenes de sistema android-36 x86_64 (Google Play) y android-28 x86. La aceleración WHPX funciona. No hay ningún dispositivo virtual creado.
+- **Sin teléfono, con el emulador:** las imágenes x86_64 de Android 11 o posterior traducen las bibliotecas arm64 de las apps, así que la APK arm64 debería arrancar en el emulador, más lenta. Sirve para An1 y An3; el rendimiento (An6) y los controles táctiles (An4) hay que verlos en un teléfono.
+- **Falta para An1:** SDL3 para Android. El paquete de Windows y la `libSDL3.so` de Linux no sirven: hay que compilar SDL3 con el NDK, y su código fuente trae además las clases Java (`SDLActivity`) que la APK necesita. Es el tarball de SDL 3.4.18 (~10 MB, GitHub de libsdl-org), la misma versión y SHA256 que `scripts/linux-sdl3.sh`.
