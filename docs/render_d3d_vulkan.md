@@ -112,4 +112,4 @@ Lo mínimo son las tres primeras, menos de 50 MB, sin instalador. Las capas de v
 
 1. Publicarlo como beta y recoger resultados de otros PC (sobre todo gráficas AMD e Intel).
 2. Si hiciera falta menos CPU en el hilo del GE: convertir las primitivas al agruparlas en `render_gl.c` (ya pasan tiras y abanicos a listas) en lugar de en `gpu_d3d11.c`.
-3. Vulkan, con las descargas de la tabla si el usuario las aprueba: un `gpu_vk.c` con las mismas llamadas.
+3. Vulkan **después de Android** (decidido el 2026-12-14): un `gpu_vk.c` con las mismas llamadas, con las descargas de la tabla si el usuario las aprueba.
