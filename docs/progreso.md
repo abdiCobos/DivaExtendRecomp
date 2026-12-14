@@ -1488,3 +1488,8 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 
 - Cruceta, △○×□, L, R, Select y Start en pantalla, semitransparentes y encendidos al tocarlos; varios dedos a la vez (parche `0033`, `src/touch.c` del fork).
 - Probado en el teléfono: con ○ se pasa al título. Dibujarlos no cambia los FPS (A/B). La pantalla de título va a ~30 FPS en ese teléfono: queda para An6.
+
+## 2026-12-14: An6, la canción a 60 FPS en el teléfono
+
+- De 5–13 a **59,8 FPS** en «ねこみみスイッチ» (Helio G96, Mali-G57, escala 2). Dos cambios: en OpenGL ES los vértices van a almacenamiento nuevo en cada dibujo (Mali copiaba los 4 MB del búfer en cada escritura; parche `0034`), y el juego se queda en los núcleos rápidos del teléfono.
+- `scripts\bench-android.ps1` mide en el teléfono como `bench.ps1` en el PC; `env.txt` pasa las variables de prueba. Detalle en `docs/android.md`.

@@ -98,7 +98,7 @@ diva_launcher.exe --export-android <carpeta>
 | **An4** | ✅ Controles táctiles (2026-12-14, ver abajo). Falta poder moverlos o esconderlos, y probar un mando Bluetooth | — |
 | **An5** | ✅ `--export-android` en el launcher de Windows (probado) y `divaex export-android` en Linux (compila, sin probar). Falta el botón (con An1) | — |
 | **An7** | Preparar en el teléfono: Zig y nuestras herramientas dentro de la APK, cola de compilación con pausa por temperatura y reanudación | An1 |
-| **An6** | Rendimiento: en el PC el juego usa ~17–23 % de un núcleo a 60 FPS; un móvil de gama media debería bastar a 30 FPS, quizá a 60. Solo se sabe midiendo | An1 |
+| **An6** | ✅ La canción a 60 FPS en un Helio G96 (2026-12-14, ver abajo). Falta medir partidas largas (temperatura) y otros teléfonos | — |
 
 **Pantalla ancha:** ya funciona (fase G) y le viene bien a los teléfonos (19,5:9 y más).
 
@@ -147,3 +147,21 @@ Cómo se arma, todo desde Windows:
 - **El dibujo:** `touch.c` pinta la imagen en la CPU, a la mitad de la resolución de la pantalla, y solo cuando cambia (otro tamaño u otros botones pulsados). `render_gl.c` la sube a una textura y la pone encima de todo con un programa propio. Solo en Android.
 - **Probado** en el Redmi Note 12: tocar ○ pasa del aviso de autoguardado a la pantalla de título. Con y sin botones da los mismos FPS (29–33 en la pantalla de título, comparado en A/B).
 - **Falta:** moverlos o cambiar su tamaño, esconderlos con un mando conectado y la vibración al tocar.
+
+## An6: rendimiento (2026-12-14)
+
+**Medida:** `scripts\bench-android.ps1`, lo mismo que `bench.ps1` en el teléfono: partida nueva aparte (`game/bench` en la carpeta privada) → «ねこみみスイッチ» NORMAL, FPS de 150 a 160 s y CPU por hilo leída de `/proc` con adb. Las variables de prueba llegan al juego en `env.txt` (carpeta privada; `SEGUNDOS`, `DATOS` y cualquier `DIVAEX_*`/`PSPRECOMP_*`).
+
+Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), escala 2 con suavizado:
+
+| Cambio | FPS en la canción | Lo que más CPU gasta |
+|---|---|---|
+| An1 tal cual | 5–13 | `mali-utility-worker` (el controlador), 52 % |
+| Vértices en almacenamiento nuevo por dibujo (parche `0034`) | 53–55 | `host GE` 47 %, `user_main` 44 % |
+| Más los núcleos rápidos | **59,8–59,9** | `host GE` 21 %, `user_main` 20 % |
+
+- **El controlador de Mali copiaba el búfer de vértices entero** (4 MB) cada vez que se escribía en una parte que la GPU aún podía leer (`glBufferSubData`), unas 20 veces por imagen. En el PC eso no cuesta; en el teléfono era todo el tiempo de la imagen, y por eso daba lo mismo la escala (escala 1: 5,8 FPS). En ES cada dibujo recibe ahora almacenamiento nuevo (`glBufferData`), que ahí no cuesta nada. En el PC no cambia nada.
+- **Núcleos rápidos:** el hilo principal del juego y el del GE se turnan, así que el límite es lo rápido que va un núcleo, y un A55 va a la mitad que un A76. El host se queda en los núcleos de frecuencia máxima (`android_fast_cores` en `main.c`; los hilos que crea después lo heredan). `DIVAEX_TODOS=1` lo quita.
+- **Hilos con nombre** en Linux y Android (`pthread_setname_np`), para saber cuál pesa.
+- **Toda la prueba** va a 59–60 salvo las cargas (56–57). El teléfono estaba a 62–64 °C.
+- **Falta:** una partida larga (¿baja al calentarse en los dos núcleos rápidos?), y otros teléfonos: con un solo núcleo rápido, o todos iguales, la regla deja lo que haya.

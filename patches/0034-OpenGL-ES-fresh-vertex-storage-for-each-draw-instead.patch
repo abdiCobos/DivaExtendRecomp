@@ -1,0 +1,60 @@
+From 08ec184878096d5f0df77ca3f6ed42b341f3c8cd Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 13:25:24 -0700
+Subject: [PATCH] OpenGL ES: fresh vertex storage for each draw instead of
+ writing into the shared 4 MB store (Mali copied all of it each time: a song
+ went from 5 to 53 FPS); host threads named on Linux and Android too
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/hle/threadman.c | 7 +++++++
+ src/render_gl.c     | 8 ++++++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/src/hle/threadman.c b/src/hle/threadman.c
+index 989af38..8be4dfd 100644
+--- a/src/hle/threadman.c
++++ b/src/hle/threadman.c
+@@ -60,6 +60,9 @@
+  * where the guest put it.
+  */
+ 
++#if !defined(_WIN32) && !defined(_GNU_SOURCE)
++#define _GNU_SOURCE   /* pthread_setname_np */
++#endif
+ #include "psprecomp/hle.h"
+ #include "psprecomp/dispatch.h"
+ 
+@@ -1024,6 +1027,10 @@ void psp_name_host_thread(const char *name) {
+     if (!set_desc) set_desc = (set_desc_fn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription");
+     wchar_t wname[64];
+     if (set_desc && MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, 64)) set_desc(GetCurrentThread(), wname);
++#elif defined(__ANDROID__) || defined(__linux__)
++    char shortname[16];   /* the kernel keeps 15 bytes */
++    snprintf(shortname, sizeof shortname, "%s", name);
++    pthread_setname_np(pthread_self(), shortname);   /* pthread.h comes with host_thread.h */
+ #else
+     (void)name;
+ #endif
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 383fbc0..ad337b3 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -304,6 +304,14 @@ static void sh_buffer_data(GLenum target, GLsizeiptr size, const void *data, GLe
+ /* Draws `n` vertices of `stride` bytes each from `data`, through the stream. */
+ static void stream_draw(GLenum mode, const void *data, int n, size_t stride) {
+     const GLsizeiptr bytes = (GLsizeiptr)((size_t)n * stride);
++#ifdef PSPRECOMP_GLES
++    /* A phone's GPU (Mali, measured) copies the whole store when a part the GPU may still be reading
++     * is written: 4 MB per draw, a song at 5 FPS. Fresh storage costs nothing there, and since the
++     * batching there are some 20 draws a frame. */
++    p_glBufferData(GL_ARRAY_BUFFER, bytes, data, GL_STREAM_DRAW);
++    p_glDrawArrays(mode, 0, n);
++    return;
++#endif
+     GLsizeiptr at = (g_stream_off + (GLsizeiptr)stride - 1) / (GLsizeiptr)stride * (GLsizeiptr)stride;
+     if (!g_stream_ready || at + bytes > (GLsizeiptr)STREAM_BYTES) {
+         if (bytes > (GLsizeiptr)STREAM_BYTES) {   /* larger than the whole store: as before */
+-- 
+2.53.0.windows.1
+

@@ -9,6 +9,9 @@
  *
  *   diva_extend <eboot.elf> <carpeta del disco> <carpeta de datos> [segundos]
  */
+#ifdef __ANDROID__
+#define _GNU_SOURCE   /* cpu_set_t y sched_setaffinity */
+#endif
 #include <psprecomp/cpu.h>
 #include <psprecomp/dispatch.h>
 #include <psprecomp/hle.h>
@@ -38,6 +41,7 @@
 #endif
 #ifdef __ANDROID__
 #include <dlfcn.h>
+#include <sched.h>
 #include <SDL3/SDL_main.h>   /* main pasa a ser SDL_main, al que llama SDLActivity */
 #endif
 
@@ -75,6 +79,29 @@ static void on_gl_shot(const uint8_t *bgra, int w, int h) {
 void psp_recomp_register(void); /* generado: build/generated/divaex_register.c */
 
 #ifdef __ANDROID__
+/* Los teléfonos mezclan núcleos rápidos y lentos. El juego (su hilo principal y el del GE se turnan:
+ * es un solo hilo de trabajo) va al doble en uno rápido: se queda en los de frecuencia más alta. Los
+ * hilos que se crean después lo heredan. */
+static void android_fast_cores(void) {
+    long best = 0, freq[CPU_SETSIZE];
+    int n = 0;
+    for (; n < CPU_SETSIZE; n++) {
+        char path[96];
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", n);
+        FILE *f = fopen(path, "r");
+        if (!f) break;
+        if (fscanf(f, "%ld", &freq[n]) != 1) freq[n] = 0;
+        fclose(f);
+        if (freq[n] > best) best = freq[n];
+    }
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    int fast = 0;
+    for (int i = 0; i < n; i++) if (freq[i] == best) { CPU_SET(i, &set); fast++; }
+    if (fast && fast < n && sched_setaffinity(0, sizeof set, &set) == 0)
+        fprintf(stderr, "[host] %d de %d núcleos (los rápidos, %ld MHz)\n", fast, n, best / 1000);
+}
+
 /* Android: la carpeta de la app en el almacenamiento compartido (lo que exporta el launcher del PC). */
 static char g_android_root[1024];
 
@@ -877,7 +904,7 @@ int main(int argc, char **argv) {
      * en la compartida. */
     const char *ext = SDL_GetAndroidExternalStoragePath(), *priv = SDL_GetAndroidInternalStoragePath();
     static char eboot[1100], disc[1100], data[1100], log[1100];
-    static char *av[] = { "diva_extend", eboot, disc, data, NULL };
+    static char *av[] = { "diva_extend", eboot, disc, data, NULL, NULL };
     struct stat st;
     snprintf(disc, sizeof disc, "%s/game/jp", priv ? priv : "");
     const char *root = priv && stat(disc, &st) == 0 ? priv : ext;
@@ -893,6 +920,28 @@ int main(int argc, char **argv) {
     snprintf(data, sizeof data, "%s/game/data", root);
     argc = 4;
     argv = av;
+    /* Pruebas: env.txt en la carpeta del juego, con líneas CLAVE=valor (DIVAEX_AUTO...). Dos claves
+     * son de aquí: SEGUNDOS (la duración de la prueba, el 4.º argumento en el PC) y DATOS (otra carpeta
+     * de partidas, dentro de la del juego). */
+    static char env_path[1100], seconds[16];
+    snprintf(env_path, sizeof env_path, "%s/env.txt", root);
+    FILE *env = fopen(env_path, "r");
+    if (env) {
+        char line[2048];
+        while (fgets(line, sizeof line, env)) {
+            line[strcspn(line, "\r\n")] = 0;
+            char *eq = strchr(line, '=');
+            if (!eq || line[0] == '#') continue;
+            *eq = 0;
+            if (!strcmp(line, "SEGUNDOS")) { snprintf(seconds, sizeof seconds, "%s", eq + 1); av[4] = seconds; argc = 5; }
+            else if (!strcmp(line, "DATOS")) snprintf(data, sizeof data, "%s/%s", root, eq + 1);
+            else setenv(line, eq + 1, 1);
+            fprintf(stderr, "[host] env.txt: %s=%s\n", line, eq + 1);
+        }
+        fclose(env);
+    }
+    /* Medido en un Helio G96 (2 A76 y 6 A55): la canción a 60 FPS en vez de 53. DIVAEX_TODOS=1 lo quita. */
+    if (!getenv("DIVAEX_TODOS")) android_fast_cores();
 #endif
     g_argc = argc;
     g_argv = argv;
