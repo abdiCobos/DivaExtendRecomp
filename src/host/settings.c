@@ -7,6 +7,8 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
+
+#define RENDERER_NAME (g_settings.software ? "software" : g_settings.d3d11 ? "d3d11" : "gl")
 #endif
 
 #define PAD(n) (1u << (n))
@@ -42,7 +44,7 @@ void settings_save(const char *data_dir) {
     fprintf(f,
         "# DivaExtendRecomp: opciones (las usa el juego al arrancar; el launcher las edita).\n"
         "\n"
-        "# Renderizador: gl (OpenGL 3.3, recomendado) o software (sin GPU, más lento).\n"
+        "# Renderizador: gl (OpenGL 3.3, recomendado), d3d11 (Direct3D 11, Windows, en pruebas) o software (sin GPU, más lento).\n"
         "renderizador = %s\n"
         "# Resolución interna, de 1 a 8 veces la de la PSP (480x272). 1 para equipos modestos.\n"
         "escala = %d\n"
@@ -75,7 +77,7 @@ void settings_save(const char *data_dir) {
         "mando = %s\n"
         "# Fondo del launcher: 0 portada, -1 una pantalla de carga al azar, 1 a 32 esa pantalla de carga.\n"
         "fondo = %d\n",
-        g_settings.software ? "software" : "gl", g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
+        RENDERER_NAME, g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
         g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60,
         TEX[clampi(g_settings.tex_filter, 0, 2)], g_settings.aniso, g_settings.wide, g_settings.lang, keys, pads, g_settings.background);
     const int ok = !ferror(f) & !fclose(f);
@@ -97,7 +99,7 @@ static char *trim(char *s) {
 }
 
 static void apply(const char *key, const char *val) {
-    if (!strcmp(key, "renderizador")) g_settings.software = !strcmp(val, "software");
+    if (!strcmp(key, "renderizador")) { g_settings.software = !strcmp(val, "software"); g_settings.d3d11 = !strcmp(val, "d3d11"); }
     else if (!strcmp(key, "escala")) g_settings.scale = clampi(atoi(val), 1, 8);
     else if (!strcmp(key, "ventana"))
         g_settings.window_mode = !strcmp(val, "completa") ? 2 : !strcmp(val, "sin_bordes") ? 1 : 0;
@@ -156,6 +158,6 @@ void settings_load(const char *data_dir) {
     }
     fclose(f);
     fprintf(stderr, "[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d, texturas %d, anisotropico %d\n",
-            path, g_settings.software ? "software" : "gl", g_settings.scale, g_settings.window_mode,
+            path, RENDERER_NAME, g_settings.scale, g_settings.window_mode,
             g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.tex_filter, g_settings.aniso);
 }

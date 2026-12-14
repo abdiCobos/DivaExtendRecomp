@@ -2220,7 +2220,7 @@ static int enabled(int id) {
     if (id == A_PLAY) return game_ready();
     if (id == A_PREPARE) return g_iso_path[0] != 0;
     if (id == A_BG) return load_screens_available();
-    if (id == A_TEXF || id == A_ANISO || id == A_WIDE) return !g_settings.software;   /* solo los usa OpenGL */
+    if (id == A_TEXF || id == A_ANISO || id == A_WIDE) return !g_settings.software;   /* OpenGL y Direct3D 11 */
     return 1;
 }
 
@@ -2237,7 +2237,7 @@ static int monitor_hz(void) {
 static void select_text(int id, wchar_t *out) {
     const wchar_t *const WIN[] = { T(L"Ventana"), T(L"Sin bordes"), T(L"Pantalla completa") };
     switch (id) {
-    case A_RENDER: wcscpy(out, g_settings.software ? T(L"Software (sin GPU)") : L"OpenGL 3.3"); break;
+    case A_RENDER: wcscpy(out, g_settings.software ? T(L"Software (sin GPU)") : g_settings.d3d11 ? L"Direct3D 11 (beta)" : L"OpenGL 3.3"); break;
     case A_BG:
         if (g_settings.background > 0) _snwprintf(out, 64, T(L"Pantalla de carga %d"), g_settings.background);
         else wcscpy(out, g_settings.background < 0 ? T(L"Pantalla de carga al azar") : T(L"Portada del juego"));
@@ -2764,7 +2764,13 @@ static void click(int i, int mx) {
         save_options();
         break;
     }
-    case A_RENDER: g_settings.software = !g_settings.software; save_options(); break;
+    case A_RENDER: {   /* OpenGL → Direct3D 11 → software, y vuelta */
+        const int r = ((g_settings.software ? 2 : g_settings.d3d11) + (left_half ? 2 : 1)) % 3;
+        g_settings.software = r == 2;
+        g_settings.d3d11 = r == 1;
+        save_options();
+        break;
+    }
     case A_SCALE: g_settings.scale += left_half ? -1 : 1; if (g_settings.scale < 1) g_settings.scale = 1; if (g_settings.scale > 8) g_settings.scale = 8; save_options(); break;
     case A_WINDOW: g_settings.window_mode = (g_settings.window_mode + (left_half ? 2 : 1)) % 3; save_options(); break;
     case A_TEXF: g_settings.tex_filter = (g_settings.tex_filter + (left_half ? 2 : 1)) % 3; save_options(); break;

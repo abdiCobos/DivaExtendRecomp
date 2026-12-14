@@ -1468,3 +1468,12 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
   - **Actualización:** con un servidor local (`DIVAEX_UPDATE_API`) y el paquete 0.10.3, `--update-check` y `--update-install` dan 0.
   - **Primer JUGAR (`--relink` y `--lang-update`):** el runtime cambió de cabeceras, así que compila los 373 archivos otra vez (unos minutos). Después, sin `.pdb`, y cada idioma pasa de 29 archivos a 1 (19–22 MB). Se liberaron 1,96 GB reales.
   - **Partida en español con el exe reenlazado:** 100 s con autoplay, de los menús a ねこみみスイッチ, sin errores. Los textos salen con acentos.
+
+## 2026-12-14: Direct3D 11 como opción del launcher (beta)
+
+- **Opción:** «Gráficos» da la vuelta entre OpenGL 3.3, Direct3D 11 (beta) y software. En `settings.ini`, `renderizador = gl|d3d11|software` (nuevo campo `d3d11` en `settings.h`). Texturas, anisotrópico y pantalla ancha valen para los dos renderizadores de GPU.
+- **Si Direct3D 11 no arranca** (sin dispositivo o sin `d3dcompiler_47.dll`), el juego dibuja con OpenGL (parche `0031`).
+- **Medida de tirones:** con `PSPRECOMP_TEX_STATS=1`, las líneas `[frames]` dan el peor tiempo entre imágenes y cuántas pasan de 25 y 50 ms.
+- **Rendimiento (2 + 2 ejecuciones de `bench.ps1`):** mismos FPS; el controlador gasta 1,4–2,1 % con D3D11 frente a 4,2–5,6 % con GL, y el hilo del GE 13,7–15 % frente a 12,5 %. RAM 156 frente a 182 MB. Los tirones no cambian: casi ninguno en la canción y unos 40–50 en las cargas con los dos.
+- **Pruebas con D3D11:** partida nueva en español con pantalla ancha, contador de FPS, la ventana cambiada de tamaño dos veces y el mensaje «Partida guardada»: igual que con GL. El launcher dibuja «Direct3D 11 (beta)» con `renderizador = d3d11`.
+- **Detalle:** `docs/render_d3d_vulkan.md`.

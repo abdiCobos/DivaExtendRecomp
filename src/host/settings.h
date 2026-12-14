@@ -6,7 +6,8 @@
 #define DIVAEX_BUTTONS 12   /* = PSP_BIND_COUNT */
 
 typedef struct {
-    int software;      /* renderizador: 0 = OpenGL 3.3, 1 = software (CPU) */
+    int software;      /* renderizador: 0 = GPU (OpenGL 3.3 o Direct3D 11), 1 = software (CPU) */
+    int d3d11;         /* con GPU: 1 = Direct3D 11 (solo Windows; en pruebas), 0 = OpenGL 3.3 */
     int scale;         /* resolución interna: 1..8 veces la de la PSP */
     int window_mode;   /* 0 = ventana, 1 = sin bordes, 2 = pantalla completa */
     int smooth;        /* suavizado al escalar la imagen */
@@ -14,9 +15,9 @@ typedef struct {
     int volume;        /* 0..100 */
     int vsync;         /* presentar al ritmo del monitor (sin cortes en pantalla completa) */
     int fps60;         /* 0 = 30 FPS, 1 = 60 (experimental), 2 = 60 y en las canciones los Hz del monitor */
-    int tex_filter;    /* texturas: 0 como el juego, 1 suaves (lineal), 2 píxel nítido (solo OpenGL) */
-    int aniso;         /* filtrado anisotrópico: 0 no, o 2, 4, 8, 16 (solo OpenGL) */
-    int wide;          /* pantalla ancha (experimental): la imagen sigue la forma de la ventana (solo OpenGL) */
+    int tex_filter;    /* texturas: 0 como el juego, 1 suaves (lineal), 2 píxel nítido (no en software) */
+    int aniso;         /* filtrado anisotrópico: 0 no, o 2, 4, 8, 16 (no en software) */
+    int wide;          /* pantalla ancha (experimental): la imagen sigue la forma de la ventana (no en software) */
     char lang[32];     /* idioma: "" = japonés original; si no, una carpeta de game\lang (lo usa el launcher) */
     /* Controles, en el orden de PSP_BIND_* (arriba, derecha, abajo, izquierda, cruz, círculo, cuadrado,
      * triángulo, L, R, START, SELECT): tecla virtual de Windows y botones del mando (bits con la

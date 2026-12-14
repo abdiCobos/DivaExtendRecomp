@@ -1,0 +1,56 @@
+From c13c7392f96646deaa0db4d311bdcfdc073f04b7 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:00:32 -0700
+Subject: [PATCH] D3D11: when Direct3D 11 cannot start (no device, no
+ d3dcompiler_47.dll) the backend draws with OpenGL instead;
+ PSPRECOMP_TEX_STATS also gives the worst time between shown frames and how
+ many took over 25 and 50 ms (the stutters)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/render_gl.c | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/src/render_gl.c b/src/render_gl.c
+index b3cd088..9630688 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -2166,10 +2166,23 @@ static void take_up_language(void) {
+ /* PSPRECOMP_TEX_STATS=1: where get_texture's time goes, every 300 frames. */
+ static uint64_t g_ts_calls, g_ts_clut_us, g_ts_hash_us, g_ts_hashes, g_ts_decode_us, g_ts_decodes, g_ts_frame0;
+ static int g_ts_on = -1;
++static uint64_t g_fs_last_us, g_fs_worst_us, g_fs_over25, g_fs_over50;   /* time between shown frames: the stutters */
+ static void tex_stats_frame(void) {
+     if (g_ts_on < 0) g_ts_on = getenv("PSPRECOMP_TEX_STATS") != NULL;
+-    if (!g_ts_on || g_frame - g_ts_frame0 < 300) return;
++    if (!g_ts_on) return;
++    const uint64_t now = gl_now_us();
++    if (g_fs_last_us) {
++        const uint64_t gap = now - g_fs_last_us;
++        if (gap > g_fs_worst_us) g_fs_worst_us = gap;
++        g_fs_over25 += gap > 25000;
++        g_fs_over50 += gap > 50000;
++    }
++    g_fs_last_us = now;
++    if (g_frame - g_ts_frame0 < 300) return;
+     const double f = (double)(g_frame - g_ts_frame0);
++    fprintf(stderr, "[frames] peor %.1f ms, %llu de mas de 25 ms, %llu de mas de 50 ms\n", g_fs_worst_us / 1000.0,
++            (unsigned long long)g_fs_over25, (unsigned long long)g_fs_over50);
++    g_fs_worst_us = g_fs_over25 = g_fs_over50 = 0;
+     fprintf(stderr, "[tex] por frame: %.0f texturas pedidas, clut %.3f ms, %.1f hashes %.3f ms, %.2f decodificadas %.3f ms\n",
+             g_ts_calls / f, g_ts_clut_us / f / 1000.0, g_ts_hashes / f, g_ts_hash_us / f / 1000.0,
+             g_ts_decodes / f, g_ts_decode_us / f / 1000.0);
+@@ -3621,6 +3634,10 @@ const psp_render_backend psp_render_gl = {
+  * the wide canvas, the pictures from files, the footer, everything. */
+ static int d3d_thread_init(void) {
+     g_d3d = 1;
++    if (gl_thread_init() == 0) return 0;
++    /* No Direct3D 11 here (no device, or d3dcompiler_47.dll missing): OpenGL instead. */
++    fprintf(stderr, "d3d11: not available, drawing with OpenGL\n");
++    g_d3d = 0;
+     return gl_thread_init();
+ }
+ 
+-- 
+2.53.0.windows.1
+

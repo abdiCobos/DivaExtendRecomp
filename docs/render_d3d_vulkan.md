@@ -45,7 +45,7 @@ ge.c  →  render_gl.c (lógica de DIVA extend)  →  p_gl*  →  OpenGL
 
 ## 3. Direct3D 11
 
-Se compila siempre en Windows (`PSPRECOMP_D3D11`, encendida por defecto) y se elige con `DIVAEX_RENDERER=d3d11`. No enlaza nada: `d3d11.dll` y `d3dcompiler_47.dll` se cargan al elegirlo, así que el exe arranca igual en un PC sin ellas. El shader es el de GL traducido a HLSL, y se compila al arrancar.
+Se compila siempre en Windows (`PSPRECOMP_D3D11`, encendida por defecto) y se elige en el launcher («Gráficos: Direct3D 11 (beta)»), con `renderizador = d3d11` en `settings.ini` o con `DIVAEX_RENDERER=d3d11`. Si no arranca, el juego dibuja con OpenGL. No enlaza nada: `d3d11.dll` y `d3dcompiler_47.dll` se cargan al elegirlo, así que el exe arranca igual en un PC sin ellas. El shader es el de GL traducido a HLSL, y se compila al arrancar.
 
 **Lo que `gpu_d3d11.c` mantiene de OpenGL:**
 
@@ -65,7 +65,16 @@ Con `c3.ps1` (autoplay, pantalla ancha en una ventana de 21:9, escala 2, RTX 305
 - **Iguales salvo el instante:** la pantalla de título (Miku, teclas y notas), el menú principal con Miku en 3D, la selección de canción y la canción, con el lienzo ancho, el pie, las notas, el desenfoque de los lados y los textos. Lo que cambia son fundidos, destellos y la puntuación capturados en otro momento.
 - **La capa de depuración** no dio ningún mensaje.
 - **Dos errores encontrados y arreglados en la prueba:** dos `glDrawArrays` de `stream_draw` iban directo a OpenGL (estaban antes del macro), y el sentido de las caras estaba al revés en una primera versión.
-- **Sin comprobar:** texturas traducidas de un idioma (pasan por el mismo `glTexImage2D` que las demás), el contador de FPS y los mensajes en pantalla, cambiar de tamaño la ventana o la escala mientras se juega, y el rendimiento. El backend independiente anterior medía 1–8 % de CPU en el controlador frente al 10–11 % de GL, con los mismos FPS; con la capa común falta medirlo.
+- **Segunda ronda (2026-12-14),** con la partida nueva en español, el contador de FPS, la ventana cambiada de tamaño dos veces y pantalla ancha: lo mismo que GL salvo el instante. El mensaje «Partida guardada» (texto de GDI subido en BGRA y copiado volteado a la ventana) sale bien.
+- **Rendimiento** (`scripts/bench.ps1`, partida nueva → ねこみみスイッチ, de 150 a 162 s; dos ejecuciones de cada uno, alternadas, escala de los ajustes del usuario, RTX 3050 de portátil):
+
+| | FPS | hilo del GE | controlador | RAM máx. | peor tiempo entre imágenes en la canción |
+|---|---|---|---|---|---|
+| OpenGL | 101,4 / 101,2 | 12,5 % / 12,6 % | 5,6 % / 4,2 % (`nvoglv64.dll`) | 182–183 MB | 21–27 ms |
+| Direct3D 11 | 100,1 / 101,2 | 15,0 % / 13,7 % | 2,1 % / 1,4 % (`nvwgf2umx.dll`) | 156–158 MB | 21–35 ms, y uno de 264 ms al empezar la medida |
+
+  El controlador de D3D11 gasta un tercio de CPU, pero el hilo del GE gasta un poco más: convierte en la CPU cada primitiva a una lista con el último vértice primero. Los FPS son los mismos (el ritmo lo pone el juego). **Los tirones no cambian**: en la canción casi no hay en ninguno, y en toda la ejecución los dos tienen unas 40–50 imágenes de más de 25 ms, casi todas en las cargas. Direct3D 11 no es un arreglo de los tirones; para buscarlos está `PSPRECOMP_TEX_STATS=1` (líneas `[frames]`).
+- **Sin comprobar:** que caiga a OpenGL en un PC sin Direct3D 11 (el código lo hace; no hay forma fácil de simularlo aquí).
 - **OpenGL:** sus capturas salen como siempre. Sus llamadas son las mismas funciones, ahora a través de punteros.
 
 ## 4. Vulkan
@@ -101,7 +110,6 @@ Lo mínimo son las tres primeras, menos de 50 MB, sin instalador. Las capas de v
 
 ## 5. Siguientes pasos
 
-1. Que el usuario pruebe D3D11 en su PC: `DIVAEX_RENDERER=d3d11`.
-2. Medir el rendimiento con la capa común y probar un idioma con texturas traducidas.
-3. Opción «Renderizador» en `settings.ini` y en el launcher (OpenGL / Direct3D 11).
-4. Vulkan, con las descargas de la tabla si el usuario las aprueba: un `gpu_vk.c` con las mismas llamadas.
+1. Publicarlo como beta y recoger resultados de otros PC (sobre todo gráficas AMD e Intel).
+2. Si hiciera falta menos CPU en el hilo del GE: convertir las primitivas al agruparlas en `render_gl.c` (ya pasan tiras y abanicos a listas) en lugar de en `gpu_d3d11.c`.
+3. Vulkan, con las descargas de la tabla si el usuario las aprueba: un `gpu_vk.c` con las mismas llamadas.
