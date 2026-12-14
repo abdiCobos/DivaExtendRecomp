@@ -92,7 +92,7 @@ diva_launcher.exe --export-android <carpeta>
 
 | Fase | Trabajo | Necesita |
 |---|---|---|
-| **An1** | Probar en un teléfono que la APK mínima carga `libdivagame.so`, crea el contexto ES y arranca el juego | ✅ SDK y NDK ya instalados (ver abajo). Falta el código fuente de SDL3 3.4.18 para Android y un teléfono arm64 con depuración USB, o el emulador |
+| **An1** | ✅ El juego arranca en un teléfono (2026-12-14, ver abajo). Falta elegir la carpeta desde la app (An3) | — |
 | **An2** | ✅ Renderizador para ES 3 (parche `0029`, probado en PC con `PSPRECOMP_GL_DEPTH_EMU=1`) | An1 para probarlo en ES |
 | **An3** | Host: carpetas de Android, ciclo de vida (pausar al salir de la app), pantalla completa, sonido (ya es SDL3) | An1 |
 | **An4** | **Controles táctiles** en pantalla (cruceta y △○×□), además de los mandos Bluetooth (SDL3 ya los lee) | An1 |
@@ -109,4 +109,33 @@ No hizo falta descargar nada: ya estaban instalados (los usa Flutter).
 - **`C:\AndroidSDK`** (en el PATH): NDK 28.2.13676358, build-tools 34–36, plataformas android-33 a 36, `cmdline-tools`, `platform-tools` (adb 1.0.41), un JDK 21 y las licencias del SDK ya aceptadas.
 - **`%LOCALAPPDATA%\Android\Sdk`**: NDK 28.2 y 29.0, build-tools 35–36.1, android-36, el **emulador** e imágenes de sistema android-36 x86_64 (Google Play) y android-28 x86. La aceleración WHPX funciona. No hay ningún dispositivo virtual creado.
 - **Sin teléfono, con el emulador:** las imágenes x86_64 de Android 11 o posterior traducen las bibliotecas arm64 de las apps, así que la APK arm64 debería arrancar en el emulador, más lenta. Sirve para An1 y An3; el rendimiento (An6) y los controles táctiles (An4) hay que verlos en un teléfono.
-- **Falta para An1:** SDL3 para Android. El paquete de Windows y la `libSDL3.so` de Linux no sirven: hay que compilar SDL3 con el NDK, y su código fuente trae además las clases Java (`SDLActivity`) que la APK necesita. Es el tarball de SDL 3.4.18 (~10 MB, GitHub de libsdl-org), la misma versión y SHA256 que `scripts/linux-sdl3.sh`.
+- **SDL3 para Android:** El paquete de Windows y la `libSDL3.so` de Linux no sirven: hay que compilar SDL3 con el NDK, y su código fuente trae además las clases Java (`SDLActivity`) que la APK necesita. Es el tarball de SDL 3.4.18 (~10 MB, GitHub de libsdl-org), la misma versión y SHA256 que `scripts/linux-sdl3.sh`.
+
+## An1: el juego arranca en un teléfono (2026-12-14)
+
+**Probado en un Redmi Note 12 (Android 15, Mali-G57 MC2, OpenGL ES 3.2):** la APK carga `libdivagame.so`, crea el contexto ES y el juego llega al aviso de autoguardado a **43–58 FPS** (escala 2, sin medir más; eso es An6). Sale apaisado y con la proporción correcta.
+
+Cómo se arma, todo desde Windows:
+
+1. **SDL3** con el NDK (de `tools/sdl3-src`, el tarball de 3.4.18):
+   ```
+   cmake -S tools\sdl3-src\SDL3-3.4.18 -B build\android-sdl3 -G Ninja -DCMAKE_TOOLCHAIN_FILE=<ndk>\build\cmake\android.toolchain.cmake ^
+       -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release -DSDL_TEST_LIBRARY=OFF
+   ninja -C build\android-sdl3
+   ```
+2. **`libdivart.so`** (el runtime y el host, con OpenGL ES 3): el mismo `cmake` sobre el repo en `build\android`, con `-DANDROID_PLATFORM=android-29` y `-DSDL3_DIR=build\android-sdl3`; `ninja -C build\android divart`. Con `ANDROID`, `CMakeLists.txt` solo arma esa biblioteca, con todo el runtime dentro (`WHOLE_ARCHIVE`) para que `libdivagame.so` encuentre sus `psp_*`. El fork compila `render_gl.c` con `PSPRECOMP_GLES` y enlaza `GLESv3` (parche `0032`).
+   - **Android 10 (API 29) como mínimo:** el runtime usa `timespec_get`, que bionic tiene desde ahí.
+3. **La APK**, sin Gradle: `scripts\android-apk.ps1` (javac de las clases Java de SDL y `src/android/java/.../DivaActivity.java`, d8, aapt2, las dos `.so`, zipalign y apksigner con la clave de depuración). Sale `build\android-apk\DivaExtendRecomp.apk`, 3,8 MB, depurable.
+4. **El juego:** `diva_launcher.exe --export-android build\android-export` (An5).
+
+**Arranque en el teléfono** (`src/host/main.c`, `__ANDROID__`): SDLActivity llama a `SDL_main` de `libdivart.so` sin argumentos. El host busca el juego en la carpeta privada de la app (`/data/data/<paquete>/files`) y, si no está, en la compartida (`Android/data/<paquete>/files`); escribe el registro en `log.txt` de la compartida (`adb shell cat`). Copia `lib/libdivagame.so` a la carpeta privada, la deja de solo lectura (Android 14 lo exige) y la carga con `dlopen`; el enlazador de Android resuelve sus `psp_*` en `libdivart.so`, ya cargada. Siempre apaisado (`SDL_HINT_ORIENTATIONS`).
+
+**Lo que costó:**
+- **Xiaomi** no instala por USB hasta activar «Instalar vía USB» en las opciones de desarrollador.
+- **Lo que copia `adb push` a `Android/data/<paquete>` es de `shell`, y la app no lo puede leer** (tampoco si se copia después de instalarla). Y `run-as` no ve el almacenamiento compartido. Para las pruebas los datos van a la carpeta privada con `run-as` (por eso la APK es depurable):
+  ```
+  adb shell "run-as <paquete> mkdir -p files; cd /sdcard/Android/data/<paquete>/files && tar -cf - game lib | run-as <paquete> tar -xf - -C files"
+  ```
+  Para los jugadores hará falta que la app copie o lea la carpeta que elijan (An3, con el selector de Android).
+
+**Pendiente:** en el teléfono no se puede tocar nada (An4: controles táctiles; un mando Bluetooth debería funcionar ya, sin probar), el idioma (el host arranca `game/jp`; An3), y medir el rendimiento (An6).

@@ -1477,3 +1477,9 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Rendimiento (2 + 2 ejecuciones de `bench.ps1`):** mismos FPS; el controlador gasta 1,4–2,1 % con D3D11 frente a 4,2–5,6 % con GL, y el hilo del GE 13,7–15 % frente a 12,5 %. RAM 156 frente a 182 MB. Los tirones no cambian: casi ninguno en la canción y unos 40–50 en las cargas con los dos.
 - **Pruebas con D3D11:** partida nueva en español con pantalla ancha, contador de FPS, la ventana cambiada de tamaño dos veces y el mensaje «Partida guardada»: igual que con GL. El launcher dibuja «Direct3D 11 (beta)» con `renderizador = d3d11`.
 - **Detalle:** `docs/render_d3d_vulkan.md`.
+
+## 2026-12-14: An1, el juego arranca en un teléfono Android
+
+- **Redmi Note 12 (Android 15, Mali-G57, OpenGL ES 3.2):** la APK carga `libdivagame.so` (exportada por el launcher del PC), crea el contexto ES y llega al aviso de autoguardado a 43–58 FPS, apaisado.
+- **Piezas:** SDL3 3.4.18 compilado con el NDK, `libdivart.so` (runtime y host; parche `0032` para la compilación de Android), `src/android/` (manifiesto y `DivaActivity`) y `scripts/android-apk.ps1` (APK sin Gradle).
+- **Detalle, y cómo copiar los datos al teléfono:** `docs/android.md`.

@@ -36,6 +36,10 @@
 #else
 #include <SDL3/SDL.h>
 #endif
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <SDL3/SDL_main.h>   /* main pasa a ser SDL_main, al que llama SDLActivity */
+#endif
 
 #include "audio_out.h"
 #include "overlay.h"
@@ -69,6 +73,37 @@ static void on_gl_shot(const uint8_t *bgra, int w, int h) {
 }
 
 void psp_recomp_register(void); /* generado: build/generated/divaex_register.c */
+
+#ifdef __ANDROID__
+/* Android: la carpeta de la app en el almacenamiento compartido (lo que exporta el launcher del PC). */
+static char g_android_root[1024];
+
+/* El C del juego no va en la APK: es <carpeta>/lib/libdivagame.so. Android solo carga código de la
+ * carpeta privada de la app, y desde Android 14 solo si es de solo lectura: se copia ahí. */
+static int android_load_game(void) {
+    char src[1100], dst[1100];
+    snprintf(src, sizeof src, "%s/lib/libdivagame.so", g_android_root);
+    snprintf(dst, sizeof dst, "%s/libdivagame.so", SDL_GetAndroidInternalStoragePath());
+    FILE *in = fopen(src, "rb");
+    if (!in) { fprintf(stderr, "[host] falta %s\n", src); return -1; }
+    unlink(dst);
+    FILE *out = fopen(dst, "wb");
+    if (!out) { fclose(in); fprintf(stderr, "[host] no se pudo escribir %s\n", dst); return -1; }
+    static char buf[1 << 20];
+    size_t n;
+    int ok = 1;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) ok &= fwrite(buf, 1, n, out) == n;
+    fclose(in);
+    ok &= fclose(out) == 0;
+    chmod(dst, 0500);
+    if (!ok) { fprintf(stderr, "[host] no se pudo copiar libdivagame.so\n"); return -1; }
+    void *h = dlopen(dst, RTLD_NOW);
+    void (*reg)(void) = h ? (void (*)(void))dlsym(h, "psp_recomp_register") : NULL;
+    if (!reg) { fprintf(stderr, "[host] libdivagame.so no carga: %s\n", dlerror()); return -1; }
+    reg();
+    return 0;
+}
+#endif
 
 /* Lo que el sonido tarda en llegar a la tarjeta (el mismo valor que ProjectDivaRecomp). */
 #define AUDIO_LEAD_US 46000u
@@ -710,7 +745,11 @@ static int divaex_main(int argc, char **argv) {
     psp_savedata_set_event_handler(on_savedata_event);
     psp_io_set_disc_root(lang_base(argv[2]) ? g_jp_disc : argv[2]);
     psp_io_set_open_hook(open_overlay);
+#ifdef __ANDROID__
+    if (android_load_game() != 0) return 1;
+#else
     psp_recomp_register();
+#endif
     fprintf(stderr, "[host] módulo 0x%08X..0x%08X  entry 0x%08X  gp 0x%08X  %d constructores  %u funciones\n",
             m.base, m.mem_end, m.entry, m.gp, m.nctors, psp_dispatch_count());
 
@@ -831,6 +870,30 @@ static int g_argc, g_rc;
 static char **g_argv;
 static void *main_thread(void *arg) { (void)arg; g_rc = divaex_main(g_argc, g_argv); return NULL; }
 int main(int argc, char **argv) {
+#ifdef __ANDROID__
+    /* SDLActivity no pasa argumentos: el juego, las partidas y el registro van en la carpeta de la app. */
+    /* El registro, en la carpeta compartida (adb lo lee). El juego, en la privada si está ahí (lo que
+     * copia adb a la compartida es de «shell» y la app no lo puede leer; ver docs/android.md), y si no
+     * en la compartida. */
+    const char *ext = SDL_GetAndroidExternalStoragePath(), *priv = SDL_GetAndroidInternalStoragePath();
+    static char eboot[1100], disc[1100], data[1100], log[1100];
+    static char *av[] = { "diva_extend", eboot, disc, data, NULL };
+    struct stat st;
+    snprintf(disc, sizeof disc, "%s/game/jp", priv ? priv : "");
+    const char *root = priv && stat(disc, &st) == 0 ? priv : ext;
+    if (!root) return 1;
+    snprintf(g_android_root, sizeof g_android_root, "%s", root);
+    snprintf(log, sizeof log, "%s/log.txt", ext ? ext : root);
+    freopen(log, "w", stderr);
+    fprintf(stderr, "[host] carpeta del juego: %s\n", root);
+    /* Siempre apaisado: con una ventana redimensionable SDL deja girar a vertical. */
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    snprintf(eboot, sizeof eboot, "%s/game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf", root);
+    snprintf(disc, sizeof disc, "%s/game/jp", root);
+    snprintf(data, sizeof data, "%s/game/data", root);
+    argc = 4;
+    argv = av;
+#endif
     g_argc = argc;
     g_argv = argv;
     pthread_attr_t at;
