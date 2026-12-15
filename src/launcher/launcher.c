@@ -791,6 +791,7 @@ static int game_ready(void);
  * para arm64 (lib\libdivagame.so), game\jp, los idiomas armados y las partidas. El .so no usa nada de la
  * biblioteca de C (solo el runtime), así que Zig lo hace sin el NDK; pide libdivart.so, el runtime que
  * lleva la APK, con un .so vacío de ese nombre al enlazar. Ver docs/android.md. */
+static void prune_langs(void);
 static int export_android(const wchar_t *dest) {
     wchar_t zig[MAX_PATH], gen[MAX_PATH], obj[MAX_PATH], inc[MAX_PATH], pat[MAX_PATH], p[MAX_PATH], q[MAX_PATH];
     zig_path(zig);
@@ -873,6 +874,7 @@ static int export_android(const wchar_t *dest) {
     path_join(p, MAX_PATH, g_root, L"game\\jp");
     path_join(q, MAX_PATH, dest, L"game\\jp");
     link_tree(p, q);
+    prune_langs();   /* sin los archivos iguales a los de game\jp: en el teléfono serían copias enteras */
     path_join(p, MAX_PATH, g_root, L"game\\lang");
     path_join(q, MAX_PATH, dest, L"game\\lang");
     link_tree(p, q);
@@ -884,8 +886,13 @@ static int export_android(const wchar_t *dest) {
     FILE *t = _wfopen(p, L"wb");
     if (t) {
         fprintf(t, "DivaExtendRecomp %s para Android (arm64)\n"
-                   "Copia esta carpeta entera al teléfono y elígela en la app.\n"
-                   "Contiene tu copia del juego: no la compartas.\n", DIVAEX_VERSION);
+                   "Copia esta carpeta entera a la memoria interna del teléfono con el nombre DivaExtendRecomp\n"
+                   "(junto a Download y DCIM). Al abrir la app por primera vez, dale «Acceso a todos los archivos».\n"
+                   "El idioma, la escala y demás ajustes son los de game/data/settings.ini (los del launcher).\n"
+                   "Contiene tu copia del juego: no la compartas.\n\n"
+                   "Copy this whole folder to the phone's internal storage as DivaExtendRecomp (next to Download\n"
+                   "and DCIM). The first time you open the app, give it \"All files access\".\n"
+                   "It holds your copy of the game: do not share it.\n", DIVAEX_VERSION);
         fclose(t);
     }
     logf_(L"Listo: %s", dest);

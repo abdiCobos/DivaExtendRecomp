@@ -781,6 +781,11 @@ static int divaex_main(int argc, char **argv) {
             m.base, m.mem_end, m.entry, m.gp, m.nctors, psp_dispatch_count());
 
     settings_load(g_data_dir);
+#ifdef __ANDROID__
+    /* Medido en un Helio G96: escala 3, 60 FPS en una canción; 4 (lo habitual en el PC), 49. */
+    if (g_settings.scale > 3) g_settings.scale = 3;
+    g_settings.window_mode = 2;   /* siempre pantalla completa: en ventana se ven las barras de Android */
+#endif
 #ifndef _WIN32
     /* En WSL, Mesa dibuja por defecto con la CPU (llvmpipe), que le quita tiempo a WSLg para copiar
      * la ventana a Windows y el juego se ve trabado. /dev/dxg es la GPU de Windows: Mesa la usa con
@@ -899,18 +904,32 @@ static void *main_thread(void *arg) { (void)arg; g_rc = divaex_main(g_argc, g_ar
 int main(int argc, char **argv) {
 #ifdef __ANDROID__
     /* SDLActivity no pasa argumentos: el juego, las partidas y el registro van en la carpeta de la app. */
-    /* El registro, en la carpeta compartida (adb lo lee). El juego, en la privada si está ahí (lo que
-     * copia adb a la compartida es de «shell» y la app no lo puede leer; ver docs/android.md), y si no
-     * en la compartida. */
+    /* El juego es la carpeta que arma el launcher del PC («Exportar para Android»), copiada a la memoria
+     * del teléfono como DivaExtendRecomp; la app pide «Acceso a todos los archivos» para leerla
+     * (DivaActivity.java). Para pruebas, antes la carpeta privada de la app (ver docs/android.md). */
     const char *ext = SDL_GetAndroidExternalStoragePath(), *priv = SDL_GetAndroidInternalStoragePath();
-    static char eboot[1100], disc[1100], data[1100], log[1100];
+    static char eboot[1100], disc[1100], data[1100], log[1100], shared[1100];
     static char *av[] = { "diva_extend", eboot, disc, data, NULL, NULL };
     struct stat st;
-    snprintf(disc, sizeof disc, "%s/game/jp", priv ? priv : "");
-    const char *root = priv && stat(disc, &st) == 0 ? priv : ext;
+    snprintf(shared, sizeof shared, "%s/DivaExtendRecomp", getenv("EXTERNAL_STORAGE") ? getenv("EXTERNAL_STORAGE") : "/sdcard");
+    const char *root = NULL;
+    for (int tries = 0; !root && tries < 2; tries++) {
+        snprintf(disc, sizeof disc, "%s/game/jp", priv ? priv : "");
+        if (priv && stat(disc, &st) == 0) root = priv;
+        snprintf(disc, sizeof disc, "%s/game/jp", shared);
+        if (!root && stat(disc, &st) == 0) root = shared;
+        if (!root && tries == 0)   /* quizá aún no tiene el permiso: tras el aviso se mira otra vez */
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "DivaExtendRecomp",
+                "No encuentro el juego. En el PC, usa «Exportar para Android» en el launcher y copia esa carpeta "
+                "a la memoria interna del teléfono con el nombre DivaExtendRecomp. Dale a esta app «Acceso a todos "
+                "los archivos» en los ajustes de Android.\n\n"
+                "Game not found. On your PC, use \"Export for Android\" in the launcher and copy that folder to the "
+                "phone's internal storage as DivaExtendRecomp. Give this app \"All files access\" in Android's settings.",
+                NULL);
+    }
     if (!root) return 1;
     snprintf(g_android_root, sizeof g_android_root, "%s", root);
-    snprintf(log, sizeof log, "%s/log.txt", ext ? ext : root);
+    snprintf(log, sizeof log, "%s/log.txt", root == priv && ext ? ext : root);   /* donde el jugador lo encuentra */
     freopen(log, "w", stderr);
     fprintf(stderr, "[host] carpeta del juego: %s\n", root);
     /* Siempre apaisado: con una ventana redimensionable SDL deja girar a vertical. */
@@ -942,6 +961,17 @@ int main(int argc, char **argv) {
     }
     /* Medido en un Helio G96 (2 A76 y 6 A55): la canción a 60 FPS en vez de 53. DIVAEX_TODOS=1 lo quita. */
     if (!getenv("DIVAEX_TODOS")) android_fast_cores();
+    /* El idioma de settings.ini (lo elige el launcher del PC): su EBOOT y su disco, si se exportaron. */
+    settings_load(data);
+    char lang_eboot[1100];
+    snprintf(lang_eboot, sizeof lang_eboot, "%s/game/lang/%s/eboot.reloc.elf", root, g_settings.lang);
+    if (g_settings.lang[0] && stat(lang_eboot, &st) == 0) {
+        snprintf(eboot, sizeof eboot, "%s", lang_eboot);
+        snprintf(disc, sizeof disc, "%s/game/lang/%s/disc", root, g_settings.lang);
+        fprintf(stderr, "[host] idioma %s\n", g_settings.lang);
+    } else if (g_settings.lang[0]) {
+        fprintf(stderr, "[host] el idioma %s no se exportó: japonés\n", g_settings.lang);
+    }
 #endif
     g_argc = argc;
     g_argv = argv;

@@ -1,0 +1,133 @@
+From a0c67e09b93053f2875fe4f52284bc7b6e29a419 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:48:15 -0700
+Subject: [PATCH] Android: the GE lets go of the GL context and waits while the
+ app is in the background (its window has no surface then), and takes up the
+ window's new surface after each return
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/psprecomp/window.h |  9 +++++++++
+ src/render_gl.c            | 23 +++++++++++++++++++++++
+ src/window.c               | 30 ++++++++++++++++++++++++++++++
+ 3 files changed, 62 insertions(+)
+
+diff --git a/include/psprecomp/window.h b/include/psprecomp/window.h
+index 6e1669f..2f872cb 100644
+--- a/include/psprecomp/window.h
++++ b/include/psprecomp/window.h
+@@ -36,6 +36,15 @@ int psp_window_start(const char *title, int scale);
+ /* Nonzero once the user has closed the window. */
+ int psp_window_closed(void);
+ 
++#ifdef __ANDROID__
++/* For the GE's thread before it presents: while the app is in the background its window has no
++ * surface, and the thread lets go of its GL context and waits in psp_window_hold until it returns.
++ * psp_window_returns counts the returns: after each the window has a new surface. */
++int psp_window_background(void);
++void psp_window_hold(void);
++int psp_window_returns(void);
++#endif
++
+ /* The native window, for a render backend that presents to it directly, and whether
+  * one does. While set, the window stops drawing the front buffer itself. */
+ void *psp_window_handle(void);
+diff --git a/src/render_gl.c b/src/render_gl.c
+index ad337b3..0c9a5c3 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -1520,6 +1520,9 @@ static GLuint halved_towards(GLuint source, int *x, int *y, int *w, int *h, int
+     return source;
+ }
+ 
++#ifdef __ANDROID__
++static SDL_GLContext g_sdl_context;
++#endif
+ static void swap_buffers(void) {
+ #ifdef PSPRECOMP_HAS_D3D11
+     if (g_d3d) { psp_gpu_d3d11_present(g_vsync); return; }
+@@ -1527,6 +1530,23 @@ static void swap_buffers(void) {
+ #ifdef _WIN32
+     (SwapBuffers)(g_dc);
+ #else
++#ifdef __ANDROID__
++    /* In the background Android takes the window's surface away and gives a new one on return: the
++     * context lets go of the old one before waiting, and takes up the new one at the first present
++     * after a return -- also when nothing was presented meanwhile (a video waits for the sound,
++     * which is paused too) and it never waited. */
++    static int returns_seen;
++    if (psp_window_background()) {
++        SDL_GL_MakeCurrent(g_dc, NULL);
++        psp_window_hold();
++    }
++    if (psp_window_returns() != returns_seen) {
++        returns_seen = psp_window_returns();
++        SDL_GL_MakeCurrent(g_dc, NULL);
++        if (!SDL_GL_MakeCurrent(g_dc, g_sdl_context)) fprintf(stderr, "gl: back from the background: %s\n", SDL_GetError());
++        return;
++    }
++#endif
+     SDL_GL_SwapWindow(g_dc);
+ #endif
+ }
+@@ -1571,6 +1591,9 @@ static int gl_thread_init(void) {
+     g_dc = (SDL_Window *)psp_window_handle();
+     if (!g_dc) { fprintf(stderr, "gl: no window\n"); return -1; }
+     SDL_GLContext context = SDL_GL_CreateContext(g_dc);
++#ifdef __ANDROID__
++    g_sdl_context = context;
++#endif
+     if (!context || !SDL_GL_MakeCurrent(g_dc, context)) {
+         fprintf(stderr, "gl: no context (%s)\n", SDL_GetError());
+         return -1;
+diff --git a/src/window.c b/src/window.c
+index 4de94fd..e9cb963 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -628,6 +628,33 @@ static void take_up_mode(void) {
+     g_mode = mode;
+ }
+ 
++#ifdef __ANDROID__
++/* Android takes the window's surface away while the app is in the background and gives a new one
++ * on return. The GE's thread stops at its next present (psp_window_hold) and with it the game,
++ * which waits for the GE. App events come to a watch as they happen, not later with the rest. */
++static volatile LONG g_background, g_parked, g_returns;
++static bool SDLCALL app_event(void *user, SDL_Event *e) {
++    (void)user;
++    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
++        InterlockedExchange(&g_background, 1);
++        for (int i = 0; i < 100 && !g_parked; i++) SDL_Delay(5);   /* not drawing when the surface goes */
++    } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
++        InterlockedIncrement(&g_returns);
++        InterlockedExchange(&g_background, 0);
++    }
++    return true;
++}
++
++int psp_window_background(void) { return g_background != 0; }
++int psp_window_returns(void) { return (int)g_returns; }
++
++void psp_window_hold(void) {
++    InterlockedExchange(&g_parked, 1);
++    while (g_background && !g_closed) SDL_Delay(10);
++    InterlockedExchange(&g_parked, 0);
++}
++#endif
++
+ static int window_main(void *arg) {
+     (void)arg;
+     psp_name_host_thread("host ventana");
+@@ -651,6 +678,9 @@ static int window_main(void *arg) {
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
++#endif
++#ifdef __ANDROID__
++    SDL_AddEventWatch(app_event, NULL);
+ #endif
+     SDL_Window *w = SDL_CreateWindow(g_title, W * g_scale, H * g_scale, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+     if (!w) {
+-- 
+2.53.0.windows.1
+

@@ -92,9 +92,9 @@ diva_launcher.exe --export-android <carpeta>
 
 | Fase | Trabajo | Necesita |
 |---|---|---|
-| **An1** | ✅ El juego arranca en un teléfono (2026-12-14, ver abajo). Falta elegir la carpeta desde la app (An3) | — |
+| **An1** | ✅ El juego arranca en un teléfono (2026-12-14, ver abajo) | — |
 | **An2** | ✅ Renderizador para ES 3 (parche `0029`, probado en PC con `PSPRECOMP_GL_DEPTH_EMU=1`) | An1 para probarlo en ES |
-| **An3** | Host: carpetas de Android, ciclo de vida (pausar al salir de la app), pantalla completa, sonido (ya es SDL3) | An1 |
+| **An3** | ✅ El juego en la carpeta `DivaExtendRecomp` del teléfono, idioma y ajustes de `settings.ini`, pausa al salir de la app (2026-12-14, ver abajo). Faltan los videos (FFmpeg para Android) y el botón «atrás» | — |
 | **An4** | ✅ Controles táctiles (2026-12-14, ver abajo). Falta poder moverlos o esconderlos, y probar un mando Bluetooth | — |
 | **An5** | ✅ `--export-android` en el launcher de Windows (probado) y `divaex export-android` en Linux (compila, sin probar). Falta el botón (con An1) | — |
 | **An7** | Preparar en el teléfono: Zig y nuestras herramientas dentro de la APK, cola de compilación con pausa por temperatura y reanudación | An1 |
@@ -136,9 +136,7 @@ Cómo se arma, todo desde Windows:
   ```
   adb shell "run-as <paquete> mkdir -p files; cd /sdcard/Android/data/<paquete>/files && tar -cf - game lib | run-as <paquete> tar -xf - -C files"
   ```
-  Para los jugadores hará falta que la app copie o lea la carpeta que elijan (An3, con el selector de Android).
-
-**Pendiente:** el idioma (el host arranca `game/jp`; An3), y medir el rendimiento (An6).
+  Para los jugadores, la app lee la carpeta `DivaExtendRecomp` de la memoria del teléfono (An3).
 
 ## An4: controles táctiles (2026-12-14)
 
@@ -165,3 +163,16 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 - **Hilos con nombre** en Linux y Android (`pthread_setname_np`), para saber cuál pesa.
 - **Toda la prueba** va a 59–60 salvo las cargas (56–57). El teléfono estaba a 62–64 °C.
 - **Falta:** una partida larga (¿baja al calentarse en los dos núcleos rápidos?), y otros teléfonos: con un solo núcleo rápido, o todos iguales, la regla deja lo que haya.
+
+## An3: la carpeta del juego, los ajustes y salir de la app (2026-12-14)
+
+- **La carpeta:** el jugador copia la carpeta de «Exportar para Android» a la memoria interna con el nombre **`DivaExtendRecomp`** (`/sdcard/DivaExtendRecomp`, junto a Download). Para leerla, la app pide **«Acceso a todos los archivos»** (`MANAGE_EXTERNAL_STORAGE`): `DivaActivity.java` abre esa pantalla de Ajustes si no tiene el permiso. Sin el juego, el host muestra un aviso (español e inglés) y vuelve a mirar una vez. El registro queda en `DivaExtendRecomp/log.txt`. La carpeta privada de la app sigue teniendo prioridad, para las pruebas (`bench-android.ps1`).
+  - Se eligió eso y no el selector de carpetas de Android (SAF) porque el runtime lee el disco con rutas y `fopen`; con SAF habría que copiar 1,8 GB a la carpeta privada. El permiso no vale para Google Play, pero la APK no va ahí.
+- **El idioma:** el host lee `idioma` de `game/data/settings.ini` (lo pone el launcher del PC) y, si se exportó, arranca `game/lang/<idioma>/eboot.reloc.elf` con su `disc`. Probado con es-MX.
+  - **La exportación ocupaba 1,8 GB por idioma:** en el PC los archivos de `game/lang/*/disc` iguales a los de `game/jp` son enlaces duros, pero al copiarlos al teléfono son copias enteras. `--export-android` limpia antes los idiomas (`prune_langs`) y ahora son 19–22 MB cada uno.
+- **Los ajustes:** los mismos de `settings.ini`, con dos excepciones en Android: siempre pantalla completa, y **escala 3 como máximo**. Medido con `bench-android.ps1` en el Redmi Note 12: escala 3, 60,0 FPS en la canción; escala 4 (lo habitual en el PC), 49,1.
+- **Salir y volver:** Android quita la superficie de la ventana mientras la app está en segundo plano y da otra al volver. El hilo del GE suelta el contexto GL y espera en su siguiente presentación (`psp_window_hold`, parche `0035`); con él se para el juego, que espera al GE. SDL pausa el sonido. Al volver, el contexto toma la superficie nueva en la primera presentación, aunque no se haya parado. Probado varias veces seguidas: la imagen, el sonido y los controles vuelven.
+- **Falta:**
+  - **Los videos se ven negros:** el juego decodifica los PMF con `sceMpeg`, que usa FFmpeg, y la APK no lo lleva. El video de demostración sale a los ~20 s en el título; el juego deja de presentar imágenes hasta que se pulsa un botón. Hay que compilar FFmpeg (solo el decodificador H.264) para Android.
+  - **El botón «atrás»** cierra la app sin preguntar.
+  - Una copia vieja de 2,2 GB que dejó `adb` en `Android/data/<paquete>/files` y la app no puede leer: se puede borrar del teléfono.

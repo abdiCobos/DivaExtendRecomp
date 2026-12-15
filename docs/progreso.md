@@ -1493,3 +1493,11 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 
 - De 5–13 a **59,8 FPS** en «ねこみみスイッチ» (Helio G96, Mali-G57, escala 2). Dos cambios: en OpenGL ES los vértices van a almacenamiento nuevo en cada dibujo (Mali copiaba los 4 MB del búfer en cada escritura; parche `0034`), y el juego se queda en los núcleos rápidos del teléfono.
 - `scripts\bench-android.ps1` mide en el teléfono como `bench.ps1` en el PC; `env.txt` pasa las variables de prueba. Detalle en `docs/android.md`.
+
+## 2026-12-14: An3, la carpeta del juego, los ajustes y salir de la app en Android
+
+- **La carpeta:** el juego exportado va en `DivaExtendRecomp` de la memoria del teléfono; la app pide «Acceso a todos los archivos» y, sin el juego, avisa. El registro queda en esa carpeta.
+- **Idioma y ajustes** de `settings.ini`: probado en español (es-MX). En Android siempre en pantalla completa y con escala 3 como máximo (escala 4 da 49 FPS en la canción; escala 3, 60).
+- **La exportación** limpia antes los idiomas: en el teléfono eran copias enteras del disco, 1,8 GB cada uno; ahora 19–22 MB.
+- **Salir y volver:** el GE suelta el contexto GL y espera mientras la app está en segundo plano; al volver toma la superficie nueva (parche `0035`). Imagen, sonido y controles vuelven.
+- **Falta:** los videos (FFmpeg para Android; el de demostración se ve negro) y el botón «atrás». Ver `docs/android.md`.
