@@ -53,7 +53,9 @@ adb shell am force-stop $P
 adb shell run-as $P rm files/env.txt
 
 $log = "$D\$Tag.txt"
-adb shell cat "/sdcard/Android/data/$P/files/log.txt" | Set-Content -Encoding utf8 $log
+# el registro está junto al juego: DivaExtendRecomp, o la carpeta compartida de la app si el juego está en la privada
+$src = if (adb shell run-as $P ls files/game/jp 2>$null) { "/sdcard/Android/data/$P/files/log.txt" } else { "/sdcard/DivaExtendRecomp/log.txt" }
+adb shell cat $src | Set-Content -Encoding utf8 $log
 $h = Select-String $log -Pattern '^\[host\] (\d+)s .* flips (\d+)' | ForEach-Object {
     [pscustomobject]@{ s = [int]$_.Matches[0].Groups[1].Value; f = [int]$_.Matches[0].Groups[2].Value } }
 $x = $h | Where-Object { $_.s -ge 150 } | Select-Object -First 1

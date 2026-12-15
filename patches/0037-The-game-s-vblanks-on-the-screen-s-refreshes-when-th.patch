@@ -1,0 +1,112 @@
+From f6a5d390b4fc9b22cecfea4e1e145b7cae9b64fa Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:40:48 -0700
+Subject: [PATCH] The game's vblanks on the screen's refreshes when the host
+ reports them (Android's Choreographer) and the rates match: its own 59.94 Hz
+ clock drifted against the screen and showed frames twice; frames shown twice
+ counted in Android's log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/psprecomp/hle.h |  5 +++++
+ src/hle/display.c       | 26 +++++++++++++++++++++++++-
+ src/render_gl.c         |  9 +++++----
+ 3 files changed, 35 insertions(+), 5 deletions(-)
+
+diff --git a/include/psprecomp/hle.h b/include/psprecomp/hle.h
+index c342ced..40852f6 100644
+--- a/include/psprecomp/hle.h
++++ b/include/psprecomp/hle.h
+@@ -144,6 +144,11 @@ void psp_display_reset(void);
+ /* Hold vblank waits to this many per second, changeable at any time. 0, the
+  * default, does not hold them at all. */
+ void psp_display_set_refresh_rate(double hz);
++/* The screen's refreshes, as the host learns them (Android's Choreographer): when the game's rate is
++ * the screen's (within 1 %), its vblanks fall a fixed time after them instead of on a clock of their
++ * own, which drifted against the screen's and showed a frame twice now and then. vsync_us is on the
++ * clock of timespec_get(TIME_UTC). */
++void psp_display_vsync(uint64_t vsync_us, uint32_t period_us);
+ /* Sleep until the next refresh, on the one clock every vblank wait uses. A vblank
+  * interrupt must come from here too. On a clock of its own, however close its rate,
+  * it drifts against the waits and every so often makes a game miss a refresh. */
+diff --git a/src/hle/display.c b/src/hle/display.c
+index 4819e77..461b5bc 100644
+--- a/src/hle/display.c
++++ b/src/hle/display.c
+@@ -10,6 +10,7 @@
+  * front buffer, and compare it against the same frame from an emulator.
+  */
+ 
++#include <stdlib.h>
+ #include "psprecomp/hle.h"
+ #include "psprecomp/render.h"
+ 
+@@ -193,11 +194,34 @@ static uint64_t vblank_index(uint64_t now, uint32_t frame_us) {
+     return g_vb_index;
+ }
+ 
++/* The last screen refresh the host reported and the screen's period (psp_display_vsync); 0 = none. */
++static volatile uint64_t g_vsync_us;
++static volatile uint32_t g_vsync_period_us, g_vsync_phase_us = 2000;
++
++void psp_display_vsync(uint64_t vsync_us, uint32_t period_us) {
++    static int read_env;
++    if (!read_env) {   /* PSPRECOMP_VSYNC_PHASE_US: how long after a refresh the game's vblank falls */
++        read_env = 1;
++        const char *e = getenv("PSPRECOMP_VSYNC_PHASE_US");
++        if (e) g_vsync_phase_us = (uint32_t)atoi(e);
++    }
++    g_vsync_period_us = period_us;
++    g_vsync_us = vsync_us;
++}
++
+ /* Returns when the vblank it waited for was due (microseconds, display_now_us). */
+ static uint64_t pace_vblank(uint32_t frame_us) {
+     uint64_t now = display_now_us();
+     if (!g_vblank_origin) g_vblank_origin = now;
+-    const uint64_t origin = g_vblank_origin;
++    uint64_t origin = g_vblank_origin;
++    /* On the screen's refreshes, a little after each (time for the frame to reach it before the next) */
++    const uint32_t period = g_vsync_period_us;
++    const uint64_t vsync = g_vsync_us;
++    if (vsync && period && frame_us * 100u > period * 99u && frame_us * 100u < period * 101u && vsync + g_vsync_phase_us < now + 1000000u) {
++        frame_us = period;
++        origin = vsync + g_vsync_phase_us;
++        if (origin > now) origin -= ((origin - now) / period + 1) * period;
++    }
+     const uint64_t boundary = (now - origin) / frame_us + 1;
+     const uint64_t target = origin + boundary * frame_us;
+     while (now < target) {
+diff --git a/src/render_gl.c b/src/render_gl.c
+index bf73743..64d6589 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -1549,20 +1549,21 @@ static void swap_buffers(void) {
+     /* Every 10 s in the log: frames, the longest gap between two, and how long presenting takes (a
+      * long one means frames queue up for the screen: they are shown late). */
+     static uint64_t period_start, last, swap_total, worst;
+-    static unsigned frames;
++    static unsigned frames, doubled;
+     const uint64_t before = SDL_GetTicksNS();
+     SDL_GL_SwapWindow(g_dc);
+     const uint64_t now = SDL_GetTicksNS();
+     if (!period_start) period_start = last = now;
+     if (now - last > worst) worst = now - last;
++    if (now - last > 25000000u && now - last < 60000000u) doubled++;   /* shown for two refreshes */
+     last = now;
+     swap_total += now - before;
+     frames++;
+     if (now - period_start >= 10000000000ull) {
+-        fprintf(stderr, "[fps] %.1f, longest frame %.1f ms, presenting %.1f ms\n", frames * 1e9 / (double)(now - period_start),
+-                worst / 1e6, swap_total / 1e6 / frames);
++        fprintf(stderr, "[fps] %.1f, longest frame %.1f ms, %u doubled, presenting %.1f ms\n", frames * 1e9 / (double)(now - period_start),
++                worst / 1e6, doubled, swap_total / 1e6 / frames);
+         period_start = now;
+-        frames = 0;
++        frames = doubled = 0;
+         swap_total = worst = 0;
+     }
+     return;
+-- 
+2.53.0.windows.1
+

@@ -183,7 +183,21 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 - **Control:** probado con un Switch Pro Controller por Bluetooth, sin tocar nada. Los botones táctiles se esconden al conectar un control o pulsar uno de sus botones, y vuelven al tocar la pantalla o al desconectarlo (`psp_touch_hide`, parche `0036`).
 - **FPS en el registro:** cada 10 s, `[fps]` con los FPS, el cuadro más largo y cuánto tarda presentar (solo en Android).
   - En una partida de ~10 min con el control: 59,2 FPS de media, sin caídas grandes. Pero casi cada 10 s hay de 2 a 5 cuadros que se quedan el doble (~35 ms): pequeños tirones. Presentar tarda 1,1 ms, así que las imágenes no se amontonan para la pantalla (no es de ahí el retraso que se notó al pulsar).
-  - Una causa probable: el reloj del juego va a 59,94 Hz (el de la PSP) y la pantalla a 60 Hz, y no se sincronizan. Queda pendiente.
+  - Una causa era que el reloj del juego (59,94 Hz, el de la PSP) y la pantalla (60 Hz) no se sincronizaban: resuelto con el vsync de Android (ver abajo). La otra, que el juego mismo pierde imágenes en los momentos pesados, sigue.
   - El teléfono llegó a «throttling moderado» de Android (carcasa a 45,9 °C, el núcleo rápido a 1,86 GHz en vez de 2,05).
 - **Videos:** FFmpeg 8.1.3 compilado para Android en WSL (`scripts/ffmpeg-android.sh`: clang de Ubuntu con el sysroot y el compiler-rt del NDK de Windows). Solo lo que usa el juego: los decodificadores H.264, ATRAC3+ y MP3, y para la música propia del modo Edit avformat, swresample y los formatos de audio comunes. Son 4 `.so`, 3,3 MB; la APK pasa a 5,3 MB. En Android se cargan como `libavcodec.so`, sin número de versión (`mpeg.c`). Probado: el video de demostración se ve y suena; va a 30 FPS.
   - El código fuente es el tarball oficial, con la firma comprobada (clave de publicación de FFmpeg `FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8`). Es LGPL y se compila sin `--enable-gpl`.
+
+## El reloj del juego, al ritmo de la pantalla (2026-12-14)
+
+- **Antes:** los vblanks del juego salían de un reloj propio de 59,94 Hz, sin relación con los refrescos de la pantalla (60 Hz). Se desfasaban poco a poco y, cuando caían cerca del refresco, una imagen llegaba tarde y otra se veía dos veces.
+- **Ahora:** un hilo del host recibe los refrescos del Choreographer de Android (`AChoreographer_postFrameCallback64`, `main.c`) y se los pasa al runtime (`psp_display_vsync`, parche `0037`). Si el juego pide el ritmo de la pantalla (±1 %), sus vblanks caen 2 ms después de cada refresco (`PSPRECOMP_VSYNC_PHASE_US` para cambiarlo). `DIVAEX_SIN_VSYNC=1` vuelve al reloj propio. En el turbo, o con otro ritmo, no cambia nada.
+- **Medido** con `bench-android.ps1`, la misma canción en A/B (el registro `[fps]` cuenta las imágenes que se vieron dos veces):
+
+| | FPS de 150 a 160 s | Imágenes dobles en la partida |
+|---|---|---|
+| Reloj propio | 59,2 | 69 |
+| Con el vsync | 59,8 | 47 |
+
+- **Lo que queda es del propio juego:** en los momentos pesados de la canción (140–145 s) pierde imágenes él mismo, en las dos pruebas por igual: 273 imágenes en 297 vblanks. Ahí una imagen tarda más de 16,7 ms entre el hilo principal y el GE. Para eso hay que seguir optimizando (An6).
+- **`bench-android.ps1` estaba roto desde An3:** el juego ya no estaba en la carpeta privada y no leía `env.txt`, así que medía la pantalla de título. Ahora `env.txt` (y `DATOS`) se leen siempre de la carpeta privada, y el script lee el registro de donde esté el juego. La medida «60,0 FPS con el teléfono caliente» de esa tarde no valía. Las de escala 3 y 4 (An3) son de antes y sí valen.

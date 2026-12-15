@@ -37,7 +37,7 @@ add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 # es libdivagame.so, que arma el launcher del PC (--export-android) y que pide los psp_* de esta.
 if(ANDROID)
     add_library(divart SHARED src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c)
-    target_link_libraries(divart PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,psprecomp>")
+    target_link_libraries(divart PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,psprecomp>" android)
     return()
 endif()
 

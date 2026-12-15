@@ -42,6 +42,9 @@
 #ifdef __ANDROID__
 #include <dlfcn.h>
 #include <sched.h>
+#include <pthread.h>
+#include <android/choreographer.h>
+#include <android/looper.h>
 #include <SDL3/SDL_main.h>   /* main pasa a ser SDL_main, al que llama SDLActivity */
 #endif
 
@@ -100,6 +103,39 @@ static void android_fast_cores(void) {
     for (int i = 0; i < n; i++) if (freq[i] == best) { CPU_SET(i, &set); fast++; }
     if (fast && fast < n && sched_setaffinity(0, sizeof set, &set) == 0)
         fprintf(stderr, "[host] %d de %d núcleos (los rápidos, %ld MHz)\n", fast, n, best / 1000);
+}
+
+/* Los refrescos de la pantalla, del Choreographer de Android, para el reloj del juego
+ * (psp_display_vsync): con uno propio de 59,94 Hz contra la pantalla de 60, cada 10 s se veían de 2 a 5
+ * imágenes dos veces. El periodo sale de los refrescos seguidos. */
+static void vsync_frame(int64_t frame_ns, void *data) {
+    static int64_t last;
+    static double period_ns;
+    const int64_t d = last ? frame_ns - last : 0;
+    last = frame_ns;
+    if (d > 4000000 && d < 50000000 && (period_ns == 0 || d < period_ns * 1.5))
+        period_ns = period_ns == 0 ? (double)d : period_ns + ((double)d - period_ns) / 16;
+    if (period_ns > 0) {
+        struct timespec mono, rt;
+        clock_gettime(CLOCK_MONOTONIC, &mono);
+        timespec_get(&rt, TIME_UTC);
+        const int64_t to_rt = ((int64_t)rt.tv_sec - mono.tv_sec) * 1000000000 + (rt.tv_nsec - mono.tv_nsec);
+        psp_display_vsync((uint64_t)((frame_ns + to_rt) / 1000), (uint32_t)(period_ns / 1000 + 0.5));
+    }
+    AChoreographer_postFrameCallback64(AChoreographer_getInstance(), vsync_frame, data);
+}
+
+static void *vsync_thread(void *arg) {
+    (void)arg;
+    ALooper_prepare(0);
+    AChoreographer_postFrameCallback64(AChoreographer_getInstance(), vsync_frame, NULL);
+    for (;;) ALooper_pollOnce(-1, NULL, NULL, NULL);
+    return NULL;
+}
+
+static void android_vsync_start(void) {
+    pthread_t t;
+    if (pthread_create(&t, NULL, vsync_thread, NULL) == 0) pthread_detach(t);
 }
 
 /* Android: la carpeta de la app en el almacenamiento compartido (lo que exporta el launcher del PC). */
@@ -939,11 +975,12 @@ int main(int argc, char **argv) {
     snprintf(data, sizeof data, "%s/game/data", root);
     argc = 4;
     argv = av;
-    /* Pruebas: env.txt en la carpeta del juego, con líneas CLAVE=valor (DIVAEX_AUTO...). Dos claves
-     * son de aquí: SEGUNDOS (la duración de la prueba, el 4.º argumento en el PC) y DATOS (otra carpeta
-     * de partidas, dentro de la del juego). */
+    /* Pruebas: env.txt en la carpeta privada de la app (la escribe adb con run-as; bench-android.ps1),
+     * con líneas CLAVE=valor (DIVAEX_AUTO...). Dos claves son de aquí: SEGUNDOS (la duración de la
+     * prueba, el 4.º argumento en el PC) y DATOS (otra carpeta de partidas, dentro de la privada). */
     static char env_path[1100], seconds[16];
-    snprintf(env_path, sizeof env_path, "%s/env.txt", root);
+    const char *env_dir = priv ? priv : root;
+    snprintf(env_path, sizeof env_path, "%s/env.txt", env_dir);
     FILE *env = fopen(env_path, "r");
     if (env) {
         char line[2048];
@@ -953,7 +990,7 @@ int main(int argc, char **argv) {
             if (!eq || line[0] == '#') continue;
             *eq = 0;
             if (!strcmp(line, "SEGUNDOS")) { snprintf(seconds, sizeof seconds, "%s", eq + 1); av[4] = seconds; argc = 5; }
-            else if (!strcmp(line, "DATOS")) snprintf(data, sizeof data, "%s/%s", root, eq + 1);
+            else if (!strcmp(line, "DATOS")) snprintf(data, sizeof data, "%s/%s", env_dir, eq + 1);
             else setenv(line, eq + 1, 1);
             fprintf(stderr, "[host] env.txt: %s=%s\n", line, eq + 1);
         }
@@ -961,6 +998,7 @@ int main(int argc, char **argv) {
     }
     /* Medido en un Helio G96 (2 A76 y 6 A55): la canción a 60 FPS en vez de 53. DIVAEX_TODOS=1 lo quita. */
     if (!getenv("DIVAEX_TODOS")) android_fast_cores();
+    if (!getenv("DIVAEX_SIN_VSYNC")) android_vsync_start();
     /* El idioma de settings.ini (lo elige el launcher del PC): su EBOOT y su disco, si se exportaron. */
     settings_load(data);
     char lang_eboot[1100];

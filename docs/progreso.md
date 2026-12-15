@@ -1507,3 +1507,9 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - Con un control (Switch Pro por Bluetooth) los botones táctiles se esconden; vuelven al tocar la pantalla.
 - El registro anota los FPS cada 10 s. En 10 min de partida: 59,2 de media, con 2–5 cuadros dobles cada 10 s (pequeños tirones; probablemente el reloj de 59,94 Hz contra la pantalla de 60 Hz; pendiente).
 - Los videos ya se ven en Android: FFmpeg 8.1.3 compilado para arm64 (`scripts/ffmpeg-android.sh`), 3,3 MB en la APK.
+
+## 2026-12-14: el reloj del juego, al ritmo de la pantalla en Android
+
+- Los vblanks del juego siguen ahora los refrescos de la pantalla (Choreographer de Android, parche `0037`). En la misma canción: 59,2 → 59,8 FPS, y 69 → 47 imágenes dobles.
+- Los tirones que quedan son del propio juego, que pierde imágenes en los momentos pesados: falta optimizar (An6).
+- `bench-android.ps1` vuelve a medir de verdad: estaba roto desde que el juego se movió a `DivaExtendRecomp`.
