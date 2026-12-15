@@ -94,8 +94,8 @@ diva_launcher.exe --export-android <carpeta>
 |---|---|---|
 | **An1** | ✅ El juego arranca en un teléfono (2026-12-14, ver abajo) | — |
 | **An2** | ✅ Renderizador para ES 3 (parche `0029`, probado en PC con `PSPRECOMP_GL_DEPTH_EMU=1`) | An1 para probarlo en ES |
-| **An3** | ✅ El juego en la carpeta `DivaExtendRecomp` del teléfono, idioma y ajustes de `settings.ini`, pausa al salir de la app (2026-12-14, ver abajo). Faltan los videos (FFmpeg para Android) y el botón «atrás» | — |
-| **An4** | ✅ Controles táctiles (2026-12-14, ver abajo). Falta poder moverlos o esconderlos, y probar un mando Bluetooth | — |
+| **An3** | ✅ El juego en la carpeta `DivaExtendRecomp` del teléfono, idioma y ajustes de `settings.ini`, pausa al salir de la app (2026-12-14, ver abajo). Falta el botón «atrás» | — |
+| **An4** | ✅ Controles táctiles (2026-12-14, ver abajo); se esconden con un control (probado con un Switch Pro por Bluetooth). Falta poder moverlos | — |
 | **An5** | ✅ `--export-android` en el launcher de Windows (probado) y `divaex export-android` en Linux (compila, sin probar). Falta el botón (con An1) | — |
 | **An7** | Preparar en el teléfono: Zig y nuestras herramientas dentro de la APK, cola de compilación con pausa por temperatura y reanudación | An1 |
 | **An6** | ✅ La canción a 60 FPS en un Helio G96 (2026-12-14, ver abajo). Falta medir partidas largas (temperatura) y otros teléfonos | — |
@@ -127,6 +127,7 @@ Cómo se arma, todo desde Windows:
    - **Android 10 (API 29) como mínimo:** el runtime usa `timespec_get`, que bionic tiene desde ahí.
 3. **La APK**, sin Gradle: `scripts\android-apk.ps1` (javac de las clases Java de SDL y `src/android/java/.../DivaActivity.java`, d8, aapt2, las dos `.so`, zipalign y apksigner con la clave de depuración). Sale `build\android-apk\DivaExtendRecomp.apk`, 3,8 MB, depurable.
 4. **El juego:** `diva_launcher.exe --export-android build\android-export` (An5).
+5. **FFmpeg** (para los videos; opcional): `wsl -d Ubuntu -- bash scripts/ffmpeg-android.sh` y copiar `~/ffmpeg-android/out/{lib,include}` a `build\android-ffmpeg`; el `cmake` de `build\android` lleva entonces `-DPSPRECOMP_FFMPEG_INCLUDE=build/android-ffmpeg/include`, y `android-apk.ps1` mete las `.so` que encuentre.
 
 **Arranque en el teléfono** (`src/host/main.c`, `__ANDROID__`): SDLActivity llama a `SDL_main` de `libdivart.so` sin argumentos. El host busca el juego en la carpeta privada de la app (`/data/data/<paquete>/files`) y, si no está, en la compartida (`Android/data/<paquete>/files`); escribe el registro en `log.txt` de la compartida (`adb shell cat`). Copia `lib/libdivagame.so` a la carpeta privada, la deja de solo lectura (Android 14 lo exige) y la carga con `dlopen`; el enlazador de Android resuelve sus `psp_*` en `libdivart.so`, ya cargada. Siempre apaisado (`SDL_HINT_ORIENTATIONS`).
 
@@ -173,6 +174,16 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 - **Los ajustes:** los mismos de `settings.ini`, con dos excepciones en Android: siempre pantalla completa, y **escala 3 como máximo**. Medido con `bench-android.ps1` en el Redmi Note 12: escala 3, 60,0 FPS en la canción; escala 4 (lo habitual en el PC), 49,1.
 - **Salir y volver:** Android quita la superficie de la ventana mientras la app está en segundo plano y da otra al volver. El hilo del GE suelta el contexto GL y espera en su siguiente presentación (`psp_window_hold`, parche `0035`); con él se para el juego, que espera al GE. SDL pausa el sonido. Al volver, el contexto toma la superficie nueva en la primera presentación, aunque no se haya parado. Probado varias veces seguidas: la imagen, el sonido y los controles vuelven.
 - **Falta:**
-  - **Los videos se ven negros:** el juego decodifica los PMF con `sceMpeg`, que usa FFmpeg, y la APK no lo lleva. El video de demostración sale a los ~20 s en el título; el juego deja de presentar imágenes hasta que se pulsa un botón. Hay que compilar FFmpeg (solo el decodificador H.264) para Android.
+  - ~~Los videos se veían negros~~: resuelto con FFmpeg para Android (ver abajo).
   - **El botón «atrás»** cierra la app sin preguntar.
   - Una copia vieja de 2,2 GB que dejó `adb` en `Android/data/<paquete>/files` y la app no puede leer: se puede borrar del teléfono.
+
+## Control, FPS y videos (2026-12-14)
+
+- **Control:** probado con un Switch Pro Controller por Bluetooth, sin tocar nada. Los botones táctiles se esconden al conectar un control o pulsar uno de sus botones, y vuelven al tocar la pantalla o al desconectarlo (`psp_touch_hide`, parche `0036`).
+- **FPS en el registro:** cada 10 s, `[fps]` con los FPS, el cuadro más largo y cuánto tarda presentar (solo en Android).
+  - En una partida de ~10 min con el control: 59,2 FPS de media, sin caídas grandes. Pero casi cada 10 s hay de 2 a 5 cuadros que se quedan el doble (~35 ms): pequeños tirones. Presentar tarda 1,1 ms, así que las imágenes no se amontonan para la pantalla (no es de ahí el retraso que se notó al pulsar).
+  - Una causa probable: el reloj del juego va a 59,94 Hz (el de la PSP) y la pantalla a 60 Hz, y no se sincronizan. Queda pendiente.
+  - El teléfono llegó a «throttling moderado» de Android (carcasa a 45,9 °C, el núcleo rápido a 1,86 GHz en vez de 2,05).
+- **Videos:** FFmpeg 8.1.3 compilado para Android en WSL (`scripts/ffmpeg-android.sh`: clang de Ubuntu con el sysroot y el compiler-rt del NDK de Windows). Solo lo que usa el juego: los decodificadores H.264, ATRAC3+ y MP3, y para la música propia del modo Edit avformat, swresample y los formatos de audio comunes. Son 4 `.so`, 3,3 MB; la APK pasa a 5,3 MB. En Android se cargan como `libavcodec.so`, sin número de versión (`mpeg.c`). Probado: el video de demostración se ve y suena; va a 30 FPS.
+  - El código fuente es el tarball oficial, con la firma comprobada (clave de publicación de FFmpeg `FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8`). Es LGPL y se compila sin `--enable-gpl`.

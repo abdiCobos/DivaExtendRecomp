@@ -25,13 +25,16 @@ if ($LASTEXITCODE) { throw "d8" }
 if ($LASTEXITCODE) { throw "aapt2" }
 
 Copy-Item "$R\build\android-sdl3\libSDL3.so", "$R\build\android\libdivart.so" "$out\lib\arm64-v8a"
+# FFmpeg para los videos (scripts/ffmpeg-android.sh); sin él, el juego corre sin videos
+$ff = @(Get-ChildItem "$R\build\android-ffmpeg\lib\*.so" -ErrorAction SilentlyContinue)
+$ff | Copy-Item -Destination "$out\lib\arm64-v8a"
 & "$Sdk\ndk\$((Get-ChildItem "$Sdk\ndk" | Select-Object -Last 1).Name)\toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe" "$out\lib\arm64-v8a\libdivart.so"
 python -I -c @"
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'a', zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[2] + '/classes.dex', 'classes.dex')
-    for n in ('libSDL3.so', 'libdivart.so'): z.write(sys.argv[2] + '/lib/arm64-v8a/' + n, 'lib/arm64-v8a/' + n)
-"@ "$out\base.apk" $out
+    for n in ['libSDL3.so', 'libdivart.so'] + sys.argv[3:]: z.write(sys.argv[2] + '/lib/arm64-v8a/' + n, 'lib/arm64-v8a/' + n)
+"@ "$out\base.apk" $out @($ff | ForEach-Object Name)
 & "$bt\zipalign.exe" -p -f 4 "$out\base.apk" "$out\aligned.apk"
 if ($LASTEXITCODE) { throw "zipalign" }
 & "$bt\apksigner.bat" sign --ks "$HOME\.android\debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey `

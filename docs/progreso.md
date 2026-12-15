@@ -1501,3 +1501,9 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **La exportación** limpia antes los idiomas: en el teléfono eran copias enteras del disco, 1,8 GB cada uno; ahora 19–22 MB.
 - **Salir y volver:** el GE suelta el contexto GL y espera mientras la app está en segundo plano; al volver toma la superficie nueva (parche `0035`). Imagen, sonido y controles vuelven.
 - **Falta:** los videos (FFmpeg para Android; el de demostración se ve negro) y el botón «atrás». Ver `docs/android.md`.
+
+## 2026-12-14: control, FPS y videos en Android
+
+- Con un control (Switch Pro por Bluetooth) los botones táctiles se esconden; vuelven al tocar la pantalla.
+- El registro anota los FPS cada 10 s. En 10 min de partida: 59,2 de media, con 2–5 cuadros dobles cada 10 s (pequeños tirones; probablemente el reloj de 59,94 Hz contra la pantalla de 60 Hz; pendiente).
+- Los videos ya se ven en Android: FFmpeg 8.1.3 compilado para arm64 (`scripts/ffmpeg-android.sh`), 3,3 MB en la APK.
