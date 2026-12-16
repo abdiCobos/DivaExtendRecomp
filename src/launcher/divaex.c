@@ -281,6 +281,119 @@ static int extract_iso(const char *iso, const char *outdir) {
     return ok;
 }
 
+/* Un archivo suelto de la ISO (ruta con /), sin extraerla entera. */
+static int iso_lookup(uint32_t lba, uint32_t size, const char *path, uint32_t *flba, uint32_t *fsize) {
+    const char *slash = strchr(path, '/');
+    const size_t want = slash ? (size_t)(slash - path) : strlen(path);
+    uint8_t *d = malloc(size);
+    if (!d || !iso_read(lba, size, d)) { free(d); return 0; }
+    int ok = 0;
+    for (uint32_t pos = 0; pos + 34 <= size && !ok;) {
+        const uint8_t len = d[pos];
+        if (!len) { pos = (pos / 2048 + 1) * 2048; continue; }
+        uint32_t elba, esize;
+        memcpy(&elba, d + pos + 2, 4);
+        memcpy(&esize, d + pos + 10, 4);
+        const uint8_t flags = d[pos + 25], nlen = d[pos + 32];
+        const char *name = (const char *)(d + pos + 33);
+        size_t k = 0;
+        while (k < nlen && name[k] != ';') k++;
+        if (k == want && !strncasecmp(name, path, want)) {
+            if (slash && (flags & 2)) ok = iso_lookup(elba, esize, slash + 1, flba, fsize);
+            else if (!slash && !(flags & 2)) { *flba = elba; *fsize = esize; ok = 1; }
+            break;
+        }
+        pos += len;
+    }
+    free(d);
+    return ok;
+}
+
+static int iso_extract_file(const char *iso, const char *path, const char *dst) {
+    g_iso = fopen(iso, "rb");
+    if (!g_iso) return 0;
+    uint8_t pvd[2048];
+    uint32_t lba, size, flba, fsize;
+    int ok = iso_read(16, 2048, pvd) && pvd[0] == 1 && !memcmp(pvd + 1, "CD001", 5);
+    if (ok) {
+        memcpy(&lba, pvd + 156 + 2, 4);
+        memcpy(&size, pvd + 156 + 10, 4);
+        ok = iso_lookup(lba, size, path, &flba, &fsize) && iso_copy(flba, fsize, dst);
+    }
+    fclose(g_iso);
+    return ok;
+}
+
+/* Una ISO traducida o modificada se prepara con ella si es este juego y su código es el japonés (lo
+ * mismo que en launcher.c): los parches de fans solo cambian 5 instrucciones, que se ponen a cero. */
+#define CODE_SIZE   4078480u
+#define CODE_SHA256 "e8f033568dbeee65ce4a181a6df44a2017c199f94865e2be72a381a90c546392"
+static const uint32_t FAN_CODE[] = { 0x0887AC14u, 0x0887C120u, 0x0887D2A0u, 0x0891273Cu, 0x089C2DB0u };
+
+static int is_elf(const char *path) {
+    uint8_t m[4] = { 0 };
+    FILE *f = fopen(path, "rb");
+    if (f) { if (fread(m, 1, 4, f) != 4) m[0] = 0; fclose(f); }
+    return !memcmp(m, "\x7f" "ELF", 4);
+}
+
+static int relocate(const char *in, const char *out, int quiet) {
+    size_t n;
+    uint32_t total, nrel, image;
+    uint8_t *d = read_all(in, &n), *o = d ? prx_relocate(d, (uint32_t)n, &total, &nrel, &image) : NULL;
+    free(d);
+    const int ok = o && write_all(out, o, total);
+    free(o);
+    if (ok && !quiet) printf("  %u reubicaciones aplicadas, imagen de %u bytes\n", nrel, image);
+    return ok;
+}
+
+static int code_is_extend(const char *rel) {
+    char tmp[PATH_MAX], hex[129];
+    snprintf(tmp, sizeof tmp, "%s.code", rel);
+    size_t n;
+    uint8_t *d = read_all(rel, &n);
+    int ok = d && n >= 0x100 + CODE_SIZE;
+    if (ok) {
+        for (size_t i = 0; i < sizeof FAN_CODE / sizeof *FAN_CODE; i++) memset(d + 0x100 + FAN_CODE[i] - 0x08804000u, 0, 4);
+        ok = write_all(tmp, d + 0x100, CODE_SIZE) && hash_file("sha256sum", tmp, hex, sizeof hex) && !strcasecmp(hex, CODE_SHA256);
+    }
+    free(d);
+    unlink(tmp);
+    return ok;
+}
+
+/* Antes de tocar game/jp: 1 es extend con el código japonés, 0 no es este juego, -1 cambia el código. */
+static int modded_iso(const char *iso) {
+    char dir[PATH_MAX], sfo[PATH_MAX], eb[PATH_MAX], rel[PATH_MAX];
+    join(dir, g_root, "game/data");
+    mkdirs(dir);
+    join(sfo, dir, "PARAM.SFO.tmp");
+    join(eb, dir, "EBOOT.BIN.tmp");
+    join(rel, dir, "EBOOT.reloc.tmp");
+    int r = 0;
+    if (iso_extract_file(iso, "PSP_GAME/PARAM.SFO", sfo)) {   /* el Title ID */
+        size_t n;
+        uint8_t *b = read_all(sfo, &n);
+        for (size_t i = 0; b && i + 9 <= n && !r; i++) r = !memcmp(b + i, "NPJH50465", 9);
+        free(b);
+    }
+    unlink(sfo);
+    /* un EBOOT cifrado va firmado por Sony: su código se comprueba después de descifrarlo */
+    if (r && iso_extract_file(iso, "PSP_GAME/SYSDIR/EBOOT.BIN", eb) && is_elf(eb))
+        r = relocate(eb, rel, 1) && code_is_extend(rel) ? 1 : -1;
+    unlink(eb); unlink(rel);
+    return r;
+}
+
+/* Preparado desde una ISO traducida, game/jp es esa traducción: su nombre queda en game/data/base.txt,
+ * y los idiomas incluidos no se arman (traducen el texto japonés: saldrían a medias). */
+static int translated_base(void) {
+    char p[PATH_MAX];
+    join(p, g_root, "game/data/base.txt");
+    return file_exists(p);
+}
+
 /* ---- pasos 5 y 6: generar el C y compilarlo ------------------------------------------------------ */
 
 static int emit_c(const char *elf) {
@@ -892,6 +1005,13 @@ static int build_builtin_langs(int only_stale) {
         memcpy(code, e->d_name, l - 4);
         code[l - 4] = 0;
         if (!strcmp(code, "letras") || strchr(code, '_')) continue;   /* letras.txt y <código>_imagenes.txt */
+        if (translated_base()) {
+            char out[PATH_MAX];
+            snprintf(out, sizeof out, "%s/game/lang/%s", g_root, code);
+            char *rm[] = { "rm", "-rf", out, NULL };
+            run(rm);
+            continue;
+        }
         if (only_stale && !lang_stale(code)) continue;
         printf("  idioma %s...\n", code);
         n += build_lang(code);
@@ -913,39 +1033,58 @@ static int prepare(const char *iso) {
     printf("[1/6] Verificando la ISO (SHA1)...\n");
     fflush(stdout);
     if (!hash_file("sha1sum", iso, hex, sizeof hex)) { printf("ERROR: no se pudo leer la ISO.\n"); return 0; }
-    if (strcmp(hex, EXPECTED_SHA1) && strcmp(hex, BAHAMUT_SHA1)) {
-        printf("ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.\n"
-               "  Si es una ISO traducida o modificada, prepara con la japonesa original: el port ya trae inglés,\n"
-               "  español y portugués (divaex lang en|es-MX|pt-BR).\n"
-               "  If this is a translated or modified ISO, prepare with the original Japanese one:\n"
-               "  the port already has English built in (divaex lang en).\n", hex);
+    const int known = !strcmp(hex, EXPECTED_SHA1) || !strcmp(hex, BAHAMUT_SHA1);
+    const int modded = known ? 0 : modded_iso(iso);
+    if (!known && modded <= 0) {
+        printf("ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.\n", hex);
+        if (modded < 0)
+            printf("  Es una ISO modificada que cambia el código del juego: prepara con la japonesa original.\n"
+                   "  This modified ISO changes the game's code: prepare with the original Japanese one.\n");
         return 0;
     }
-    printf("  ISO correcta (NPJH50465 v1.01).\n");
+    printf(modded ? "  ISO traducida o modificada: se prepara con ella.\n" : "  ISO correcta (NPJH50465 v1.01).\n");
 
     printf("[2/6] Extrayendo la ISO en game/jp...\n");
     if (!extract_iso(iso, jp)) { printf("ERROR: falló la extracción.\n"); return 0; }
+    {
+        char data[PATH_MAX], base[PATH_MAX];
+        join(data, g_root, "game/data");
+        mkdirs(data);
+        join(base, data, "base.txt");
+        unlink(base);
+        if (modded) {   /* el nombre del archivo, sin la extensión */
+            const char *nm = strrchr(iso, '/');
+            char name[256];
+            snprintf(name, sizeof name, "%s", nm ? nm + 1 : iso);
+            char *dot = strrchr(name, '.');
+            if (dot) *dot = 0;
+            write_all(base, name, strlen(name));
+        }
+    }
 
     printf("[3/6] Descifrando el EBOOT...\n");
-    if (!fetch_zig() || !build_prxdec(tool)) return 0;
-    char *dargv[] = { tool, eboot, dec, NULL };
-    if (run(dargv) != 0 || !file_exists(dec)) { printf("ERROR: no se pudo descifrar el EBOOT.\n"); return 0; }
+    if (is_elf(eboot)) {   /* las traducciones de fans lo traen ya descifrado */
+        size_t n;
+        uint8_t *d = read_all(eboot, &n);
+        const int ok = d && write_all(dec, d, n);
+        free(d);
+        if (!ok) { printf("ERROR: no se pudo descifrar el EBOOT.\n"); return 0; }
+    } else {
+        if (!fetch_zig() || !build_prxdec(tool)) return 0;
+        char *dargv[] = { tool, eboot, dec, NULL };
+        if (run(dargv) != 0 || !file_exists(dec)) { printf("ERROR: no se pudo descifrar el EBOOT.\n"); return 0; }
+    }
 
     printf("[4/6] Reubicando el EBOOT en 0x08804000...\n");
-    size_t n;
-    uint32_t total, nrel, image;
-    uint8_t *d = read_all(dec, &n), *o = prx_relocate(d, (uint32_t)n, &total, &nrel, &image);
-    free(d);
-    if (!o || !write_all(rel, o, total)) { free(o); printf("ERROR: falló la reubicación.\n"); return 0; }
-    free(o);
-    printf("  %u reubicaciones aplicadas, imagen de %u bytes\n", nrel, image);
+    if (!relocate(dec, rel, 0)) { printf("ERROR: falló la reubicación.\n"); return 0; }
+    if (modded && !code_is_extend(rel)) { printf("ERROR: esta ISO cambia el código del juego.\n"); return 0; }
 
     printf("[5/6] Generando el C del juego...\n");
     fflush(stdout);
     if (!emit_c(rel)) { printf("ERROR: falló la generación de C.\n"); return 0; }
 
     printf("[6/6] Compilando el port (varios minutos la primera vez)...\n");
-    if (!compile_game()) { printf("ERROR: falló la compilación.\n"); return 0; }
+    if (!fetch_zig() || !compile_game()) { printf("ERROR: falló la compilación.\n"); return 0; }   /* con un EBOOT ya descifrado, Zig no se bajó en el paso 3 */
     fetch_ffmpeg();
 
     printf("Idiomas incluidos (español, inglés y portugués)...\n");
@@ -954,7 +1093,8 @@ static int prepare(const char *iso) {
     join(data, g_root, "game/data");
     mkdirs(data);
     settings_load(data);
-    if (!g_settings.lang[0]) {   /* la primera vez, el idioma del sistema (el japonés sigue con «divaex lang ja») */
+    if (modded) { if (g_settings.lang[0]) { g_settings.lang[0] = 0; settings_save(data); } }   /* el de la ISO */
+    else if (!g_settings.lang[0]) {   /* la primera vez, el idioma del sistema (el japonés sigue con «divaex lang ja») */
         const char *l = getenv("LC_ALL");
         if (!l || !*l) l = getenv("LC_MESSAGES");
         if (!l || !*l) l = getenv("LANG");

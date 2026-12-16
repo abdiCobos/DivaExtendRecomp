@@ -14,3 +14,5 @@
 - Segmento 1: 0x567DB8, 320 bytes en archivo y 251 432 en memoria (datos + BSS).
 - Base de carga en Ghidra/PPSSPP: `0x08804000`.
 - Imports: 29 bibliotecas, 265 funciones. Detalle en `docs/imports.md`.
+
+- Código del EBOOT reubicado (4 078 480 bytes desde `0x08804000`, con las 5 instrucciones que cambian las traducciones de fans a cero), SHA256: `E8F033568DBEEE65CE4A181A6DF44A2017C199F94865E2BE72A381A90C546392`. Igual en la japonesa, la inglesa v2.0 rev3 y la española 3.01. Lo usa `modded_iso()`.

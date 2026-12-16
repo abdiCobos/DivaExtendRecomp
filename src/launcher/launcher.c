@@ -99,10 +99,30 @@ static int find_root(void) {
  * en el suyo. Con una traducción de terceros, el de Windows (y si no es ninguno de esos, inglés). */
 enum { UI_ES, UI_EN_, UI_JA_, UI_PT_ };
 static int g_ui = UI_EN_;
+/* Preparado desde una ISO traducida, game\jp es esa traducción: su nombre (el del archivo) queda en
+ * game\data\launcher\base.txt y sustituye a «Japonés (original)» en la lista de idiomas. */
+static wchar_t g_base[64];
+static int g_base_read;
+static const wchar_t *base_name(void) {
+    if (!g_base_read) {
+        g_base_read = 1;
+        g_base[0] = 0;
+        wchar_t p[MAX_PATH];
+        path_join(p, MAX_PATH, g_root, L"game\\data\\launcher\\base.txt");
+        FILE *f = _wfopen(p, L"rb");
+        if (f) {
+            char u8[192] = { 0 };
+            if (fread(u8, 1, sizeof u8 - 1, f)) { u8[strcspn(u8, "\r\n")] = 0; MultiByteToWideChar(CP_UTF8, 0, u8, -1, g_base, 64); }
+            g_base[63] = 0;
+            fclose(f);
+        }
+    }
+    return g_base;
+}
 static void ui_lang_update(void) {
     const char *l = g_settings.lang;
     const WORD win = PRIMARYLANGID(GetUserDefaultUILanguage());
-    g_ui = !l[0] ? UI_JA_ : !strncmp(l, "en", 2) ? UI_EN_ : !strncmp(l, "es", 2) ? UI_ES : !strncmp(l, "pt", 2) ? UI_PT_
+    g_ui = !l[0] && !base_name()[0] ? UI_JA_ : !strncmp(l, "en", 2) ? UI_EN_ : !strncmp(l, "es", 2) ? UI_ES : !strncmp(l, "pt", 2) ? UI_PT_
          : win == LANG_SPANISH ? UI_ES : win == LANG_JAPANESE ? UI_JA_ : win == LANG_PORTUGUESE ? UI_PT_ : UI_EN_;
 }
 static const wchar_t *ui_find(const wchar_t *const (*t)[2], size_t n, const wchar_t *es) {
@@ -939,6 +959,67 @@ static int prepare_up_to_date(void) {
     return !strcmp(now, was);
 }
 
+/* Una ISO traducida o modificada se prepara con ella si es este juego y su código es el japonés. Los
+ * parches de fans (inglés v2.0 rev3, español 3.01) solo cambian 5 instrucciones: 4 direcciones de texto
+ * y la de la canción 37 (SONG37_HOOK). Para comparar se ponen a cero; el C se genera de su EBOOT, así
+ * que quedan como las dejó la traducción. Los textos y los CPK son los suyos. */
+#define CODE_SIZE   4078480u   /* .text desde 0x08804000; en el .elf reubicado empieza en 0x100 */
+#define CODE_SHA256 "E8F033568DBEEE65CE4A181A6DF44A2017C199F94865E2BE72A381A90C546392"
+static const uint32_t FAN_CODE[] = { 0x0887AC14u, 0x0887C120u, 0x0887D2A0u, 0x0891273Cu, 0x089C2DB0u };
+static int iso_extract_file(const wchar_t *iso, const char *path, const wchar_t *dst);
+
+static int code_is_extend(const wchar_t *rel) {
+    wchar_t tmp[MAX_PATH];
+    wcscpy(tmp, rel); wcsncat(tmp, L".code", MAX_PATH - wcslen(tmp) - 1);
+    FILE *f = _wfopen(rel, L"rb");
+    if (!f) return 0;
+    uint8_t *code = (uint8_t *)malloc(CODE_SIZE);
+    int ok = code && !_fseeki64(f, 0x100, SEEK_SET) && fread(code, 1, CODE_SIZE, f) == CODE_SIZE;
+    fclose(f);
+    if (ok) {
+        for (size_t i = 0; i < sizeof FAN_CODE / sizeof *FAN_CODE; i++) memset(code + FAN_CODE[i] - 0x08804000u, 0, 4);
+        FILE *o = _wfopen(tmp, L"wb");
+        ok = o && fwrite(code, 1, CODE_SIZE, o) == CODE_SIZE;
+        if (o) fclose(o);
+    }
+    free(code);
+    char hex[65] = { 0 };
+    ok = ok && hash_file(tmp, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) && !strcmp(hex, CODE_SHA256);
+    DeleteFileW(tmp);
+    return ok;
+}
+
+static int is_elf(const wchar_t *path) {
+    uint8_t magic[4] = { 0 };
+    FILE *f = _wfopen(path, L"rb");
+    if (f) { if (fread(magic, 1, 4, f) != 4) magic[0] = 0; fclose(f); }
+    return !memcmp(magic, "\x7f" "ELF", 4);
+}
+
+/* Antes de tocar game\jp: 1 es extend con el código japonés, 0 no es este juego, -1 cambia el código. */
+static int modded_iso(const wchar_t *iso) {
+    wchar_t dir[MAX_PATH], sfo[MAX_PATH], eb[MAX_PATH], rel[MAX_PATH];
+    path_join(dir, MAX_PATH, g_root, L"game\\data\\launcher");
+    mkdirs(dir);
+    path_join(sfo, MAX_PATH, dir, L"PARAM.SFO.tmp");
+    path_join(eb, MAX_PATH, dir, L"EBOOT.BIN.tmp");
+    path_join(rel, MAX_PATH, dir, L"EBOOT.reloc.tmp");
+    int r = 0;
+    if (iso_extract_file(iso, "PSP_GAME/PARAM.SFO", sfo)) {   /* el Title ID */
+        char b[4096];
+        FILE *f = _wfopen(sfo, L"rb");
+        const size_t n = f ? fread(b, 1, sizeof b, f) : 0;
+        if (f) fclose(f);
+        for (size_t i = 0; i + 9 <= n && !r; i++) r = !memcmp(b + i, "NPJH50465", 9);
+    }
+    DeleteFileW(sfo);
+    /* un EBOOT cifrado va firmado por Sony: su código se comprueba después de descifrarlo */
+    if (r && iso_extract_file(iso, "PSP_GAME/SYSDIR/EBOOT.BIN", eb) && is_elf(eb))
+        r = relocate_prx(eb, rel) && code_is_extend(rel) ? 1 : -1;
+    DeleteFileW(eb); DeleteFileW(rel);
+    return r;
+}
+
 static DWORD WINAPI prepare_thread(LPVOID arg) {
     (void)arg;
     wchar_t jp[MAX_PATH], sysdir[MAX_PATH], eboot[MAX_PATH], dec[MAX_PATH], rel[MAX_PATH], tool[MAX_PATH], cmd[2048];
@@ -952,25 +1033,47 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     logf_(L"[1/6] Verificando la ISO (SHA1)...");
     char hex[41] = { 0 };
     if (!sha1_file(g_iso_path, hex)) { logf_(L"ERROR: no se pudo leer la ISO."); goto done; }
-    if (!KNOWN_ISO(hex)) {
+    const int modded = KNOWN_ISO(hex) ? 0 : modded_iso(g_iso_path);
+    if (!KNOWN_ISO(hex) && modded <= 0) {
         wchar_t wh[41]; MultiByteToWideChar(CP_ACP, 0, hex, -1, wh, 41);
         logf_(L"ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.", wh);
         /* líneas cortas: el registro corta cada una a 332 px */
-        logf_(L"  ¿Es una ISO traducida o modificada?");
-        logf_(L"  1) Prepara con la ISO japonesa original.");
-        logf_(L"  2) Arrastra la traducida a esta ventana.");
-        logf_(L"  (Inglés, español y portugués ya vienen incluidos.)");
+        if (modded < 0) {
+            logf_(L"  Es una ISO modificada que cambia el código");
+            logf_(L"  del juego. Prepara con la japonesa original");
+            logf_(L"  y arrastra esta a la ventana como idioma.");
+        }
         goto done;
     }
-    logf_(L"  ISO correcta (NPJH50465 v1.01).");
+    logf_(modded ? L"  ISO traducida o modificada: se prepara con ella." : L"  ISO correcta (NPJH50465 v1.01).");
 
     logf_(L"[2/6] Extrayendo la ISO en game\\jp...");
     if (!extract_iso(g_iso_path, jp)) { logf_(L"ERROR: falló la extracción."); goto done; }
+    {
+        wchar_t base[MAX_PATH];
+        path_join(base, MAX_PATH, g_root, L"game\\data\\launcher");
+        mkdirs(base);
+        path_join(base, MAX_PATH, base, L"base.txt");
+        DeleteFileW(base);
+        if (modded) {   /* el nombre del archivo, sin la extensión */
+            const wchar_t *n = wcsrchr(g_iso_path, L'\\');
+            char u8[192];
+            WideCharToMultiByte(CP_UTF8, 0, n ? n + 1 : g_iso_path, -1, u8, sizeof u8, NULL, NULL);
+            char *dot = strrchr(u8, '.');
+            if (dot) *dot = 0;
+            FILE *f = _wfopen(base, L"wb");
+            if (f) { fputs(u8, f); fclose(f); }
+        }
+        g_base_read = 0;
+    }
 
     logf_(L"[3/6] Descifrando el EBOOT...");
     const int pkg = package_mode();
     path_join(tool, MAX_PATH, g_root, L"build\\prxdec\\prxdec.exe");
-    if (!pkg && file_exists(tool)) {   /* prxdec compilado a mano (solo en el equipo de desarrollo) */
+    if (is_elf(eboot)) {   /* las traducciones de fans lo traen ya descifrado */
+        if (!CopyFileW(eboot, dec, FALSE)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
+        cmd[0] = 0;
+    } else if (!pkg && file_exists(tool)) {   /* prxdec compilado a mano (solo en el equipo de desarrollo) */
         _snwprintf(cmd, 2048, L"\"%s\" \"%s\" \"%s\"", tool, eboot, dec);
     } else {   /* pspdecrypt oficial (GitHub de John-K), descargado y verificado */
         wchar_t dir[MAX_PATH];
@@ -979,10 +1082,11 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
         if (!file_exists(tool) && !fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, L"pspdecrypt-1.0-windows.zip", NULL)) goto done;
         _snwprintf(cmd, 2048, L"\"%s\" \"%s\" -o \"%s\"", tool, eboot, dec);
     }
-    if (run_logged(cmd, g_root) != 0 || !file_exists(dec)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
+    if ((cmd[0] && run_logged(cmd, g_root) != 0) || !file_exists(dec)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
 
     logf_(L"[4/6] Reubicando el EBOOT en 0x08804000...");
     if (!relocate_prx(dec, rel)) { logf_(L"ERROR: falló la reubicación."); goto done; }
+    if (modded && !code_is_extend(rel)) { logf_(L"  Es una ISO modificada que cambia el código"); goto done; }
 
     logf_(L"[5/6] Generando el C del juego...");
     if (pkg) { if (!emit_c(rel)) { logf_(L"ERROR: falló la generación de C."); goto done; } }
@@ -1008,7 +1112,7 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
         if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la compilación."); goto done; }
     }
 
-    logf_(L"Idiomas incluidos (español, inglés y portugués)...");
+    if (!modded) logf_(L"Idiomas incluidos (español, inglés y portugués)...");   /* con una ISO traducida no se arman */
     build_builtin_langs(0);
     {
         char stamp[MAX_PATH * 3 + 256];
@@ -1813,6 +1917,16 @@ static int build_builtin_langs(int only_stale) {
         wchar_t *dot = wcsrchr(code, L'.');
         if (dot) *dot = 0;
         if (!_wcsicmp(code, L"letras") || wcschr(code, L'_')) continue;   /* letras.txt y <código>_imagenes.txt */
+        if (base_name()[0]) {   /* sobre una ISO traducida saldrían a medias: traducen el texto japonés */
+            wchar_t dir[MAX_PATH];
+            path_join(dir, MAX_PATH, g_root, L"game\\lang");
+            path_join(dir, MAX_PATH, dir, code);
+            if (GetFileAttributesW(dir) != INVALID_FILE_ATTRIBUTES) delete_tree(dir);
+            char c8[64];
+            WideCharToMultiByte(CP_UTF8, 0, code, -1, c8, sizeof c8, NULL, NULL);
+            if (!strcmp(g_settings.lang, c8)) { g_settings.lang[0] = 0; save_options(); }
+            continue;
+        }
         if (only_stale && !lang_stale(code)) continue;
         logf_(L"  idioma %s...", code);
         n += build_lang(code);
@@ -2388,7 +2502,7 @@ static void select_text(int id, wchar_t *out) {
         else if (monitor_hz() > 60) _snwprintf(out, 64, T(L"60 · %d en canciones"), monitor_hz());
         else wcscpy(out, T(L"60 · el monitor en canciones"));
         break;
-    case A_LANG: { const int li = lang_index(); wcsncpy(out, li ? g_lang_name[li - 1] : T(L"Japonés (original)"), 63); out[63] = 0; break; }
+    case A_LANG: { const int li = lang_index(); wcsncpy(out, li ? g_lang_name[li - 1] : base_name()[0] ? base_name() : T(L"Japonés (original)"), 63); out[63] = 0; break; }
     default: out[0] = 0;
     }
 }

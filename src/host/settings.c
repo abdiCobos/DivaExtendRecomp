@@ -16,7 +16,9 @@ static const int DEFAULT_KEYS[DIVAEX_BUTTONS] = { 0x26, 0x27, 0x28, 0x25, 'Z', '
 static const unsigned DEFAULT_PADS[DIVAEX_BUTTONS] = {
     PAD(11), PAD(14), PAD(12), PAD(13), PAD(0), PAD(1), PAD(2), PAD(3), PAD(9) | PAD(21), PAD(10) | PAD(22), PAD(6), PAD(4) };
 
-divaex_settings g_settings = { 0, 2, 0, 1, 0, 100, 1, 0 };   /* los controles, en settings_load */
+/* con nombres: en la 0.10.4 se añadió d3d11 detrás de software y estos valores se corrieron un campo
+ * (una instalación nueva salía con Direct3D 11, escala 0, volumen 1 % y sin VSync) */
+divaex_settings g_settings = { .scale = 2, .smooth = 1, .volume = 100, .vsync = 1 };   /* los controles, en settings_load */
 
 void settings_reset_controls(void) {
     memcpy(g_settings.keys, DEFAULT_KEYS, sizeof DEFAULT_KEYS);
