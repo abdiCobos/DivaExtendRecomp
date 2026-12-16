@@ -201,3 +201,9 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 
 - **Lo que queda es del propio juego:** en los momentos pesados de la canción (140–145 s) pierde imágenes él mismo, en las dos pruebas por igual: 273 imágenes en 297 vblanks. Ahí una imagen tarda más de 16,7 ms entre el hilo principal y el GE. Para eso hay que seguir optimizando (An6).
 - **`bench-android.ps1` estaba roto desde An3:** el juego ya no estaba en la carpeta privada y no leía `env.txt`, así que medía la pantalla de título. Ahora `env.txt` (y `DATOS`) se leen siempre de la carpeta privada, y el script lee el registro de donde esté el juego. La medida «60,0 FPS con el teléfono caliente» de esa tarde no valía. Las de escala 3 y 4 (An3) son de antes y sí valen.
+
+## memcpy y memset nativos: medidos y descartados (2026-12-16)
+
+- **El perfil** (simpleperf, momento pesado de la canción, ~137 s): `user_main` al 100 % de un núcleo durante 1,2 s; el `memcpy` del juego (`0x089C761C`, byte a byte) era el 11,9 % y el `memset` (`0x089C7920`) el 7 %. Para ver nombres: volver a enlazar `libdivagame.so` sin quitar símbolos y usar `llvm-nm -S` (llvm-symbolizer daba nombres equivocados).
+- **La prueba:** un hook a la entrada de cada uno hacía la copia de una vez con `memmove`/`memset` y dejaba `$a2` en 0. En la PC, la imagen era la misma.
+- **En el teléfono (A/B, escala 3, en frío):** 59,8 → 60,1 FPS, 55 → 49 imágenes dobles, CPU total 86,7 → 83,4 %, y en 140–145 s 7 frente a 9 flips perdidos. Todo dentro del ruido: el momento pesado no mejora. Se quitó.

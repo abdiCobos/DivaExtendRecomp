@@ -1513,6 +1513,7 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - Los vblanks del juego siguen ahora los refrescos de la pantalla (Choreographer de Android, parche `0037`). En la misma canción: 59,2 → 59,8 FPS, y 69 → 47 imágenes dobles.
 - Los tirones que quedan son del propio juego, que pierde imágenes en los momentos pesados: falta optimizar (An6).
 - `bench-android.ps1` vuelve a medir de verdad: estaba roto desde que el juego se movió a `DivaExtendRecomp`.
+
 ## 2026-12-16: una ISO traducida en «Preparar juego»
 
 - **El aviso:** un jugador probó «Preparar juego» con la ISO inglesa de fans (English v2.0 rev3) y el launcher la rechazó: «esta ISO no es NPJH50465 v1.01». Tiene el mismo Title ID, pero el SHA1 es otro, y el port solo recompila el EBOOT japonés original: una ISO traducida no sirve de base.
@@ -1524,3 +1525,12 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
   - **Código cambiado:** las mismas 5 instrucciones que la española 3.01. La de `0x0891273C` ya la reproduce `SONG37_HOOK`; las cuatro `addiu a1` (el texto de «Módulo A») siguen pendientes (B0).
 - **«Preparar juego» acepta también la BAHAMUT** (`BAHAMUT_SHA1` en `launcher.c` y `divaex.c`): así basta con la ISO de la que salen los parches de fans. Probado en una carpeta aparte hasta el paso 4: el EBOOT descifrado con `prxdec` da `C140ECD7…` y el `NPJH50465_EBOOT.reloc.elf` sale idéntico al de la ISO de PSN; lo que viene después solo depende de ese archivo. Sin probar con `pspdecrypt` (el del paquete), aunque el EBOOT usa el mismo tag `0xD91613F0`.
   - **Sin probar:** una canción entera, la variante `60fps` («solo emulador») y el `.ppf` de videos en inglés (el launcher no aplica `.ppf`; habría que aplicarlo a la ISO antes de arrastrarla).
+
+## 2026-12-16: idiomas de fans más limpios y «Exportar registro»
+
+- **La ISO base arrastrada como idioma** (la de PSN o la BAHAMUT) ya no se instala como una traducción falsa: el launcher la reconoce por su SHA1 y dice que se usa en «Elegir ISO» y «Preparar juego». Probado con las dos.
+- **Los idiomas de fans ya no guardan archivos de sistema** que el juego no usa (`LANG_SKIP` en `launcher.c`: `PARAM.SFO`, iconos, `OPNSSMP.BIN`, `UMD_DATA.BIN`), ni el `EBOOT.BIN` cifrado una vez reubicado en `eboot.reloc.elf`. Al abrir el launcher, `prune_system()` los borra de los idiomas ya instalados: 505 → 498 MB cada uno. Una ISO que solo cambia esos archivos no cuenta como traducción.
+- **Probado:** la ISO inglesa (BAHAMUT + `PDEx_English_v2.0_rev3.xdelta`) arrastrada se instala con solo sus dos CPK y su EBOOT reubicado, y el juego arranca en inglés. El `.xdelta` sobre la ISO de PSN sale con el EBOOT dañado (el parche es para la BAHAMUT) y el launcher no instala nada, como antes.
+- **Pendiente:** los ~500 MB de cada idioma de fans son su `Diva2ExData.cpk` entero; se podría guardar solo lo que cambian dentro.
+- **«Exportar registro»**, en el panel Registro: guarda en el Escritorio un `.txt` para adjuntar a un issue, con la versión, Windows, la gráfica, `settings.ini`, el registro del launcher y las dos últimas partidas (`run.txt` y `run.prev.txt`, de 256 KB como máximo cada uno). La carpeta del usuario sale como `%USERPROFILE%`. Al jugar, el `run.txt` anterior pasa a `run.prev.txt`. Modo de prueba: `diva_launcher --export-log`.
+- **Visto al exportar para Android:** dos veces, unos procesos de `zig cc` se quedaron colgados sin CPU al salir (su `.o` ya estaba hecho, sacado de la caché de Zig) y el launcher esperaba para siempre. Pasa cuando casi todo sale de la caché. Sin investigar; también podría pasar al preparar en la PC de un usuario.

@@ -1180,6 +1180,18 @@ static int same_file(const wchar_t *a, const wchar_t *b) {
     return same;
 }
 
+/* Archivos de sistema de la PSP que el juego no lee (o que da igual de qué copia salgan): un idioma
+ * no los guarda, y una ISO que solo cambia estos no es una traducción. El EBOOT.BIN se copia para
+ * reubicarlo y se borra después: el juego arranca eboot.reloc.elf. */
+static const wchar_t *const LANG_SKIP[] = {
+    L"UMD_DATA.BIN", L"PSP_GAME\\PARAM.SFO", L"PSP_GAME\\ICON0.PNG", L"PSP_GAME\\ICON1.PMF",
+    L"PSP_GAME\\PIC0.PNG", L"PSP_GAME\\PIC1.PNG", L"PSP_GAME\\SND0.AT3", L"PSP_GAME\\SYSDIR\\OPNSSMP.BIN",
+};
+static int lang_skip(const wchar_t *rel) {
+    for (size_t i = 0; i < sizeof LANG_SKIP / sizeof *LANG_SKIP; i++) if (!_wcsicmp(rel, LANG_SKIP[i])) return 1;
+    return 0;
+}
+
 /* Hasta la 0.10.2 el disco de cada idioma tenía todo game\jp en enlaces duros, o copiado si el disco
  * no los admite (exFAT, FAT32): ahora el juego lee game\jp debajo (src/host/main.c). Borra de `to` lo
  * que sea igual a su archivo de `from` y las carpetas que queden vacías; lo traducido se queda. */
@@ -1206,6 +1218,26 @@ static int prune_tree(const wchar_t *from, const wchar_t *to, ULONGLONG *freed) 
     return n;
 }
 
+/* Hasta la 0.10.4 un idioma instalado desde una ISO guardaba también los archivos de sistema y el
+ * EBOOT.BIN cifrado (7 MB) que ya se reubicó en eboot.reloc.elf. */
+static int prune_system(const wchar_t *disc, ULONGLONG *freed) {
+    wchar_t f[MAX_PATH], elf[MAX_PATH];
+    int n = 0;
+    for (size_t i = 0; i <= sizeof LANG_SKIP / sizeof *LANG_SKIP; i++) {
+        if (i < sizeof LANG_SKIP / sizeof *LANG_SKIP) path_join(f, MAX_PATH, disc, LANG_SKIP[i]);
+        else {   /* el EBOOT, solo si su reubicado está al lado */
+            path_join(elf, MAX_PATH, disc, L"..\\eboot.reloc.elf");
+            if (!file_exists(elf)) break;
+            path_join(f, MAX_PATH, disc, L"PSP_GAME\\SYSDIR\\EBOOT.BIN");
+        }
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        if (!GetFileAttributesExW(f, GetFileExInfoStandard, &a)) continue;
+        SetFileAttributesW(f, FILE_ATTRIBUTE_NORMAL);
+        if (DeleteFileW(f)) { n++; *freed += ((ULONGLONG)a.nFileSizeHigh << 32) | a.nFileSizeLow; }
+    }
+    return n;
+}
+
 /* La limpieza de prune_tree en todos los idiomas de game\lang. Rápida si ya no queda nada. */
 static void prune_langs(void) {
     wchar_t jp[MAX_PATH], langs[MAX_PATH], pat[MAX_PATH];
@@ -1221,7 +1253,8 @@ static void prune_langs(void) {
         path_join(disc, MAX_PATH, langs, fd.cFileName);
         path_join(disc, MAX_PATH, disc, L"disc");
         ULONGLONG freed = 0;
-        const int n = prune_tree(jp, disc, &freed);
+        int n = prune_tree(jp, disc, &freed);
+        n += prune_system(disc, &freed);
         if (n) logf_(L"  idioma %s: %d archivos del juego ya no se duplican (%llu MB liberados).", fd.cFileName, n, freed >> 20);
     } while (FindNextFileW(h, &fd));
     FindClose(h);
@@ -1270,7 +1303,7 @@ static int iso_walk_changed(uint32_t lba, uint32_t size, const wchar_t *rel, int
                 if (!_wcsicmp(child, L"PSP_GAME\\SYSDIR\\UPDATE")) { pos += len; continue; }
                 if (!iso_walk_changed(elba, esize, child, depth + 1)) { free(d); return 0; }
             }
-            else {
+            else if (!lang_skip(child)) {
                 path_join(out, MAX_PATH, g_lang_disc, child);
                 path_join(jp, MAX_PATH, g_lang_jp, child);
                 wchar_t dir[MAX_PATH]; wcscpy(dir, out); *wcsrchr(dir, L'\\') = 0; mkdirs(dir);
@@ -1323,6 +1356,12 @@ static DWORD WINAPI lang_thread(LPVOID arg) {
     const int from_iso = bl > 4 && !_wcsicmp(base + bl - 4, L".iso");
     xdelta_forget();
     if (from_iso) {   /* una ISO ya traducida: se usa tal cual */
+        char hex[41] = { 0 };
+        if (sha1_file(g_patch_path, hex) && KNOWN_ISO(hex)) {
+            logf_(L"ERROR: esta es la ISO japonesa del juego, no una traducción.");
+            logf_(L"  Úsala con «Elegir ISO» y «Preparar juego».");
+            goto done;
+        }
         logf_(L"[1/3] Usando la ISO traducida %s...", base);
         wcsncpy(tmp, g_patch_path, MAX_PATH - 1);
         goto applied;
@@ -1375,6 +1414,7 @@ applied:
     }
 
     prune_tree(g_lang_jp, g_lang_disc, &(ULONGLONG){0});   /* lo demás lo lee el juego de game\jp */
+    prune_system(g_lang_disc, &(ULONGLONG){0});
     path_join(ini, MAX_PATH, dir, L"lang.ini");
     FILE *f = _wfopen(ini, L"wb");
     if (f) {
@@ -1839,6 +1879,9 @@ static void play(void) {
     }
     _snwprintf(cmd, 2048, L"\"%s\" \"%s\" \"%s\" \"%s\\game\\data\"", exe, elf, disc, g_root);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    wchar_t prevp[MAX_PATH];   /* si el juego se cerró y lo vuelves a abrir, su registro no se pierde */
+    path_join(prevp, MAX_PATH, cwd, L"run.prev.txt");
+    MoveFileExW(logp, prevp, MOVEFILE_REPLACE_EXISTING);
     HANDLE lf = CreateFileW(logp, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, 0, NULL);
     STARTUPINFOW si = { sizeof si };
     si.dwFlags = STARTF_USESTDHANDLES;
@@ -2111,7 +2154,7 @@ static float g_time;   /* para la barra de progreso mientras se prepara */
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE, A_NEWS };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE, A_NEWS, A_LOGSAVE };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[32]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
@@ -2188,12 +2231,89 @@ static void log_fill_idle(void) {
                 if (!nl) break;
                 line = nl + 1;
             }
-            while (g_nlines > 12) { free(g_lines[1]); memmove(g_lines + 1, g_lines + 2, (g_nlines - 2) * sizeof *g_lines); g_nlines--; }
+            while (g_nlines > 11) { free(g_lines[1]); memmove(g_lines + 1, g_lines + 2, (g_nlines - 2) * sizeof *g_lines); g_nlines--; }
             return;
         }
     }
     log_push(_wcsdup(T(L"Aquí verás el progreso al preparar el juego.")));
     log_push(_wcsdup(T(L"Después de jugar, aquí aparece lo que escribió el juego.")));
+}
+
+/* «Exportar registro»: un .txt en el Escritorio para adjuntarlo a un issue, con la versión, Windows, la
+ * gráfica, settings.ini, el registro del launcher y las dos últimas partidas. La carpeta del usuario sale
+ * como %USERPROFILE%, porque lleva su nombre. Nada del juego: solo lo que escribieron launcher y juego. */
+static char g_prof[2][MAX_PATH];   /* C:\Users\x y C:/Users/x */
+static void put_masked(FILE *f, const char *s) {
+    for (;;) {
+        const char *at = NULL;
+        size_t al = 0;
+        for (int k = 0; k < 2; k++) {
+            const size_t l = strlen(g_prof[k]);
+            const char *h = l ? strstr(s, g_prof[k]) : NULL;
+            if (h && (!at || h < at)) { at = h; al = l; }
+        }
+        if (!at) { fputs(s, f); return; }
+        fwrite(s, 1, (size_t)(at - s), f);
+        fputs("%USERPROFILE%", f);
+        s = at + al;
+    }
+}
+static void put_file(FILE *f, const wchar_t *path, const char *title) {
+    fprintf(f, "\n==== %s ====\n", title);
+    FILE *in = _wfopen(path, L"rb");
+    if (!in) { fputs("(no existe)\n", f); return; }
+    _fseeki64(in, 0, SEEK_END);   /* solo el final: un registro de horas no cabe en un issue */
+    const long long size = _ftelli64(in);
+    _fseeki64(in, size > 262144 ? size - 262144 : 0, SEEK_SET);
+    static char line[4096];
+    if (size > 262144) { fputs("(...)\n", f); if (!fgets(line, sizeof line, in)) line[0] = 0; }
+    while (fgets(line, sizeof line, in)) put_masked(f, line);
+    fclose(in);
+}
+static void export_log(void) {
+    wchar_t prof[MAX_PATH], desk[MAX_PATH], out[MAX_PATH], name[96], p[MAX_PATH];
+    g_prof[0][0] = g_prof[1][0] = 0;
+    if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH)) {
+        WideCharToMultiByte(CP_UTF8, 0, prof, -1, g_prof[0], MAX_PATH, NULL, NULL);
+        strcpy(g_prof[1], g_prof[0]);
+        for (char *c = g_prof[1]; *c; c++) if (*c == '\\') *c = '/';
+    }
+    if (FAILED(SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desk))) wcscpy(desk, g_root);
+    SYSTEMTIME t; GetLocalTime(&t);
+    _snwprintf(name, 96, L"DivaExtendRecomp-registro-%04d%02d%02d-%02d%02d%02d.txt", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    path_join(out, MAX_PATH, desk, name);
+    FILE *f = _wfopen(out, L"wb");
+    if (!f) { set_status(T(L"No se pudo guardar el registro.")); return; }
+    RTL_OSVERSIONINFOW v = { sizeof v };
+    LONG (WINAPI *rtl)(RTL_OSVERSIONINFOW *) = (LONG (WINAPI *)(RTL_OSVERSIONINFOW *))(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
+    if (rtl) rtl(&v);
+    DISPLAY_DEVICEW dd = { sizeof dd };
+    char gpu[256] = "?";
+    for (DWORD i = 0; EnumDisplayDevicesW(NULL, i, &dd, 0); i++)
+        if (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) { WideCharToMultiByte(CP_UTF8, 0, dd.DeviceString, -1, gpu, sizeof gpu, NULL, NULL); break; }
+    fprintf(f, "DivaExtendRecomp %s\nWindows %lu.%lu.%lu\nGPU: %s\nFecha: %04d-%02d-%02d %02d:%02d\n", DIVAEX_VERSION,
+            v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, gpu, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+    path_join(p, MAX_PATH, g_root, L"game\\data\\settings.ini");
+    put_file(f, p, "settings.ini");
+    fputs("\n==== Launcher ====\n", f);
+    for (int i = 0; i < g_nlines; i++) {
+        char u8[2048];
+        WideCharToMultiByte(CP_UTF8, 0, g_lines[i], -1, u8, sizeof u8, NULL, NULL);
+        put_masked(f, u8);
+        fputc('\n', f);
+    }
+    path_join(p, MAX_PATH, g_root, L"build\\game\\run.txt");
+    put_file(f, p, "run.txt");
+    path_join(p, MAX_PATH, g_root, L"build\\game\\run.prev.txt");
+    put_file(f, p, "run.prev.txt");
+    fclose(f);
+    wchar_t msg[256], arg[MAX_PATH + 16];
+    _snwprintf(msg, 256, T(L"Registro guardado en el Escritorio: %s"), name);
+    msg[255] = 0;
+    set_status(msg);
+    _snwprintf(arg, MAX_PATH + 16, L"/select,\"%s\"", out);
+    if (g_wnd) ShellExecuteW(NULL, L"open", L"explorer.exe", arg, NULL, SW_SHOWNORMAL);
+    else logf_(L"%s", msg);
 }
 
 static void add_widget(int kind, int id, int x, int y, int w, int h) {
@@ -2210,6 +2330,7 @@ static void layout(void) {
     add_widget(W_BUTTON, A_PREPARE, 48, 336, 340, 40);
     add_widget(W_BUTTON, A_PICK, 48, 384, 166, 38);
     add_widget(W_BUTTON, A_SAVES, 222, 384, 166, 38);
+    add_widget(W_BUTTON, A_LOGSAVE, 776, 262, 148, 26);   /* dentro del registro; solo con él abierto */
     add_widget(W_SELECT, A_LANG, 592, 138, 324, 30);
     add_widget(W_SELECT, A_BG, 592, 172, 324, 30);
     add_widget(W_SELECT, A_RENDER, 592, 206, 324, 30);
@@ -2234,6 +2355,7 @@ static int enabled(int id) {
     if (g_busy && (id == A_PLAY || id == A_PREPARE || id == A_PICK)) return 0;
     if (g_busy && id == A_UPDATE) return 0;
     if (id == A_PLAY) return game_ready();
+    if (id == A_LOGSAVE) return g_show_log;
     if (id == A_PREPARE) return g_iso_path[0] != 0;
     if (id == A_BG) return load_screens_available();
     if (id == A_TEXF || id == A_ANISO || id == A_WIDE) return !g_settings.software;   /* OpenGL y Direct3D 11 */
@@ -2286,6 +2408,7 @@ static void draw_button(surf *s, const widget *w, int i) {
                          : w->id == A_CTL ? (g_show_ctl ? T(L"Cerrar") : T(L"Controles"))
                          : w->id == A_UPDATE ? update_label
                          : w->id == A_NEWS ? T(L"¿Qué hay de nuevo?")
+                         : w->id == A_LOGSAVE ? T(L"Exportar registro")
                          : g_show_log ? T(L"Ocultar") : T(L"Registro");
     if (w->id == A_PLAY) {   /* el único bloque de color de la pantalla */
         fill_rrect(s, x, y, bw, bh, 4, !on ? 0x262D38u : prs ? C_TEAL3 : hov ? C_TEAL2 : C_TEAL, 255);
@@ -2376,7 +2499,7 @@ static void paint(HDC out) {
 
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
-        if (w->kind == W_BUTTON) draw_button(s, w, i);
+        if (w->kind == W_BUTTON && w->id != A_LOGSAVE) draw_button(s, w, i);
     }
 
     /* progreso */
@@ -2401,9 +2524,10 @@ static void paint(HDC out) {
     /* registro */
     if (g_show_log) {
         fill_rrect(s, 572, 64, 364, 232, 6, 0x07090Du, 245);
-        const int first = g_nlines > 12 ? g_nlines - 12 : 0;
+        const int first = g_nlines > 11 ? g_nlines - 11 : 0;
         for (int i = first, row = 0; i < g_nlines; i++, row++)
             text(s, g_f_small, C_GREY, 588, 76 + row * 17, 332, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
+        for (int i = 0; i < g_nw; i++) if (g_w[i].id == A_LOGSAVE) draw_button(s, &g_w[i], i);
     }
     if (!g_has_art && !g_show_dlc && !g_show_ctl && !g_show_log)
         text(s, g_f_small, C_DIM, 572, 72, 364, 18, DT_RIGHT | DT_SINGLELINE, T(L"Al elegir tu ISO se mostrará su arte"));
@@ -2742,6 +2866,7 @@ static void click(int i, int mx) {
         ShellExecuteW(g_wnd, L"open", p, NULL, NULL, SW_SHOWNORMAL);
         break;
     }
+    case A_LOGSAVE: export_log(); break;
     case A_LOG: g_show_log = !g_show_log; g_show_dlc = g_show_ctl = 0; if (g_show_log) log_fill_idle(); break;
     case A_CTL: g_show_ctl = !g_show_ctl; g_show_dlc = g_show_log = 0; g_ctl_wait = -1; break;
     case A_DLC:
@@ -2815,7 +2940,8 @@ static void slide(int i, int mx) {
 static int hit(int x, int y) {
     POINT p = { x, y };
     for (int i = 0; i < g_nw; i++)
-        if (PtInRect(&g_w[i].r, p) && ((!g_show_dlc && !g_show_ctl) || g_w[i].id == A_DLC || g_w[i].id == A_LOG || g_w[i].id == A_CTL)) return i;
+        if (PtInRect(&g_w[i].r, p) && (g_w[i].id != A_LOGSAVE || g_show_log) &&
+            ((!g_show_dlc && !g_show_ctl) || g_w[i].id == A_DLC || g_w[i].id == A_LOG || g_w[i].id == A_CTL)) return i;
     return -1;
 }
 
@@ -3329,6 +3455,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     }
     if (args && !wcsncmp(args, L"--relink", 8)) return !sdk_changed() ? 2 : compile_game() && !sdk_changed() ? 0 : 1;
     /* Modo de prueba: launcher --lang-update rehace los idiomas incluidos desactualizados (lo que hace JUGAR). */
+    if (args && !wcscmp(args, L"--export-log")) { log_fill_idle(); export_log(); return 0; }   /* prueba del botón */
     if (args && !wcscmp(args, L"--lang-update")) { load_options(); logf_(L"%d idiomas rehechos.", build_builtin_langs(1)); return 0; }
     /* Modo de prueba: launcher --lang-build <código> arma game\lang\<código>\ desde lang\<código>.txt. */
     if (args && !wcsncmp(args, L"--lang-build ", 13)) {
