@@ -46,6 +46,10 @@
 
 #define APP_TITLE L"DivaExtendRecomp Launcher"
 #define EXPECTED_SHA1 "1549099B9C2254088B87853B8554AFA840949D9F"
+/* La ISO japonesa «BAHAMUT» (MD5 4560397f…): la de los parches de fans. Solo cambia la zona del sistema
+ * (PARAM.SFO, OPNSSMP.BIN, UPDATE); el EBOOT descifrado y los CPK son idénticos a los de PSN. */
+#define BAHAMUT_SHA1  "02DE8C0E2F637FDF155A8BD2AC657013AC49D486"
+#define KNOWN_ISO(h) (!strcmp(h, EXPECTED_SHA1) || !strcmp(h, BAHAMUT_SHA1))
 
 #define WM_APP_LOG  (WM_APP + 1)
 #define WM_APP_DONE (WM_APP + 2)
@@ -948,9 +952,14 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     logf_(L"[1/6] Verificando la ISO (SHA1)...");
     char hex[41] = { 0 };
     if (!sha1_file(g_iso_path, hex)) { logf_(L"ERROR: no se pudo leer la ISO."); goto done; }
-    if (strcmp(hex, EXPECTED_SHA1)) {
+    if (!KNOWN_ISO(hex)) {
         wchar_t wh[41]; MultiByteToWideChar(CP_ACP, 0, hex, -1, wh, 41);
         logf_(L"ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.", wh);
+        /* líneas cortas: el registro corta cada una a 332 px */
+        logf_(L"  ¿Es una ISO traducida o modificada?");
+        logf_(L"  1) Prepara con la ISO japonesa original.");
+        logf_(L"  2) Arrastra la traducida a esta ventana.");
+        logf_(L"  (Inglés, español y portugués ya vienen incluidos.)");
         goto done;
     }
     logf_(L"  ISO correcta (NPJH50465 v1.01).");
@@ -3247,7 +3256,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
         if (argc != 4) return 1;
         char hex[41] = { 0 };
-        if (!sha1_file(argv[2], hex) || strcmp(hex, EXPECTED_SHA1)) return 2;
+        if (!sha1_file(argv[2], hex) || !KNOWN_ISO(hex)) return 2;
         wcscpy(g_root, argv[3]);
         return extract_iso(argv[2], argv[3]) ? 0 : 1;
     }
