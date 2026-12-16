@@ -100,13 +100,29 @@ static char *trim(char *s) {
     return s;
 }
 
+/* La 0.10.4 creaba settings.ini con los valores corridos un campo (ver g_settings arriba). Se reconoce
+ * por «mostrar_fps = 100»: el launcher solo guarda 0 o 1. Lo que todavía tenga el valor del fallo vuelve
+ * al bueno; lo que el jugador cambió después se queda. */
+static int g_broken_0104;
+static int repair_0104(void) {
+    if (!g_broken_0104) return 0;
+    g_settings.d3d11 = 0;                                     /* «d3d11» */
+    if (g_settings.scale <= 1) g_settings.scale = 2;          /* «escala = 0», 1 al leerla */
+    if (g_settings.window_mode == 1) g_settings.window_mode = 0;   /* «sin_bordes» */
+    g_settings.smooth = 1;
+    g_settings.show_fps = 0;
+    if (g_settings.volume == 1) g_settings.volume = 100;
+    g_settings.vsync = 1;
+    return 1;
+}
+
 static void apply(const char *key, const char *val) {
     if (!strcmp(key, "renderizador")) { g_settings.software = !strcmp(val, "software"); g_settings.d3d11 = !strcmp(val, "d3d11"); }
     else if (!strcmp(key, "escala")) g_settings.scale = clampi(atoi(val), 1, 8);
     else if (!strcmp(key, "ventana"))
         g_settings.window_mode = !strcmp(val, "completa") ? 2 : !strcmp(val, "sin_bordes") ? 1 : 0;
     else if (!strcmp(key, "suavizado")) g_settings.smooth = atoi(val) != 0;
-    else if (!strcmp(key, "mostrar_fps")) g_settings.show_fps = atoi(val) != 0;
+    else if (!strcmp(key, "mostrar_fps")) { g_settings.show_fps = atoi(val) != 0; g_broken_0104 = atoi(val) > 1; }
     else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
     else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
     else if (!strcmp(key, "60fps")) g_settings.fps60 = clampi(atoi(val), 0, 2);
@@ -150,6 +166,7 @@ void settings_load(const char *data_dir) {
         return;
     }
     char line[256];
+    g_broken_0104 = 0;
     while (fgets(line, sizeof line, f)) {
         char *s = trim(line);
         if (!*s || *s == '#' || *s == ';') continue;
@@ -159,6 +176,10 @@ void settings_load(const char *data_dir) {
         apply(trim(s), trim(eq + 1));
     }
     fclose(f);
+    if (repair_0104()) {
+        settings_save(data_dir);
+        fprintf(stderr, "[ajustes] %s venía de la 0.10.4 con los valores corridos: reparado\n", path);
+    }
     fprintf(stderr, "[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d, texturas %d, anisotropico %d\n",
             path, RENDERER_NAME, g_settings.scale, g_settings.window_mode,
             g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.tex_filter, g_settings.aniso);
