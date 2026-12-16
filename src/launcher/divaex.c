@@ -33,6 +33,9 @@
 extern char **environ;
 
 #define EXPECTED_SHA1 "1549099b9c2254088b87853b8554afa840949d9f"
+/* La ISO japonesa «BAHAMUT» (MD5 4560397f…): la de los parches de fans. Solo cambia la zona del sistema
+ * (PARAM.SFO, OPNSSMP.BIN, UPDATE); el EBOOT descifrado y los CPK son idénticos a los de PSN. */
+#define BAHAMUT_SHA1  "02de8c0e2f637fdf155a8bd2ac657013ac49d486"
 /* pspdecrypt (GPL-3, lleva las claves de PSP) en código fuente: su binario de Linux pide OpenSSL 1.1,
  * que las distribuciones actuales ya no traen. Se compila aquí, con Zig, solo lo que descifra un PRX
  * (PrxDecrypter y libkirk) y nuestro sdk/prxdec.cpp, igual que el prxdec del equipo de desarrollo. */
@@ -910,7 +913,14 @@ static int prepare(const char *iso) {
     printf("[1/6] Verificando la ISO (SHA1)...\n");
     fflush(stdout);
     if (!hash_file("sha1sum", iso, hex, sizeof hex)) { printf("ERROR: no se pudo leer la ISO.\n"); return 0; }
-    if (strcmp(hex, EXPECTED_SHA1)) { printf("ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.\n", hex); return 0; }
+    if (strcmp(hex, EXPECTED_SHA1) && strcmp(hex, BAHAMUT_SHA1)) {
+        printf("ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.\n"
+               "  Si es una ISO traducida o modificada, prepara con la japonesa original: el port ya trae inglés,\n"
+               "  español y portugués (divaex lang en|es-MX|pt-BR).\n"
+               "  If this is a translated or modified ISO, prepare with the original Japanese one:\n"
+               "  the port already has English built in (divaex lang en).\n", hex);
+        return 0;
+    }
     printf("  ISO correcta (NPJH50465 v1.01).\n");
 
     printf("[2/6] Extrayendo la ISO en game/jp...\n");

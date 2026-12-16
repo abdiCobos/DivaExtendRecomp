@@ -28,7 +28,7 @@ Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.0
 
 This repository contains **no game files, no assets, no keys and no code generated from the game**, and it will not accept any. You need a copy you own legally, dumped yourself. Everything derived from it is built locally into `build/` and must never be shared.
 
-The only supported dump is the Japanese PSN release **NPJH50465 v1.01** (ISO SHA1 `1549099B9C2254088B87853B8554AFA840949D9F`). The launcher checks it before doing anything.
+Two dumps of the Japanese **NPJH50465 v1.01** work: the PSN release (ISO SHA1 `1549099B9C2254088B87853B8554AFA840949D9F`) and the UMD dump the fan translation patches are made for, `…JPN_PSP-BAHAMUT.iso` (SHA1 `02DE8C0E2F637FDF155A8BD2AC657013AC49D486`). The launcher checks it before doing anything. A fan-translated ISO (for example the English patch) has the same Title ID but different files, so it is not accepted here: prepare with the Japanese ISO, then drag the translated ISO onto the window to add it as a language. English is also built in.
 
 ## How to play
 
