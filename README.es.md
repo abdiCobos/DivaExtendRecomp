@@ -28,7 +28,7 @@ Recompilación estática de *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 
 
 Este repositorio **no incluye archivos del juego, assets, claves ni código generado a partir de él**, y no los aceptará. Necesitas una copia tuya, legal y volcada por ti. Todo lo que se deriva de ella se genera en tu equipo, en `build/`, y nunca debe compartirse.
 
-Solo vale la versión japonesa de PSN **NPJH50465 v1.01** (SHA1 de la ISO `1549099B9C2254088B87853B8554AFA840949D9F`). El launcher la comprueba antes de nada.
+Solo vale la versión japonesa de PSN **NPJH50465 v1.01** (SHA1 de la ISO `1549099B9C2254088B87853B8554AFA840949D9F`). El launcher la comprueba antes de nada. Una ISO traducida por fans (por ejemplo, la inglesa) tiene el mismo Title ID pero otros archivos, así que aquí no vale: prepara con la japonesa y después arrastra la traducida a la ventana para añadirla como idioma. El inglés ya viene incluido.
 
 ## Cómo jugar
 

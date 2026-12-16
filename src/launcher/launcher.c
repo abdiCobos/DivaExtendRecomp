@@ -944,6 +944,11 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     if (strcmp(hex, EXPECTED_SHA1)) {
         wchar_t wh[41]; MultiByteToWideChar(CP_ACP, 0, hex, -1, wh, 41);
         logf_(L"ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.", wh);
+        /* líneas cortas: el registro corta cada una a 332 px */
+        logf_(L"  ¿Es una ISO traducida o modificada?");
+        logf_(L"  1) Prepara con la ISO japonesa original.");
+        logf_(L"  2) Arrastra la traducida a esta ventana.");
+        logf_(L"  (Inglés, español y portugués ya vienen incluidos.)");
         goto done;
     }
     logf_(L"  ISO correcta (NPJH50465 v1.01).");

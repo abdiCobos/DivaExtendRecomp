@@ -1477,3 +1477,9 @@ Historial del diagnóstico: **la aguja de los objetivos no gira.** En el origina
 - **Rendimiento (2 + 2 ejecuciones de `bench.ps1`):** mismos FPS; el controlador gasta 1,4–2,1 % con D3D11 frente a 4,2–5,6 % con GL, y el hilo del GE 13,7–15 % frente a 12,5 %. RAM 156 frente a 182 MB. Los tirones no cambian: casi ninguno en la canción y unos 40–50 en las cargas con los dos.
 - **Pruebas con D3D11:** partida nueva en español con pantalla ancha, contador de FPS, la ventana cambiada de tamaño dos veces y el mensaje «Partida guardada»: igual que con GL. El launcher dibuja «Direct3D 11 (beta)» con `renderizador = d3d11`.
 - **Detalle:** `docs/render_d3d_vulkan.md`.
+
+## 2026-12-16: una ISO traducida en «Preparar juego»
+
+- **El aviso:** un jugador probó «Preparar juego» con la ISO inglesa de fans (English v2.0 rev3) y el launcher la rechazó: «esta ISO no es NPJH50465 v1.01». Tiene el mismo Title ID, pero el SHA1 es otro, y el port solo recompila el EBOOT japonés original: una ISO traducida no sirve de base.
+- **Arreglo:** cuando el SHA1 no cuadra, el registro explica en líneas cortas (el registro corta cada línea a 332 px) qué hacer con una ISO traducida o modificada: preparar con la japonesa original y después arrastrar la traducida a la ventana, que la instala como idioma (`lang_thread`, como la española 3.0). También recuerda que el inglés, el español y el portugués ya vienen incluidos. En las cuatro lenguas de la interfaz. `divaex` (Linux) da el mismo consejo, sin lo de arrastrar: allí aún no se instalan traducciones de terceros.
+- **No se probó** con la ISO inglesa (no está en este equipo). Leyendo `lang_thread`, se instala si su `EBOOT.BIN` es un ELF sin cifrar; si va cifrado, se niega con «el EBOOT de la traducción va cifrado; todavía no se admite». Tampoco se sabe si esa traducción cambia instrucciones del EBOOT además de textos: el código que corre es siempre el japonés recompilado.
