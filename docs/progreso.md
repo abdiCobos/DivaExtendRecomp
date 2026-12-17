@@ -1596,3 +1596,9 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **Errores:** el script comprueba también `llvm-strip` y el empaquetado con Python.
 - Probado en el Redmi: la APK firmada 0.10.6 (1006) se instala, no es depurable, pide el permiso de archivos, lee `/sdcard/DivaExtendRecomp` y el juego va a 60 FPS.
 - Ojo con Xiaomi: si en el aviso de «Instalar vía USB» se marca «recordar» y se niega, rechaza toda instalación por adb (`INSTALL_FAILED_USER_RESTRICTED`) sin preguntar. Se arregla borrando los datos del «Instalador de paquetes» y desactivando y activando «Instalar vía USB» en Opciones de desarrollador.
+
+## 2026-12-16: botón «Android» en el launcher
+
+- Tercer botón en la fila de «Elegir ISO» y «Partidas». Pregunta antes, con los pasos: copiar la carpeta junto a `Download`, instalar la APK del Release y dar el permiso de archivos. Exporta a `Android\DivaExtendRecomp` junto al launcher, borrando antes la exportación anterior, y abre la carpeta. Textos en es/en/ja/pt; `/Android/` en `.gitignore` (en modo desarrollo cae dentro del repo).
+- Probado: la fila cabe en español, japonés y portugués. Pulsado de verdad en la ventana, el `libdivagame.so` exportado es idéntico al que corre en el teléfono con la APK firmada 0.10.6.
+- Pendiente: con traducciones de fans instaladas la carpeta pesa más de 2 GB (aquí `game/lang` 1,1 GB: los idiomas de fans no se recortan como los incluidos).

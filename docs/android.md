@@ -169,6 +169,7 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 
 ## An3: la carpeta del juego, los ajustes y salir de la app (2026-12-14)
 
+- **El botón «Android» del launcher** (junto a «Elegir ISO» y «Partidas», activo con el juego preparado): explica los pasos, borra la exportación anterior y exporta a `Android\DivaExtendRecomp` junto al launcher. Usa el mismo disco, así que `game\jp` va con enlaces duros y no ocupa más. Al acabar abre la carpeta. Es lo mismo que `--export-android <carpeta>`.
 - **La carpeta:** el jugador copia la carpeta de «Exportar para Android» a la memoria interna con el nombre **`DivaExtendRecomp`** (`/sdcard/DivaExtendRecomp`, junto a Download). Para leerla, la app pide **«Acceso a todos los archivos»** (`MANAGE_EXTERNAL_STORAGE`): `DivaActivity.java` abre esa pantalla de Ajustes si no tiene el permiso. Sin el juego, el host muestra un aviso (español e inglés) y vuelve a mirar una vez. El registro queda en `DivaExtendRecomp/log.txt`. La carpeta privada de la app sigue teniendo prioridad, para las pruebas (`bench-android.ps1`).
   - Se eligió eso y no el selector de carpetas de Android (SAF) porque el runtime lee el disco con rutas y `fopen`; con SAF habría que copiar 1,8 GB a la carpeta privada. El permiso no vale para Google Play, pero la APK no va ahí.
 - **El idioma:** el host lee `idioma` de `game/data/settings.ini` (lo pone el launcher del PC) y, si se exportó, arranca `game/lang/<idioma>/eboot.reloc.elf` con su `disc`. Probado con es-MX.

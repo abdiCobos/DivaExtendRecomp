@@ -12,6 +12,7 @@
 /tools/
 /refs/
 /build/
+/Android/
 
 # Claves y binarios descifrados
 /keys/

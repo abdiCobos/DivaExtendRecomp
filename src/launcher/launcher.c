@@ -2039,6 +2039,17 @@ static DWORD WINAPI relink_thread(LPVOID arg) {
     return 0;
 }
 
+/* Botón «Android»: exporta junto al launcher (mismo disco: enlaces duros, sin espacio extra). Se borra antes
+ * lo exportado la vez anterior: los idiomas quitados y las partidas viejas no deben quedarse. */
+static DWORD WINAPI android_thread(LPVOID arg) {
+    (void)arg;
+    wchar_t dest[MAX_PATH];
+    path_join(dest, MAX_PATH, g_root, L"Android\\DivaExtendRecomp");
+    delete_tree(dest);
+    PostMessageW(g_wnd, WM_APP_DONE, export_android(dest) ? 9 : 10, 0);
+    return 0;
+}
+
 /* Al abrir el launcher, los idiomas incluidos que falten o hayan cambiado con una actualización (así un
  * idioma nuevo sale en «Idioma» sin tener que pulsar JUGAR antes). */
 static DWORD WINAPI langs_thread(LPVOID arg) {
@@ -2356,7 +2367,7 @@ static float g_time;   /* para la barra de progreso mientras se prepara */
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE, A_NEWS, A_LOGSAVE };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE, A_NEWS, A_LOGSAVE, A_ANDROID };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[32]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
@@ -2530,8 +2541,9 @@ static void layout(void) {
     g_nw = 0;
     add_widget(W_BUTTON, A_PLAY, 48, 270, 340, 56);
     add_widget(W_BUTTON, A_PREPARE, 48, 336, 340, 40);
-    add_widget(W_BUTTON, A_PICK, 48, 384, 166, 38);
-    add_widget(W_BUTTON, A_SAVES, 222, 384, 166, 38);
+    add_widget(W_BUTTON, A_PICK, 48, 384, 108, 38);
+    add_widget(W_BUTTON, A_SAVES, 164, 384, 108, 38);
+    add_widget(W_BUTTON, A_ANDROID, 280, 384, 108, 38);
     add_widget(W_BUTTON, A_LOGSAVE, 776, 262, 148, 26);   /* dentro del registro; solo con él abierto */
     add_widget(W_SELECT, A_LANG, 592, 138, 324, 30);
     add_widget(W_SELECT, A_BG, 592, 172, 324, 30);
@@ -2554,9 +2566,9 @@ static void layout(void) {
 }
 
 static int enabled(int id) {
-    if (g_busy && (id == A_PLAY || id == A_PREPARE || id == A_PICK)) return 0;
+    if (g_busy && (id == A_PLAY || id == A_PREPARE || id == A_PICK || id == A_ANDROID)) return 0;
     if (g_busy && id == A_UPDATE) return 0;
-    if (id == A_PLAY) return game_ready();
+    if (id == A_PLAY || id == A_ANDROID) return game_ready();
     if (id == A_LOGSAVE) return g_show_log;
     if (id == A_PREPARE) return g_iso_path[0] != 0;
     if (id == A_BG) return load_screens_available();
@@ -2605,7 +2617,7 @@ static void draw_button(surf *s, const widget *w, int i) {
     const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
     const int on = enabled(w->id), hov = on && g_hover == i, prs = on && g_press == i;
     const wchar_t *label = w->id == A_PLAY ? T(L"\x25B6  JUGAR") : w->id == A_PREPARE ? T(L"Preparar juego")
-                         : w->id == A_PICK ? T(L"Elegir ISO") : w->id == A_SAVES ? T(L"Partidas")
+                         : w->id == A_PICK ? T(L"Elegir ISO") : w->id == A_SAVES ? T(L"Partidas") : w->id == A_ANDROID ? L"Android"
                          : w->id == A_DLC ? (g_show_dlc ? T(L"Cerrar") : L"DLC")
                          : w->id == A_CTL ? (g_show_ctl ? T(L"Cerrar") : T(L"Controles"))
                          : w->id == A_UPDATE ? update_label
@@ -3069,6 +3081,14 @@ static void click(int i, int mx) {
         break;
     }
     case A_LOGSAVE: export_log(); break;
+    case A_ANDROID:
+        if (MessageBoxW(g_wnd, T(L"Exporta el juego para la app de Android: se crea la carpeta Android\\DivaExtendRecomp junto al launcher (en este disco no ocupa espacio extra).\n\nDespués:\n1. Cópiala entera a la memoria interna del teléfono, junto a Download (unos 2 GB).\n2. Instala la APK de Android de la página de la versión en GitHub.\n3. Al abrir la app, dale «Acceso a todos los archivos».\n\nTarda unos minutos la primera vez. ¿Exportar ahora?"), APP_TITLE, MB_YESNO | MB_ICONQUESTION) != IDYES) break;
+        if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) break;
+        for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
+        g_nlines = 0; g_step = 0; g_show_log = 1; g_show_dlc = g_show_ctl = 0;
+        set_status(T(L"Exportando para Android... no cierres el launcher."));
+        CloseHandle(CreateThread(NULL, 0, android_thread, NULL, 0, NULL));
+        break;
     case A_LOG: g_show_log = !g_show_log; g_show_dlc = g_show_ctl = 0; if (g_show_log) log_fill_idle(); break;
     case A_CTL: g_show_ctl = !g_show_ctl; g_show_dlc = g_show_log = 0; g_ctl_wait = -1; break;
     case A_DLC:
@@ -3544,6 +3564,14 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             w = 7;
         }
         if (w == 8) { g_busy = 0; if (l) { scan_langs(); set_status(T(L"Idiomas actualizados. ¡Pulsa JUGAR!")); } return 0; }
+        if (w == 9 || w == 10) {   /* «Android»: 9 bien (se abre la carpeta), 10 falló */
+            g_busy = 0;
+            set_status(w == 9 ? T(L"Listo: copia la carpeta DivaExtendRecomp al teléfono, junto a Download.") : T(L"No se pudo exportar para Android: mira el registro."));
+            wchar_t p[MAX_PATH];
+            path_join(p, MAX_PATH, g_root, L"Android");
+            if (w == 9) ShellExecuteW(h, L"open", p, NULL, NULL, SW_SHOWNORMAL);
+            return 0;
+        }
         if (w == 7) { g_busy = 0; set_status(T(L"No se pudo actualizar: mira el registro.")); return 0; }
         if (w == 4 || w == 5) {   /* reenlace al pulsar JUGAR: 4 bien (y se lanza), 5 falló */
             g_busy = 0;
