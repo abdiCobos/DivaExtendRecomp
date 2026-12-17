@@ -15,7 +15,7 @@ Getting started
    - it decrypts the executable with pspdecrypt, downloaded once from its official page
      (github.com/John-K/pspdecrypt) and checked against its SHA256 hash;
    - it translates the game code to C and compiles it with Zig, also downloaded once
-     (ziglang.org, about 100 MB) and checked the same way;
+     (from a ziglang.org mirror, about 100 MB) and checked the same way;
    - it builds the English, Mexican Spanish and Brazilian Portuguese versions.
 5. Click PLAY.
 

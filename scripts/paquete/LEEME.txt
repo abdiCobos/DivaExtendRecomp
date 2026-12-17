@@ -15,7 +15,7 @@ Cómo empezar
    - descifra el ejecutable con pspdecrypt, que se descarga una vez de su página oficial
      (github.com/John-K/pspdecrypt) y se comprueba con su huella SHA256;
    - traduce el código del juego a C y lo compila con Zig, que también se descarga una vez
-     (ziglang.org, unos 100 MB) y se comprueba igual;
+     (de un espejo de ziglang.org, unos 100 MB) y se comprueba igual;
    - arma las versiones en español de México, inglés y portugués de Brasil.
 5. Pulsa JUGAR.
 

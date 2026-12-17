@@ -36,7 +36,7 @@ Requirements: Windows 10 or 11 (64-bit), a GPU with OpenGL 3.3 (an integrated on
 
 1. Get the package (`DivaExtendRecomp-<version>.zip`, about 3 MB) from [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases), or build it yourself (see below). Unzip it anywhere.
 2. Open `DivaExtendRecomp.exe`, click **Choose ISO** and pick your ISO.
-3. Click **Prepare Game**. It runs once and takes about 5 minutes. It extracts the ISO, decrypts the executable with [pspdecrypt](https://github.com/John-K/pspdecrypt), translates the game code to C, compiles it with [Zig](https://ziglang.org) and builds the English, Spanish and Portuguese versions. Both tools are downloaded from their official sites and checked against a SHA256 hash.
+3. Click **Prepare Game**. It runs once and takes about 5 minutes. It extracts the ISO, decrypts the executable with [pspdecrypt](https://github.com/John-K/pspdecrypt), translates the game code to C, compiles it with [Zig](https://ziglang.org) and builds the English, Spanish and Portuguese versions. Both tools are downloaded from their official sites (Zig from one of its community mirrors, which are much faster) and checked against a SHA256 hash.
 4. Click **PLAY**.
 
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Backspace = SELECT. Xbox, PlayStation (DS4/DualSense), Nintendo and other controllers work out of the box. Keys and buttons can be remapped in the launcher's **Controls** panel. The launcher itself works with a controller too (D-pad or stick to move, A/Cross to choose, B/Circle to go back, Start to play) or with the arrow keys and Enter. Hold Tab to skip logos and loading faster. F11 or Alt+Enter toggles fullscreen.

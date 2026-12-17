@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -45,6 +46,8 @@ extern char **environ;
 #define ZIG_URL "https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz"
 #define ZIG_SHA256 "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
 #define ZIG_DIR "tools/zig/zig-x86_64-linux-0.17.1"
+#define ZIG_FILE "zig-x86_64-linux-0.17.1.tar.xz"
+#define ZIG_MIRRORS_URL "https://ziglang.org/download/community-mirrors.txt"
 /* FFmpeg 8.1 LGPL de BtbN, el mismo lanzamiento que usa el launcher de Windows. El de las distribuciones
  * no sirve: casi ninguna trae aún libavcodec 62, y Fedora quita el H.264 de los vídeos. Pide glibc 2.28. */
 #define FFMPEG_NAME "ffmpeg-n8.1.3-9-g29e619e767-linux64-lgpl-shared-8.1"
@@ -132,11 +135,16 @@ static int hash_file(const char *tool, const char *path, char *hex, size_t n) {
 
 /* ---- descargas: curl o wget, con la huella comprobada ------------------------------------------- */
 
-static int download(const char *url, const char *to) {
-    char *curl[] = { "curl", "-fL", "--progress-bar", "-o", (char *)to, (char *)url, NULL };
+/* mode 1: un espejo, que se deja si tras 20 s va a menos de 150 KB/s (hay otro después); 2: sin barra. */
+static int download(const char *url, const char *to, int mode) {
+    char *curl[12] = { "curl", "-fL", "--connect-timeout", "20", mode == 2 ? "-s" : "--progress-bar", "-o", (char *)to };
+    int n = 7;
+    if (mode == 1) { curl[n++] = "--speed-limit"; curl[n++] = "150000"; curl[n++] = "--speed-time"; curl[n++] = "20"; }
+    curl[n++] = (char *)url;
+    curl[n] = NULL;
     int rc = run(curl);
     if (rc == -1) {   /* sin curl */
-        char *wget[] = { "wget", "-q", "--show-progress", "-O", (char *)to, (char *)url, NULL };
+        char *wget[] = { "wget", "-q", "--timeout=20", "-O", (char *)to, (char *)url, mode == 2 ? NULL : "--show-progress", NULL };
         rc = run(wget);
     }
     return rc == 0;
@@ -188,21 +196,30 @@ static int zip_extract(const char *zip, const char *dir) {
     return ok;
 }
 
-/* Descarga url en dir/name (si no está ya con la huella correcta) y la descomprime en dir: todo, o solo
- * los miembros de la lista (terminada en NULL) si es un .tar.xz. */
-static int fetch_tool(const char *url, const char *sha256, const char *dir, const char *name, char *const *members) {
+/* Descarga en dir/name (si no está ya con la huella correcta) desde el primero de `urls` que funcione
+ * (los de antes del último son espejos) y la descomprime en dir: todo, o solo los miembros de la lista
+ * (terminada en NULL) si es un .tar.xz. */
+static int fetch_tool(const char *const *urls, int nurls, const char *sha256, const char *dir, const char *name, char *const *members) {
     char file[PATH_MAX], hex[129];
     mkdirs(dir);
     join(file, dir, name);
     if (!file_exists(file) || !hash_file("sha256sum", file, hex, sizeof hex) || strcmp(hex, sha256)) {
-        printf("  descargando %s ...\n", url);
-        fflush(stdout);
-        if (!download(url, file)) { printf("ERROR: no se pudo descargar (¿hay internet? ¿curl o wget?).\n"); return 0; }
-        if (!hash_file("sha256sum", file, hex, sizeof hex) || strcmp(hex, sha256)) {
-            printf("ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa.\n");
-            unlink(file);
-            return 0;
+        int ok = 0;
+        for (int i = 0; i < nurls && !ok; i++) {
+            const int last = i == nurls - 1;
+            printf("  descargando %s ...\n", urls[i]);
+            fflush(stdout);
+            if (!download(urls[i], file, !last)) {
+                printf(last ? "ERROR: no se pudo descargar (¿hay internet? ¿curl o wget?).\n" : "  ese servidor falló o iba lento; se prueba con otro.\n");
+                continue;
+            }
+            ok = hash_file("sha256sum", file, hex, sizeof hex) && !strcmp(hex, sha256);
+            if (!ok) {
+                unlink(file);
+                printf(last ? "ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa.\n" : "  ese servidor falló o iba lento; se prueba con otro.\n");
+            }
         }
+        if (!ok) return 0;
     }
     const size_t len = strlen(name);
     if (len > 4 && !strcmp(name + len - 4, ".zip")) return zip_extract(file, dir);
@@ -611,14 +628,49 @@ static int compile_game(void) {
 
 /* ---- Zig y prxdec -------------------------------------------------------------------------------- */
 
+/* Zig pide a las herramientas bajar de sus espejos comunitarios (ziglang.org suele ir lento); la huella
+ * SHA256 hace igual de seguro cualquiera. Hasta 4 espejos al azar y ziglang.org al final, de respaldo. */
+#define ZIG_MAX_URLS 5
+static int zig_urls(const char *dir, char urls[ZIG_MAX_URLS][512]) {
+    char list[PATH_MAX], mirrors[32][400];
+    int n = 0, k = 0;
+    size_t len = 0;
+    join(list, dir, "mirrors.txt");
+    char *s = download(ZIG_MIRRORS_URL, list, 2) ? (char *)read_all(list, &len) : NULL;
+    unlink(list);
+    for (char *line = s, *end = s ? s + len : NULL; line && line < end && n < 32;) {
+        char *nl = memchr(line, '\n', (size_t)(end - line));
+        if (!nl) nl = end;
+        const size_t l = (size_t)(nl - line) - (nl > line && nl[-1] == '\r');
+        if (l > 8 && l < sizeof mirrors[0] && !strncmp(line, "https://", 8) && !memchr(line, ' ', l) && !memchr(line, '?', l) && !memchr(line, '#', l)) {
+            memcpy(mirrors[n], line, l);
+            mirrors[n++][l] = 0;
+        }
+        line = nl + 1;
+    }
+    free(s);
+    srand((unsigned)time(NULL) ^ (unsigned)getpid());
+    for (int i = n - 1; i > 0; i--) {   /* al azar, para repartir la carga entre espejos */
+        const int j = rand() % (i + 1);
+        char t[400]; strcpy(t, mirrors[i]); strcpy(mirrors[i], mirrors[j]); strcpy(mirrors[j], t);
+    }
+    for (int i = 0; i < n && k < ZIG_MAX_URLS - 1; i++) snprintf(urls[k++], 512, "%s/" ZIG_FILE "?source=divaextendrecomp", mirrors[i]);
+    snprintf(urls[k++], 512, "%s", ZIG_URL);
+    return k;
+}
+
 static int fetch_zig(void) {
-    char zdir[PATH_MAX], zexe[PATH_MAX], zfile[PATH_MAX];
+    char zdir[PATH_MAX], zexe[PATH_MAX], zfile[PATH_MAX], zurls[ZIG_MAX_URLS][512];
+    const char *zp[ZIG_MAX_URLS];
     join(zdir, g_root, "tools/zig");
     join(zexe, g_root, ZIG_DIR "/zig");
     if (file_exists(zexe)) return 1;
-    printf("  primera vez: el compilador Zig (57 MB) se descarga de ziglang.org.\n");
-    if (!fetch_tool(ZIG_URL, ZIG_SHA256, zdir, "zig-x86_64-linux-0.17.1.tar.xz", NULL)) return 0;
-    join(zfile, zdir, "zig-x86_64-linux-0.17.1.tar.xz");
+    printf("  primera vez: el compilador Zig (57 MB) se descarga de un espejo de ziglang.org.\n");
+    mkdirs(zdir);
+    const int nz = zig_urls(zdir, zurls);
+    for (int i = 0; i < nz; i++) zp[i] = zurls[i];
+    if (!fetch_tool(zp, nz, ZIG_SHA256, zdir, ZIG_FILE, NULL)) return 0;
+    join(zfile, zdir, ZIG_FILE);
     unlink(zfile);
     return file_exists(zexe);
 }
@@ -653,7 +705,7 @@ static int fetch_ffmpeg(void) {
     list[FFMPEG_NLIBS] = members[FFMPEG_NLIBS];
     list[FFMPEG_NLIBS + 1] = NULL;
     printf("  FFmpeg 8.1 para los vídeos (63 MB, LGPL) se descarga de github.com/BtbN/FFmpeg-Builds.\n");
-    int ok = fetch_tool(FFMPEG_URL, FFMPEG_SHA256, dir, FFMPEG_NAME ".tar.xz", list);
+    int ok = fetch_tool((const char *[]){ FFMPEG_URL }, 1, FFMPEG_SHA256, dir, FFMPEG_NAME ".tar.xz", list);
     for (size_t i = 0; ok && i < FFMPEG_NLIBS; i++) {
         snprintf(a, sizeof a, "%s/" FFMPEG_NAME "/lib/%s", dir, FFMPEG_LIBS[i][1]);
         join(b, game, FFMPEG_LIBS[i][0]);
@@ -674,7 +726,7 @@ static int build_prxdec(char *out) {
     join(dir, g_root, "tools/pspdecrypt");
     join(out, dir, "prxdec");
     if (file_exists(out)) return 1;
-    if (!fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, "pspdecrypt-" PSPDECRYPT_COMMIT ".zip", NULL)) return 0;
+    if (!fetch_tool((const char *[]){ PSPDECRYPT_URL }, 1, PSPDECRYPT_SHA256, dir, "pspdecrypt-" PSPDECRYPT_COMMIT ".zip", NULL)) return 0;
     join(src, dir, "pspdecrypt-" PSPDECRYPT_COMMIT);
     join(zig, g_root, ZIG_DIR "/zig");
     join(main_cpp, g_root, "sdk/prxdec.cpp");

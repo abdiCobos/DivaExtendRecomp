@@ -27,7 +27,7 @@ Cómo empezar (en una terminal, dentro de esta carpeta)
 1. ./divaex prepare /ruta/a/tu.iso
    Tarda unos 5 minutos y se hace una sola vez:
    - comprueba la ISO y la extrae en game/jp;
-   - descarga Zig (ziglang.org, 57 MB) y el código de pspdecrypt (github.com/John-K/pspdecrypt),
+   - descarga Zig (de un espejo de ziglang.org, 57 MB) y el código de pspdecrypt (github.com/John-K/pspdecrypt),
      los comprueba con su huella SHA256 y compila con ellos el descifrador;
    - descarga FFmpeg para los vídeos (también comprobado por SHA256);
    - descifra el ejecutable, lo traduce a C y lo compila;

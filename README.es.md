@@ -36,7 +36,7 @@ Requisitos: Windows 10 u 11 de 64 bits, una gráfica con OpenGL 3.3 (vale una in
 
 1. Consigue el paquete (`DivaExtendRecomp-<versión>.zip`, unos 3 MB) en [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases) o ármalo tú (ver abajo). Descomprímelo donde quieras.
 2. Abre `DivaExtendRecomp.exe`, pulsa **Elegir ISO** y elige tu ISO.
-3. Pulsa **Preparar juego**. Se hace una sola vez y tarda unos 5 minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C, lo compila con [Zig](https://ziglang.org) y arma las versiones en español, inglés y portugués. Las dos herramientas se descargan de sus sitios oficiales y se comprueban con su huella SHA256.
+3. Pulsa **Preparar juego**. Se hace una sola vez y tarda unos 5 minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C, lo compila con [Zig](https://ziglang.org) y arma las versiones en español, inglés y portugués. Las dos herramientas se descargan de sus sitios oficiales (Zig, de uno de sus espejos comunitarios, mucho más rápidos) y se comprueban con su huella SHA256.
 4. Pulsa **JUGAR**.
 
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation (DS4/DualSense), Nintendo y otros funcionan solos. Teclas y botones se cambian en el panel **Controles** del launcher. El launcher también se usa con el mando (cruceta o stick para moverte, A/Cruz para elegir, B/Círculo para volver, Start para jugar) o con las flechas e Intro. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.

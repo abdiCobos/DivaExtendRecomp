@@ -346,6 +346,8 @@ static DWORD run_logged(const wchar_t *cmdline, const wchar_t *cwd) {
 #define ZIG_URL           L"https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip"
 #define ZIG_SHA256        "B03F477A1943673E02ACA0F570E8030DFFD536CE1F45CBC4D3326EC31159562E"
 #define ZIG_DIR           L"tools\\zig\\zig-x86_64-windows-0.17.1"
+#define ZIG_FILE          L"zig-x86_64-windows-0.17.1.zip"
+#define ZIG_MIRRORS_URL   L"https://ziglang.org/download/community-mirrors.txt"
 /* FFmpeg (LGPL, solo partes LGPL) para los vídeos: la misma build que usa ProjectDivaRecomp. */
 #define FFMPEG_NAME       L"ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1"
 #define FFMPEG_URL        L"https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/" FFMPEG_NAME L".zip"
@@ -359,25 +361,92 @@ static int package_mode(void) {
     return file_exists(p);
 }
 
-/* Descarga url a zip (si no está ya, con el hash correcto) y la descomprime en dir: entera, o solo
- * `members` (rutas dentro del zip entre comillas, separadas por espacios). */
-static int fetch_tool(const wchar_t *url, const char *sha256, const wchar_t *dir, const wchar_t *zip_name, const wchar_t *members) {
+/* URLDownloadToFileW con el avance en el registro cada 10 %. Con `mirror`, deja un servidor que tras
+ * 20 s va a menos de 150 KB/s (hay otro después). */
+typedef struct { IBindStatusCallback cb; ULONGLONG start; int last, mirror; } dl_progress;
+static HRESULT STDMETHODCALLTYPE dl_qi(IBindStatusCallback *t, REFIID riid, void **o) {
+    *o = IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IBindStatusCallback) ? t : NULL;
+    return *o ? S_OK : E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE dl_ref(IBindStatusCallback *t) { (void)t; return 1; }   /* vive en la pila */
+static HRESULT STDMETHODCALLTYPE dl_start(IBindStatusCallback *t, DWORD r, IBinding *b) { (void)t; (void)r; (void)b; return S_OK; }
+static HRESULT STDMETHODCALLTYPE dl_prio(IBindStatusCallback *t, LONG *p) { (void)t; *p = THREAD_PRIORITY_NORMAL; return S_OK; }
+static HRESULT STDMETHODCALLTYPE dl_low(IBindStatusCallback *t, DWORD r) { (void)t; (void)r; return S_OK; }
+static HRESULT STDMETHODCALLTYPE dl_stop(IBindStatusCallback *t, HRESULT h, LPCWSTR e) { (void)t; (void)h; (void)e; return S_OK; }
+static HRESULT STDMETHODCALLTYPE dl_info(IBindStatusCallback *t, DWORD *f, BINDINFO *b) { (void)t; (void)f; (void)b; return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE dl_data(IBindStatusCallback *t, DWORD f, DWORD n, FORMATETC *fe, STGMEDIUM *m) { (void)t; (void)f; (void)n; (void)fe; (void)m; return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE dl_obj(IBindStatusCallback *t, REFIID r, IUnknown *u) { (void)t; (void)r; (void)u; return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE dl_progress_cb(IBindStatusCallback *t, ULONG got, ULONG max, ULONG status, LPCWSTR text) {
+    dl_progress *d = (dl_progress *)t;
+    (void)text;
+    const ULONGLONG secs = (GetTickCount64() - d->start) / 1000;
+    if (d->mirror && secs >= 20 && got / secs < 150 * 1024) return E_ABORT;
+    if (status == BINDSTATUS_DOWNLOADINGDATA && max >= 10u << 20) {   /* las pequeñas acaban enseguida */
+        const int pct = (int)((ULONGLONG)got * 100 / max);
+        if (pct / 10 != d->last / 10) { d->last = pct; logf_(L"  descargando... %d%% (%lu de %lu MB)", pct, got >> 20, max >> 20); }
+    }
+    return S_OK;
+}
+static IBindStatusCallbackVtbl dl_vtbl = { dl_qi, dl_ref, dl_ref, dl_start, dl_prio, dl_low, dl_progress_cb, dl_stop, dl_info, dl_data, dl_obj };
+
+static int download(const wchar_t *url, const wchar_t *to, int mirror) {
+    dl_progress d = { { &dl_vtbl }, GetTickCount64(), -1, mirror };
+    return SUCCEEDED(URLDownloadToFileW(NULL, url, to, 0, &d.cb));
+}
+
+/* Descarga a zip (si no está ya, con el hash correcto) desde el primero de `urls` que funcione (los de
+ * antes del último son espejos) y la descomprime en dir: entera, o solo `members` (rutas dentro del zip
+ * entre comillas, separadas por espacios). */
+static int fetch_tool(const wchar_t *const *urls, int nurls, const char *sha256, const wchar_t *dir, const wchar_t *zip_name, const wchar_t *members) {
     wchar_t zip[MAX_PATH], sys[MAX_PATH], cmd[5 * MAX_PATH];
     char hex[65] = { 0 };
     mkdirs(dir);
     path_join(zip, MAX_PATH, dir, zip_name);
     if (!file_exists(zip) || !hash_file(zip, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) || strcmp(hex, sha256)) {
-        logf_(L"  descargando %s ...", url);
-        if (FAILED(URLDownloadToFileW(NULL, url, zip, 0, NULL))) { logf_(L"ERROR: no se pudo descargar (¿hay internet?)."); return 0; }
-        if (!hash_file(zip, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) || strcmp(hex, sha256)) {
-            logf_(L"ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa.");
-            DeleteFileW(zip);
-            return 0;
+        int ok = 0;
+        for (int i = 0; i < nurls && !ok; i++) {
+            const int last = i == nurls - 1;
+            logf_(L"  descargando %s ...", urls[i]);
+            if (!download(urls[i], zip, !last)) {
+                logf_(last ? L"ERROR: no se pudo descargar (¿hay internet?)." : L"  ese servidor falló o iba lento; se prueba con otro.");
+                continue;
+            }
+            ok = hash_file(zip, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) && !strcmp(hex, sha256);
+            if (!ok) {
+                DeleteFileW(zip);
+                logf_(last ? L"ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa." : L"  ese servidor falló o iba lento; se prueba con otro.");
+            }
         }
+        if (!ok) return 0;
     }
     GetSystemDirectoryW(sys, MAX_PATH);
     _snwprintf(cmd, 5 * MAX_PATH, L"\"%s\\tar.exe\" -xf \"%s\" -C \"%s\" %s", sys, zip, dir, members ? members : L"");
     return run_logged(cmd, dir) == 0;
+}
+
+/* Zig pide a las herramientas bajar de sus espejos comunitarios (ziglang.org suele ir lento); la huella
+ * SHA256 hace igual de seguro cualquiera. Hasta 4 espejos al azar y ziglang.org al final, de respaldo. */
+#define ZIG_MAX_URLS 5
+static int zig_urls(const wchar_t *dir, wchar_t urls[ZIG_MAX_URLS][512]) {
+    wchar_t list[MAX_PATH];
+    char line[512], mirrors[32][400];
+    int n = 0, k = 0;
+    mkdirs(dir);
+    path_join(list, MAX_PATH, dir, L"mirrors.txt");
+    FILE *f = SUCCEEDED(URLDownloadToFileW(NULL, ZIG_MIRRORS_URL, list, 0, NULL)) ? _wfopen(list, L"rb") : NULL;
+    while (f && n < 32 && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "https://", 8) && strlen(line) < sizeof mirrors[0] && !strpbrk(line, " \"?#")) strcpy(mirrors[n++], line);
+    }
+    if (f) fclose(f);
+    DeleteFileW(list);
+    for (int i = n - 1; i > 0; i--) {   /* al azar, para repartir la carga entre espejos */
+        const int j = rand() % (i + 1);
+        char t[400]; strcpy(t, mirrors[i]); strcpy(mirrors[i], mirrors[j]); strcpy(mirrors[j], t);
+    }
+    for (int i = 0; i < n && k < ZIG_MAX_URLS - 1; i++) _snwprintf(urls[k++], 512, L"%hs/" ZIG_FILE L"?source=divaextendrecomp", mirrors[i]);
+    wcscpy(urls[k++], ZIG_URL);
+    return k;
 }
 
 static int ffmpeg_ready(void) {
@@ -403,7 +472,7 @@ static int fetch_ffmpeg(void) {
         _snwprintf(members + wcslen(members), 4 * MAX_PATH - wcslen(members), L"\"%s/bin/%s\" ", FFMPEG_NAME, FFMPEG_DLLS[i]);
     wcsncat(members, L"\"" FFMPEG_NAME L"/LICENSE.txt\"", 4 * MAX_PATH - wcslen(members) - 1);
     logf_(L"  FFmpeg para los vídeos (77 MB, LGPL) se descarga de GitHub (BtbN/FFmpeg-Builds).");
-    int ok = fetch_tool(FFMPEG_URL, FFMPEG_SHA256, dir, FFMPEG_NAME L".zip", members);
+    int ok = fetch_tool((const wchar_t *[]){ FFMPEG_URL }, 1, FFMPEG_SHA256, dir, FFMPEG_NAME L".zip", members);
     mkdirs(game);
     for (size_t i = 0; ok && i < sizeof FFMPEG_DLLS / sizeof FFMPEG_DLLS[0]; i++) {
         path_join(a, MAX_PATH, dir, FFMPEG_NAME L"\\bin");
@@ -549,7 +618,7 @@ static int update_install(void) {
     mkdirs(unz);
     path_join(zip, MAX_PATH, dir, L"paquete.zip");
     logf_(L"Descargando %s...", g_update_url);
-    if (FAILED(URLDownloadToFileW(NULL, g_update_url, zip, 0, NULL))) { logf_(L"ERROR: no se pudo descargar (¿hay internet?)."); return 0; }
+    if (!download(g_update_url, zip, 0)) { logf_(L"ERROR: no se pudo descargar (¿hay internet?)."); return 0; }
     if (!hash_file(zip, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) || _stricmp(hex, g_update_sha)) {
         logf_(L"ERROR: la descarga no coincide con la huella de GitHub; no se instala.");
         return 0;
@@ -1079,7 +1148,7 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
         wchar_t dir[MAX_PATH];
         path_join(dir, MAX_PATH, g_root, L"tools\\pspdecrypt");
         path_join(tool, MAX_PATH, dir, L"pspdecrypt.exe");
-        if (!file_exists(tool) && !fetch_tool(PSPDECRYPT_URL, PSPDECRYPT_SHA256, dir, L"pspdecrypt-1.0-windows.zip", NULL)) goto done;
+        if (!file_exists(tool) && !fetch_tool((const wchar_t *[]){ PSPDECRYPT_URL }, 1, PSPDECRYPT_SHA256, dir, L"pspdecrypt-1.0-windows.zip", NULL)) goto done;
         _snwprintf(cmd, 2048, L"\"%s\" \"%s\" -o \"%s\"", tool, eboot, dec);
     }
     if ((cmd[0] && run_logged(cmd, g_root) != 0) || !file_exists(dec)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
@@ -1101,9 +1170,13 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
         path_join(zdir, MAX_PATH, g_root, L"tools\\zig");
         path_join(zexe, MAX_PATH, g_root, ZIG_DIR L"\\zig.exe");
         if (!file_exists(zexe)) {
-            logf_(L"  primera vez: el compilador Zig (100 MB) se descarga de ziglang.org.");
-            if (!fetch_tool(ZIG_URL, ZIG_SHA256, zdir, L"zig-x86_64-windows-0.17.1.zip", NULL)) goto done;
-            wchar_t zzip[MAX_PATH]; path_join(zzip, MAX_PATH, zdir, L"zig-x86_64-windows-0.17.1.zip"); DeleteFileW(zzip);
+            logf_(L"  primera vez: el compilador Zig (100 MB) se descarga de un espejo de ziglang.org.");
+            wchar_t zurls[ZIG_MAX_URLS][512];
+            const wchar_t *zp[ZIG_MAX_URLS];
+            const int nz = zig_urls(zdir, zurls);
+            for (int i = 0; i < nz; i++) zp[i] = zurls[i];
+            if (!fetch_tool(zp, nz, ZIG_SHA256, zdir, ZIG_FILE, NULL)) goto done;
+            wchar_t zzip[MAX_PATH]; path_join(zzip, MAX_PATH, zdir, ZIG_FILE); DeleteFileW(zzip);
         }
         if (!compile_game()) goto done;
         fetch_ffmpeg();
