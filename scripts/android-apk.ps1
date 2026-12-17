@@ -1,12 +1,20 @@
 # Arma la APK mínima de Android (An1) sin Gradle, con las herramientas del SDK:
 #   javac (SDLActivity de SDL3 y DivaActivity) -> d8 -> aapt2 -> zip con las .so -> zipalign -> apksigner
 # Necesita build\android-sdl3 (SDL3 compilado con el NDK) y build\android (libdivart.so); ver docs/android.md.
-# Firma con la clave de depuración de ~/.android y es depurable: es una APK de pruebas. Lo depurable deja
-# copiar los datos con «adb shell run-as»: lo que copia adb a la carpeta de la app es de «shell» y la app no lo lee.
+# Sin -Keystore: APK de pruebas, firmada con la clave de depuración de ~/.android y depurable. Lo depurable deja
+# copiar los datos con «adb shell run-as» (bench-android.ps1): lo que copia adb a la carpeta de la app es de «shell».
+# Con -Keystore <archivo .jks>: APK para publicar, sin depurar, firmada con esa clave. apksigner pide la contraseña
+# (o la lee de la variable DIVAEX_KS_PASS). Todas las actualizaciones deben llevar la misma clave.
 param([string]$Sdk = $(if (Test-Path "$env:ANDROID_HOME\build-tools") { $env:ANDROID_HOME } else { "C:\AndroidSDK" }),
-      [string]$Version = "0.10.4")
+      [string]$Version = "",
+      [string]$Keystore = "",
+      [string]$Alias = "divaextend")
 $ErrorActionPreference = "Stop"
 $R = Split-Path $PSScriptRoot
+if (-not $Version) { $Version = (git -C $R describe --tags --abbrev=0) -replace '^v' }
+if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "versión no válida: $Version" }
+$code = [int]$Matches[1] * 10000 + [int]$Matches[2] * 100 + [int]$Matches[3]   # 0.10.6 -> 1006: siempre crece
+if ($Keystore -and -not (Test-Path $Keystore)) { throw "no existe la clave $Keystore" }
 $bt = (Get-ChildItem "$Sdk\build-tools" | Sort-Object { [version]($_.Name -replace '-.*') } | Select-Object -Last 1).FullName
 $jar = (Get-ChildItem "$Sdk\platforms" | Sort-Object { [int]($_.Name -replace '\D') } | Select-Object -Last 1).FullName + "\android.jar"
 $sdl = (Get-ChildItem "$R\tools\sdl3-src" -Directory | Select-Object -First 1).FullName
@@ -21,23 +29,31 @@ $classes = @(Get-ChildItem -Recurse "$out\classes" -Filter *.class | ForEach-Obj
 & "$bt\d8.bat" --release --min-api 29 --lib $jar --output $out @classes
 if ($LASTEXITCODE) { throw "d8" }
 & "$bt\aapt2.exe" link -o "$out\base.apk" --manifest "$R\src\android\AndroidManifest.xml" -I $jar `
-    --min-sdk-version 29 --target-sdk-version 35 --version-code 1 --version-name $Version --debug-mode
+    --min-sdk-version 29 --target-sdk-version 35 --version-code $code --version-name $Version $(if (-not $Keystore) { "--debug-mode" })
 if ($LASTEXITCODE) { throw "aapt2" }
 
 Copy-Item "$R\build\android-sdl3\libSDL3.so", "$R\build\android\libdivart.so" "$out\lib\arm64-v8a"
 # FFmpeg para los videos (scripts/ffmpeg-android.sh); sin él, el juego corre sin videos
 $ff = @(Get-ChildItem "$R\build\android-ffmpeg\lib\*.so" -ErrorAction SilentlyContinue)
 $ff | Copy-Item -Destination "$out\lib\arm64-v8a"
-& "$Sdk\ndk\$((Get-ChildItem "$Sdk\ndk" | Select-Object -Last 1).Name)\toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe" "$out\lib\arm64-v8a\libdivart.so"
+# Sin símbolos: más pequeñas y sin las rutas de compilación (llevaban la carpeta del usuario)
+& "$Sdk\ndk\$((Get-ChildItem "$Sdk\ndk" | Select-Object -Last 1).Name)\toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe" @(Get-ChildItem "$out\lib\arm64-v8a\*.so" | ForEach-Object FullName)
+if ($LASTEXITCODE) { throw "llvm-strip" }
+foreach ($so in Get-ChildItem "$out\lib\arm64-v8a\*.so") {
+    if (Select-String -LiteralPath $so.FullName -SimpleMatch $env:USERNAME -Quiet) { throw "$($so.Name) lleva el nombre de usuario" }
+}
 python -I -c @"
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'a', zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[2] + '/classes.dex', 'classes.dex')
     for n in ['libSDL3.so', 'libdivart.so'] + sys.argv[3:]: z.write(sys.argv[2] + '/lib/arm64-v8a/' + n, 'lib/arm64-v8a/' + n)
 "@ "$out\base.apk" $out @($ff | ForEach-Object Name)
+if ($LASTEXITCODE) { throw "zip" }
 & "$bt\zipalign.exe" -p -f 4 "$out\base.apk" "$out\aligned.apk"
 if ($LASTEXITCODE) { throw "zipalign" }
-& "$bt\apksigner.bat" sign --ks "$HOME\.android\debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey `
-    --out "$out\DivaExtendRecomp.apk" "$out\aligned.apk"
+$sign = if ($Keystore) { @("--ks", $Keystore, "--ks-key-alias", $Alias) + $(if ($env:DIVAEX_KS_PASS) { @("--ks-pass", "env:DIVAEX_KS_PASS") }) }
+        else { @("--ks", "$HOME\.android\debug.keystore", "--ks-pass", "pass:android", "--ks-key-alias", "androiddebugkey") }
+& "$bt\apksigner.bat" sign @sign --out "$out\DivaExtendRecomp.apk" "$out\aligned.apk"
 if ($LASTEXITCODE) { throw "apksigner" }
-Write-Host "APK: $out\DivaExtendRecomp.apk ($([math]::Round((Get-Item "$out\DivaExtendRecomp.apk").Length / 1MB, 1)) MB)"
+Remove-Item "$out\DivaExtendRecomp.apk.idsig" -ErrorAction SilentlyContinue
+Write-Host "APK $Version ($code)$(if (-not $Keystore) { ', de pruebas' }): $out\DivaExtendRecomp.apk ($([math]::Round((Get-Item "$out\DivaExtendRecomp.apk").Length / 1MB, 1)) MB)"

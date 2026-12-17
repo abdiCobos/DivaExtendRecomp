@@ -1587,3 +1587,12 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
   - `package.ps1`;
   - en Linux, `prepare`, `export-android` y las pruebas.
 - No probado con un caso real: el rechazo de una ISO que cambia el código tras extraerla, y un parche con más de 256 ventanas malas.
+
+## 2026-12-16: APK lista para publicar (punto 13 de la auditoría)
+
+- **Firma propia:** `android-apk.ps1 -Keystore <jks>` arma una APK no depurable firmada con la clave del proyecto (`divaextend.jks`, fuera del repo). Sin opciones sigue saliendo la de pruebas.
+- **Sin el nombre de usuario:** `libSDL3.so` lo llevaba 196 veces en sus símbolos y rutas, y cada `.so` de FFmpeg una vez en `--prefix`. Ahora todas las `.so` se quitan los símbolos, FFmpeg se compila con `--prefix=/ffmpeg` (`make install DESTDIR=...`) y el script comprueba que ninguna lleve el nombre. La APK baja de 5,3 a 2,6 MB.
+- **Versión:** sale de la última etiqueta de git, en vez de quedarse en 0.10.4. El `versionCode` crece con ella (era siempre 1).
+- **Errores:** el script comprueba también `llvm-strip` y el empaquetado con Python.
+- Probado en el Redmi: la APK firmada 0.10.6 (1006) se instala, no es depurable, pide el permiso de archivos, lee `/sdcard/DivaExtendRecomp` y el juego va a 60 FPS.
+- Ojo con Xiaomi: si en el aviso de «Instalar vía USB» se marca «recordar» y se niega, rechaza toda instalación por adb (`INSTALL_FAILED_USER_RESTRICTED`) sin preguntar. Se arregla borrando los datos del «Instalador de paquetes» y desactivando y activando «Instalar vía USB» en Opciones de desarrollador.
