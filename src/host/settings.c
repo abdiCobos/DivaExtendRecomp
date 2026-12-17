@@ -116,20 +116,32 @@ static int repair_0104(void) {
     return 1;
 }
 
+/* El número de una clave. Con basura («volumen = alto») avisa y la clave se ignora: queda su valor por
+ * defecto en vez del mínimo que daría atoi (volumen 0, el juego mudo). */
+static int num(const char *key, const char *val, int *v) {
+    char *end;
+    const long n = strtol(val, &end, 10);
+    if (end == val || *end) { fprintf(stderr, "[ajustes] %s: «%s» no es un número; se ignora\n", key, val); return 0; }
+    *v = n < -1000000 ? -1000000 : n > 1000000 ? 1000000 : (int)n;
+    return 1;
+}
+
 static void apply(const char *key, const char *val) {
+    int v;
     if (!strcmp(key, "renderizador")) { g_settings.software = !strcmp(val, "software"); g_settings.d3d11 = !strcmp(val, "d3d11"); }
-    else if (!strcmp(key, "escala")) g_settings.scale = clampi(atoi(val), 1, 8);
+    else if (!strcmp(key, "escala")) { if (num(key, val, &v)) g_settings.scale = clampi(v, 1, 8); }
     else if (!strcmp(key, "ventana"))
         g_settings.window_mode = !strcmp(val, "completa") ? 2 : !strcmp(val, "sin_bordes") ? 1 : 0;
-    else if (!strcmp(key, "suavizado")) g_settings.smooth = atoi(val) != 0;
-    else if (!strcmp(key, "mostrar_fps")) { g_settings.show_fps = atoi(val) != 0; g_broken_0104 = atoi(val) > 1; }
-    else if (!strcmp(key, "volumen")) g_settings.volume = clampi(atoi(val), 0, 100);
-    else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
-    else if (!strcmp(key, "60fps")) g_settings.fps60 = clampi(atoi(val), 0, 2);
-    else if (!strcmp(key, "pantalla_ancha")) g_settings.wide = atoi(val) != 0;
+    else if (!strcmp(key, "suavizado")) { if (num(key, val, &v)) g_settings.smooth = v != 0; }
+    else if (!strcmp(key, "mostrar_fps")) { if (num(key, val, &v)) { g_settings.show_fps = v != 0; g_broken_0104 = v > 1; } }
+    else if (!strcmp(key, "volumen")) { if (num(key, val, &v)) g_settings.volume = clampi(v, 0, 100); }
+    else if (!strcmp(key, "vsync")) { if (num(key, val, &v)) g_settings.vsync = v != 0; }
+    else if (!strcmp(key, "60fps")) { if (num(key, val, &v)) g_settings.fps60 = clampi(v, 0, 2); }
+    else if (!strcmp(key, "pantalla_ancha")) { if (num(key, val, &v)) g_settings.wide = v != 0; }
     else if (!strcmp(key, "texturas")) g_settings.tex_filter = !strcmp(val, "suave") ? 1 : !strcmp(val, "pixel") ? 2 : 0;
     else if (!strcmp(key, "anisotropico")) {   /* una potencia de 2 hasta 16; lo demás, el escalón de abajo */
-        const int v = clampi(atoi(val), 0, 16);
+        if (!num(key, val, &v)) return;
+        v = clampi(v, 0, 16);
         g_settings.aniso = v >= 16 ? 16 : v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 0;
     }
     else if (!strcmp(key, "teclas") || !strcmp(key, "mando")) {
@@ -150,8 +162,11 @@ static void apply(const char *key, const char *val) {
             if (key[0] == 't') g_settings.keys[i] = (int)(v[i] & 0xFF);
             else g_settings.pads[i] = v[i] & 0x7FFFFFu;   /* 23 bits: los 21 botones de SDL y los gatillos */
     }
-    else if (!strcmp(key, "fondo")) g_settings.background = clampi(atoi(val), -1, 32);
-    else if (!strcmp(key, "idioma")) snprintf(g_settings.lang, sizeof g_settings.lang, "%s", val);
+    else if (!strcmp(key, "fondo")) { if (num(key, val, &v)) g_settings.background = clampi(v, -1, 32); }
+    else if (!strcmp(key, "idioma")) {   /* cortado no se encontraría: mejor el japonés */
+        if (strlen(val) < sizeof g_settings.lang) snprintf(g_settings.lang, sizeof g_settings.lang, "%s", val);
+        else fprintf(stderr, "[ajustes] idioma: «%s» es demasiado largo; se ignora\n", val);
+    }
     else fprintf(stderr, "[ajustes] clave desconocida: %s\n", key);
 }
 

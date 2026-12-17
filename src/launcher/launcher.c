@@ -43,13 +43,9 @@
 #include "../lang/image.h"
 #include "../lang/png.h"
 #include "prxreloc.h"
+#include "extend_iso.h"
 
 #define APP_TITLE L"DivaExtendRecomp Launcher"
-#define EXPECTED_SHA1 "1549099B9C2254088B87853B8554AFA840949D9F"
-/* La ISO japonesa «BAHAMUT» (MD5 4560397f…): la de los parches de fans. Solo cambia la zona del sistema
- * (PARAM.SFO, OPNSSMP.BIN, UPDATE); el EBOOT descifrado y los CPK son idénticos a los de PSN. */
-#define BAHAMUT_SHA1  "02DE8C0E2F637FDF155A8BD2AC657013AC49D486"
-#define KNOWN_ISO(h) (!strcmp(h, EXPECTED_SHA1) || !strcmp(h, BAHAMUT_SHA1))
 
 #define WM_APP_LOG  (WM_APP + 1)
 #define WM_APP_DONE (WM_APP + 2)
@@ -229,10 +225,20 @@ static int iso_copy(uint32_t lba, uint32_t size, const wchar_t *dst) {
     return ok;
 }
 
-/* Un nombre de la ISO que se une a una carpeta: nunca uno que suba («..») o salte a otra ruta. */
-static int iso_name_ok(const wchar_t *n) {
-    if (n[0] && wcscmp(n, L".") && wcscmp(n, L"..") && !wcspbrk(n, L"\\/:")) return 1;
-    logf_(L"ERROR: la ISO trae un nombre de archivo no válido; no se usa.");
+/* La siguiente entrada válida del directorio d (registros validados en extend_iso.c), con su nombre
+ * en wname. 0 al terminar; -1 si la ISO está rota o trae un nombre que saldría de su carpeta. */
+static int iso_next(const uint8_t *d, uint32_t size, uint32_t *pos, iso_rec *r, wchar_t *wname) {
+    while (*pos < size) {
+        uint32_t next;
+        const int k = iso_record(d, size, *pos, &next, r);
+        *pos = next;
+        if (k < 0) { logf_(L"ERROR: la ISO trae un nombre de archivo no válido; no se usa."); return -1; }
+        if (k == 0) continue;
+        int i = 0;
+        for (; r->name[i]; i++) wname[i] = (wchar_t)(unsigned char)r->name[i];
+        wname[i] = 0;
+        return 1;
+    }
     return 0;
 }
 
@@ -241,31 +247,19 @@ static int iso_walk(uint32_t lba, uint32_t size, const wchar_t *dir, int depth) 
     uint8_t *d = (uint8_t *)malloc(size);
     if (!d || !iso_read(lba, size, d)) { free(d); return 0; }
     mkdirs(dir);
-    for (uint32_t pos = 0; pos < size;) {
-        uint8_t len = d[pos];
-        if (!len) { pos = (pos / 2048 + 1) * 2048; continue; }       /* relleno hasta el siguiente sector */
-        if (len < 34 || pos + len > size) { free(d); return 0; }     /* registro roto */
-        uint32_t elba = *(uint32_t *)(d + pos + 2), esize = *(uint32_t *)(d + pos + 10);
-        uint8_t flags = d[pos + 25], nlen = d[pos + 32];
-        const char *name = (const char *)(d + pos + 33);
-        if (33u + nlen > len) { free(d); return 0; }   /* registro roto */
-        if (!(nlen == 1 && (name[0] == 0 || name[0] == 1))) {
-            wchar_t wname[256]; int k = 0;
-            for (int i = 0; i < nlen && i < 255 && name[i] != ';'; i++) wname[k++] = (wchar_t)(unsigned char)name[i];
-            wname[k] = 0;
-            if (!iso_name_ok(wname)) { free(d); return 0; }
-            wchar_t child[MAX_PATH];
-            path_join(child, MAX_PATH, dir, wname);
-            if (flags & 2) { if (!iso_walk(elba, esize, child, depth + 1)) { free(d); return 0; } }
-            else {
-                logf_(L"  %s (%u KB)", child + wcslen(g_root) + 1, esize / 1024);
-                if (!iso_copy(elba, esize, child)) { free(d); return 0; }
-            }
+    iso_rec r;
+    wchar_t wname[256], child[MAX_PATH];
+    int k;
+    for (uint32_t pos = 0; (k = iso_next(d, size, &pos, &r, wname)) > 0;) {
+        path_join(child, MAX_PATH, dir, wname);
+        if (r.dir) { if (!iso_walk(r.lba, r.size, child, depth + 1)) { free(d); return 0; } }
+        else {
+            logf_(L"  %s (%u KB)", child + wcslen(g_root) + 1, r.size / 1024);
+            if (!iso_copy(r.lba, r.size, child)) { free(d); return 0; }
         }
-        pos += len;
     }
     free(d);
-    return 1;
+    return k == 0;
 }
 
 static int extract_iso(const wchar_t *iso, const wchar_t *outdir) {
@@ -443,6 +437,9 @@ static int zig_urls(const wchar_t *dir, wchar_t urls[ZIG_MAX_URLS][512]) {
     int n = 0, k = 0;
     mkdirs(dir);
     path_join(list, MAX_PATH, dir, L"mirrors.txt");
+    srand(GetTickCount());   /* rand() lleva una semilla por hilo: sin esto, el mismo orden para todos */
+    srand(GetTickCount());   /* rand() lleva una semilla por hilo: sin esto, el mismo orden para todos */
+    srand(GetTickCount());   /* rand() lleva una semilla por hilo: sin esto, el mismo orden para todos */
     FILE *f = SUCCEEDED(URLDownloadToFileW(NULL, ZIG_MIRRORS_URL, list, 0, NULL)) ? _wfopen(list, L"rb") : NULL;
     while (f && n < 32 && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
@@ -1052,13 +1049,9 @@ static int prepare_up_to_date(void) {
     return !strcmp(now, was);
 }
 
-/* Una ISO traducida o modificada se prepara con ella si es este juego y su código es el japonés. Los
- * parches de fans (inglés v2.0 rev3, español 3.01) solo cambian 5 instrucciones: 4 direcciones de texto
- * y la de la canción 37 (SONG37_HOOK). Para comparar se ponen a cero; el C se genera de su EBOOT, así
- * que quedan como las dejó la traducción. Los textos y los CPK son los suyos. */
-#define CODE_SIZE   4078480u   /* .text desde 0x08804000; en el .elf reubicado empieza en 0x100 */
-#define CODE_SHA256 "E8F033568DBEEE65CE4A181A6DF44A2017C199F94865E2BE72A381A90C546392"
-static const uint32_t FAN_CODE[] = { 0x0887AC14u, 0x0887C120u, 0x0887D2A0u, 0x0891273Cu, 0x089C2DB0u };
+/* Una ISO traducida o modificada se prepara con ella si es este juego y su código es el japonés (ver
+ * extend_iso.h). El C se genera de su EBOOT, así que las 5 instrucciones quedan como las dejó la
+ * traducción. Los textos y los CPK son los suyos. */
 static int iso_extract_file(const wchar_t *iso, const char *path, const wchar_t *dst);
 
 static int code_is_extend(const wchar_t *rel) {
@@ -1070,14 +1063,14 @@ static int code_is_extend(const wchar_t *rel) {
     int ok = code && !_fseeki64(f, 0x100, SEEK_SET) && fread(code, 1, CODE_SIZE, f) == CODE_SIZE;
     fclose(f);
     if (ok) {
-        for (size_t i = 0; i < sizeof FAN_CODE / sizeof *FAN_CODE; i++) memset(code + FAN_CODE[i] - 0x08804000u, 0, 4);
+        extend_code_mask(code);
         FILE *o = _wfopen(tmp, L"wb");
         ok = o && fwrite(code, 1, CODE_SIZE, o) == CODE_SIZE;
         if (o) fclose(o);
     }
     free(code);
     char hex[65] = { 0 };
-    ok = ok && hash_file(tmp, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) && !strcmp(hex, CODE_SHA256);
+    ok = ok && hash_file(tmp, BCRYPT_SHA256_ALGORITHM, 32, hex, 0) && !_stricmp(hex, CODE_SHA256);
     DeleteFileW(tmp);
     return ok;
 }
@@ -1126,8 +1119,8 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     logf_(L"[1/6] Verificando la ISO (SHA1)...");
     char hex[41] = { 0 };
     if (!sha1_file(g_iso_path, hex)) { logf_(L"ERROR: no se pudo leer la ISO."); goto done; }
-    const int modded = KNOWN_ISO(hex) ? 0 : modded_iso(g_iso_path);
-    if (!KNOWN_ISO(hex) && modded <= 0) {
+    const int modded = extend_known_sha1(hex) ? 0 : modded_iso(g_iso_path);
+    if (!extend_known_sha1(hex) && modded <= 0) {
         wchar_t wh[41]; MultiByteToWideChar(CP_ACP, 0, hex, -1, wh, 41);
         logf_(L"ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.", wh);
         /* líneas cortas: el registro corta cada una a 332 px */
@@ -1141,6 +1134,11 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     logf_(modded ? L"  ISO traducida o modificada: se prepara con ella." : L"  ISO correcta (NPJH50465 v1.01).");
 
     logf_(L"[2/6] Extrayendo la ISO en game\\jp...");
+    {   /* hasta acabar, ya no está al día: una preparación cortada no debe darse por buena */
+        wchar_t sp[MAX_PATH];
+        prepare_stamp_path(sp);
+        DeleteFileW(sp);
+    }
     if (!extract_iso(g_iso_path, jp)) { logf_(L"ERROR: falló la extracción."); goto done; }
     {
         wchar_t base[MAX_PATH];
@@ -1179,7 +1177,13 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
 
     logf_(L"[4/6] Reubicando el EBOOT en 0x08804000...");
     if (!relocate_prx(dec, rel)) { logf_(L"ERROR: falló la reubicación."); goto done; }
-    if (modded && !code_is_extend(rel)) { logf_(L"  Es una ISO modificada que cambia el código"); goto done; }
+    if (modded && !code_is_extend(rel)) {
+        /* game\jp ya es el de esta ISO: sin su EBOOT reubicado, JUGAR no arranca el juego anterior con él */
+        DeleteFileW(rel);
+        logf_(L"ERROR: esta ISO cambia el código del juego.");
+        logf_(L"  Vuelve a preparar con la ISO japonesa original.");
+        goto done;
+    }
 
     logf_(L"[5/6] Generando el C del juego...");
     if (pkg) { if (!emit_c(rel)) { logf_(L"ERROR: falló la generación de C."); goto done; } }
@@ -1487,44 +1491,34 @@ static int iso_walk_changed(uint32_t lba, uint32_t size, const wchar_t *rel, int
     if (depth > 8) return 1;
     uint8_t *d = (uint8_t *)malloc(size);
     if (!d || !iso_read(lba, size, d)) { free(d); return 0; }
-    for (uint32_t pos = 0; pos + 34 <= size;) {
-        const uint8_t len = d[pos];
-        if (!len) { pos = (pos / 2048 + 1) * 2048; continue; }
-        const uint32_t elba = *(uint32_t *)(d + pos + 2), esize = *(uint32_t *)(d + pos + 10);
-        const uint8_t flags = d[pos + 25], nlen = d[pos + 32];
-        const char *name = (const char *)(d + pos + 33);
-        if (!(nlen == 1 && (name[0] == 0 || name[0] == 1)) && pos + 33 + nlen <= size) {
-            wchar_t wname[256], child[MAX_PATH], jp[MAX_PATH], out[MAX_PATH];
-            int k = 0;
-            for (int i = 0; i < nlen && name[i] != ';' && k < 255; i++) wname[k++] = (wchar_t)(unsigned char)name[i];
-            wname[k] = 0;
-            if (!iso_name_ok(wname)) { free(d); return 0; }
-            if (rel[0]) path_join(child, MAX_PATH, rel, wname); else wcscpy(child, wname);
-            if (flags & 2) {
-                /* la actualización de firmware de la PSP no la usa el port (y pesa 100 MB) */
-                if (!_wcsicmp(child, L"PSP_GAME\\SYSDIR\\UPDATE")) { pos += len; continue; }
-                if (!iso_walk_changed(elba, esize, child, depth + 1)) { free(d); return 0; }
-            }
-            else if (!lang_skip(child)) {
-                path_join(out, MAX_PATH, g_lang_disc, child);
-                path_join(jp, MAX_PATH, g_lang_jp, child);
-                wchar_t dir[MAX_PATH]; wcscpy(dir, out); *wcsrchr(dir, L'\\') = 0; mkdirs(dir);
-                if (!iso_copy(elba, esize, out)) { free(d); return 0; }
-                if (file_exists(jp) && same_bytes(out, jp)) DeleteFileW(out);
-                else if (xdelta_bad((uint64_t)elba * 2048, esize)) {
-                    /* el parche no cuadra en este tramo: mejor el original que uno dañado */
-                    DeleteFileW(out);
-                    g_lang_doubtful++;
-                    if (!_wcsicmp(child, L"PSP_GAME\\SYSDIR\\EBOOT.BIN")) g_eboot_doubtful = 1;
-                    logf_(L"  dudoso (se deja el original): %s", child);
-                }
-                else { logf_(L"  cambia: %s", child); g_lang_changed++; }
-            }
+    iso_rec r;
+    wchar_t wname[256], child[MAX_PATH], jp[MAX_PATH], out[MAX_PATH];
+    int k;
+    for (uint32_t pos = 0; (k = iso_next(d, size, &pos, &r, wname)) > 0;) {
+        if (rel[0]) path_join(child, MAX_PATH, rel, wname); else wcscpy(child, wname);
+        if (r.dir) {
+            /* la actualización de firmware de la PSP no la usa el port (y pesa 100 MB) */
+            if (!_wcsicmp(child, L"PSP_GAME\\SYSDIR\\UPDATE")) continue;
+            if (!iso_walk_changed(r.lba, r.size, child, depth + 1)) { free(d); return 0; }
         }
-        pos += len;
+        else if (!lang_skip(child)) {
+            path_join(out, MAX_PATH, g_lang_disc, child);
+            path_join(jp, MAX_PATH, g_lang_jp, child);
+            wchar_t dir[MAX_PATH]; wcscpy(dir, out); *wcsrchr(dir, L'\\') = 0; mkdirs(dir);
+            if (!iso_copy(r.lba, r.size, out)) { free(d); return 0; }
+            if (file_exists(jp) && same_bytes(out, jp)) DeleteFileW(out);
+            else if (xdelta_bad((uint64_t)r.lba * 2048, r.size)) {
+                /* el parche no cuadra en este tramo: mejor el original que uno dañado */
+                DeleteFileW(out);
+                g_lang_doubtful++;
+                if (!_wcsicmp(child, L"PSP_GAME\\SYSDIR\\EBOOT.BIN")) g_eboot_doubtful = 1;
+                logf_(L"  dudoso (se deja el original): %s", child);
+            }
+            else { logf_(L"  cambia: %s", child); g_lang_changed++; }
+        }
     }
     free(d);
-    return 1;
+    return k == 0;
 }
 
 static wchar_t g_patch_path[MAX_PATH];
@@ -1535,20 +1529,27 @@ static DWORD WINAPI lang_thread(LPVOID arg) {
     /* id y nombre: los del archivo del parche */
     const wchar_t *base = wcsrchr(g_patch_path, L'\\');
     base = base ? base + 1 : g_patch_path;
-    wchar_t name[64], id[32];
+    wchar_t name[64], id[32], own[MAX_PATH];
     wcsncpy(name, base, 63); name[63] = 0;
     wchar_t *dot = wcsrchr(name, L'.'); if (dot) *dot = 0;
     int k = 0;
     for (const wchar_t *c = name; *c && k < 31; c++)
         id[k++] = (*c >= L'a' && *c <= L'z') || (*c >= L'A' && *c <= L'Z') || (*c >= L'0' && *c <= L'9') || *c == L'-' ? *c : L'_';
     id[k] = 0;
+    /* «en.xdelta» no puede ir a la carpeta del idioma incluido «en» (lang\en.txt): se mezclarían */
+    _snwprintf(own, MAX_PATH, L"%s\\lang\\%s.txt", g_root, id);
+    if (k && file_exists(own)) { if (k > 27) k = 27; wcscpy(id + k, L"_fan"); }
     /* sin puntos: «...xdelta» daría «..», y al fallar se borraría game\ con las partidas */
     if (!k) { logf_(L"ERROR: el nombre del archivo no sirve como nombre de idioma; renómbralo."); g_lang_ok = 0; PostMessageW(g_wnd, WM_APP_DONE, 3, 0); return 0; }
-    wchar_t langs[MAX_PATH], dir[MAX_PATH], tmp[MAX_PATH], tool[MAX_PATH], cmd[4 * MAX_PATH], ini[MAX_PATH], eboot[MAX_PATH], elf[MAX_PATH];
+    wchar_t langs[MAX_PATH], dir[MAX_PATH], work[MAX_PATH], tmp[MAX_PATH], tool[MAX_PATH], cmd[4 * MAX_PATH], ini[MAX_PATH], eboot[MAX_PATH], elf[MAX_PATH];
     path_join(langs, MAX_PATH, g_root, L"game\\lang");
     path_join(dir, MAX_PATH, langs, id);
+    /* Se arma aparte («.» delante: scan_langs y prune_langs no la ven) y solo al acabar bien sustituye a
+     * la instalación anterior: ni se mezclan versiones ni se pierde la que funcionaba si esta falla. */
+    _snwprintf(work, MAX_PATH, L"%s\\.tmp-%s", langs, id);
+    delete_tree(work);
     path_join(tmp, MAX_PATH, langs, L".tmp.iso");
-    path_join(g_lang_disc, MAX_PATH, dir, L"disc");
+    path_join(g_lang_disc, MAX_PATH, work, L"disc");
     path_join(g_lang_jp, MAX_PATH, g_root, L"game\\jp");
     /* el paquete lo trae en bin\ (hasta 0.8 se buscaba solo en tools\, que solo existe al desarrollar) */
     path_join(tool, MAX_PATH, g_root, package_mode() ? L"bin\\xdelta3.exe" : L"tools\\xdelta3\\xdelta3-3.2.2-windows-x86_64\\xdelta3.exe");
@@ -1559,7 +1560,7 @@ static DWORD WINAPI lang_thread(LPVOID arg) {
     xdelta_forget();
     if (from_iso) {   /* una ISO ya traducida: se usa tal cual */
         char hex[41] = { 0 };
-        if (sha1_file(g_patch_path, hex) && KNOWN_ISO(hex)) {
+        if (sha1_file(g_patch_path, hex) && extend_known_sha1(hex)) {
             logf_(L"ERROR: esta es la ISO japonesa del juego, no una traducción.");
             logf_(L"  Úsala con «Elegir ISO» y «Preparar juego».");
             goto done;
@@ -1601,7 +1602,7 @@ applied:
 
     logf_(L"[3/3] Preparando su EBOOT...");
     path_join(eboot, MAX_PATH, g_lang_disc, L"PSP_GAME\\SYSDIR\\EBOOT.BIN");
-    path_join(elf, MAX_PATH, dir, L"eboot.reloc.elf");
+    path_join(elf, MAX_PATH, work, L"eboot.reloc.elf");
     if (!file_exists(eboot)) {
         /* La traducción no toca el EBOOT: sirve el japonés. */
         wchar_t jp_elf[MAX_PATH];
@@ -1617,7 +1618,7 @@ applied:
 
     prune_tree(g_lang_jp, g_lang_disc, &(ULONGLONG){0});   /* lo demás lo lee el juego de game\jp */
     prune_system(g_lang_disc, &(ULONGLONG){0});
-    path_join(ini, MAX_PATH, dir, L"lang.ini");
+    path_join(ini, MAX_PATH, work, L"lang.ini");
     FILE *f = _wfopen(ini, L"wb");
     if (f) {
         char u8[256];
@@ -1625,20 +1626,14 @@ applied:
         fprintf(f, "# Traducción instalada desde un parche del usuario. No se comparte ni se sube.\nnombre = %s\n", u8);
         fclose(f);
     }
+    delete_tree(dir);
+    if (!MoveFileExW(work, dir, 0)) { logf_(L"ERROR: no se pudo copiar %s.", dir); goto done; }
     WideCharToMultiByte(CP_UTF8, 0, id, -1, g_settings.lang, sizeof g_settings.lang, NULL, NULL);
     logf_(L"Listo: %d archivos traducidos. Idioma elegido: %s.", g_lang_changed, name);
     ok = 1;
 done:
     if (!from_iso) DeleteFileW(tmp);
-    if (!ok) {   /* nada a medias: fuera lo que se hubiera copiado (cientos de MB) */
-        wchar_t from[MAX_PATH + 2] = { 0 };
-        wcsncpy(from, dir, MAX_PATH);
-        SHFILEOPSTRUCTW op = { 0 };
-        op.wFunc = FO_DELETE;
-        op.pFrom = from;
-        op.fFlags = FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
-        SHFileOperationW(&op);
-    }
+    if (!ok) delete_tree(work);   /* nada a medias (cientos de MB); la instalación anterior queda */
     g_lang_ok = ok;
     PostMessageW(g_wnd, WM_APP_DONE, ok ? 2 : 3, 0);
     return 0;
@@ -1912,18 +1907,13 @@ static int iso_lookup_dir(uint32_t lba, uint32_t size, const char *path, uint32_
     uint8_t *d = (uint8_t *)malloc(size);
     if (!d || !iso_read(lba, size, d)) { free(d); return 0; }
     int found = 0;
-    for (uint32_t pos = 0; pos < size && !found;) {
-        uint8_t len = d[pos];
-        if (!len) { pos = (pos / 2048 + 1) * 2048; continue; }
-        uint32_t elba = *(uint32_t *)(d + pos + 2), esize = *(uint32_t *)(d + pos + 10);
-        uint8_t flags = d[pos + 25], nlen = d[pos + 32];
-        const char *name = (const char *)(d + pos + 33);
-        size_t n = 0; while (n < nlen && name[n] != ';') n++;
-        if (n == want && !_strnicmp(name, path, want)) {
-            if (slash && (flags & 2)) found = iso_lookup_dir(elba, esize, slash + 1, out_lba, out_size);
-            else if (!slash && !(flags & 2)) { *out_lba = elba; *out_size = esize; found = 1; }
-        }
-        pos += len;
+    iso_rec r;
+    for (uint32_t pos = 0, next; pos < size && !found; pos = next) {
+        const int k = iso_record(d, size, pos, &next, &r);
+        if (k < 0) break;
+        if (k == 0 || strlen(r.name) != want || _strnicmp(r.name, path, want)) continue;
+        if (slash && r.dir) found = iso_lookup_dir(r.lba, r.size, slash + 1, out_lba, out_size);
+        else if (!slash && !r.dir) { *out_lba = r.lba; *out_size = r.size; found = 1; }
     }
     free(d);
     return found;
@@ -3594,7 +3584,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
         if (argc != 4) return 1;
         char hex[41] = { 0 };
-        if (!sha1_file(argv[2], hex) || !KNOWN_ISO(hex)) return 2;
+        if (!sha1_file(argv[2], hex) || !extend_known_sha1(hex)) return 2;
         wcscpy(g_root, argv[3]);
         return extract_iso(argv[2], argv[3]) ? 0 : 1;
     }

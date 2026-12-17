@@ -178,35 +178,12 @@ static void point(cpk *c, const cpk_entry *e, uint64_t off, uint32_t len) {
     for (int i = 0; i < 3; i++) put_be(c->toc + e->at[i], value[i], TYPE_SIZE[e->type[i]]);
 }
 
-int cpk_replace(FILE *f, cpk *c, const char *name, const uint8_t *data, uint32_t len) {
-    cpk_entry e;
-    if (!cpk_find(c, name, &e) || fseek(f, 0, SEEK_END)) return 0;
-    const uint64_t end = (uint64_t)ftell(f), off = (end + c->align - 1) / c->align * c->align;
-    for (uint64_t i = end; i < off; i++) fputc(0, f);
-    if (fwrite(data, 1, len, f) != len) return 0;
-    point(c, &e, off, len);
-    /* el archivo termina alineado, como el original */
-    const uint64_t now = (uint64_t)ftell(f), pad = (now + c->align - 1) / c->align * c->align - now;
-    for (uint64_t i = 0; i < pad; i++) fputc(0, f);
-    return 1;
-}
-
-int cpk_write_toc(FILE *f, const cpk *c) {
-    uint8_t *b = malloc(c->toc_len);
-    if (!b) return 0;
-    memcpy(b, c->toc, c->toc_len);
-    if (c->encrypted) utf_xor(b, c->toc_len);
-    const int ok = !fseek(f, (long)(c->toc_off + 0x10), SEEK_SET) && fwrite(b, 1, c->toc_len, f) == c->toc_len;
-    free(b);
-    return ok;
-}
-
 int cpk_write_overlay(FILE *f, cpk *c, int n, const char *const name[], uint8_t *const data[], const size_t len[], FILE *out) {
     if (fseek(f, 0, SEEK_END)) return 0;
     const uint64_t size = (uint64_t)ftell(f);
     uint64_t end = size;
     uint8_t *tail = NULL;
-    /* los sustitutos, como los dejaría cpk_replace al final de una copia */
+    /* los sustitutos, alineados tras el final del CPK */
     for (int i = 0; i < n; i++) {
         cpk_entry e;
         const uint64_t off = (end + c->align - 1) / c->align * c->align,

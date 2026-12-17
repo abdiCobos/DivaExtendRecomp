@@ -66,6 +66,7 @@ int xdelta_verify(const wchar_t *patch, const wchar_t *out) {
             if (left || (s2 << 16 | s1) != want) {
                 bad++;
                 if (g_nbad < MAX_BAD) { g_bad_from[g_nbad] = at; g_bad_to[g_nbad] = at + tlen; g_nbad++; }
+                else g_bad_to[MAX_BAD - 1] = at + tlen;   /* lista llena: la última cubre hasta aquí (todo lo de en medio, dudoso) */
             }
         }
         at += tlen;

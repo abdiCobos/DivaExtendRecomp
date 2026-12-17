@@ -1,6 +1,7 @@
 #!/bin/bash
 # FFmpeg 8.1.3 para Android arm64, en WSL con clang + el sysroot del NDK de Windows.
 set -e
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 NDK=/mnt/c/AndroidSDK/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64
 SYSROOT=$NDK/sysroot
 RES=$NDK/lib/clang/19
@@ -8,7 +9,7 @@ SRC=$HOME/ffmpeg-android/ffmpeg-8.1.3
 OUT=$HOME/ffmpeg-android/out
 mkdir -p $HOME/ffmpeg-android
 cd $HOME/ffmpeg-android
-[ -d $SRC ] || tar -xf "/mnt/c/Users/abdi8/PSP Hatsune Miku/tools/ffmpeg-src/ffmpeg-8.1.3.tar.xz"
+[ -d $SRC ] || tar -xf "$ROOT/tools/ffmpeg-src/ffmpeg-8.1.3.tar.xz"
 cd $SRC
 T="--target=aarch64-linux-android29 --sysroot=$SYSROOT"
 ./configure --prefix=$OUT --target-os=android --arch=aarch64 --enable-cross-compile \

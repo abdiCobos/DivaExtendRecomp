@@ -1,5 +1,5 @@
-/* prx_relocate y cpk_open con archivos rotos o maliciosos (pueden venir de una ISO de fans): deben
- * rechazarlos, no leer ni escribir fuera. Y un ELF mínimo bien formado se reubica bien.
+/* prx_relocate, cpk_open e iso_record con archivos rotos o maliciosos (pueden venir de una ISO de fans):
+ * deben rechazarlos, no leer ni escribir fuera. Y lo bien formado se lee bien.
  *   test_reloc <carpeta temporal> */
 #undef NDEBUG
 #include <assert.h>
@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "prxreloc.h"
+#include "extend_iso.h"
 #include "../lang/cpk.h"
 
 static void w16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
@@ -90,9 +91,44 @@ static int open_cpk(const char *dir, uint32_t toc_nrows, uint32_t toc_row_w) {
     return ok;
 }
 
+/* Un registro de directorio con `name` (nlen = su largo) en un bloque de 2048 bytes. */
+static int record(const char *name, uint32_t at, uint32_t len_byte, iso_rec *r, uint32_t *next) {
+    static uint8_t d[2048];
+    memset(d, 0, sizeof d);
+    const uint32_t nlen = (uint32_t)strlen(name), len = len_byte ? len_byte : 34 + nlen;
+    d[at] = (uint8_t)len;
+    if (at + 33 + nlen <= sizeof d) {   /* un registro al final del bloque solo trae su primer byte */
+        w32(d + at + 2, 1234); w32(d + at + 10, 5678);
+        d[at + 32] = (uint8_t)nlen;
+        memcpy(d + at + 33, name, nlen);
+    }
+    return iso_record(d, sizeof d, at, next, r);
+}
+
+static void test_iso(void) {
+    iso_rec r;
+    uint32_t next;
+    assert(record("EBOOT.BIN;1", 0, 0, &r, &next) == 1 && !strcmp(r.name, "EBOOT.BIN") && r.lba == 1234 && r.size == 5678 && next == 45);
+    assert(record("\x01", 0, 0, &r, &next) == 0);           /* «..» del propio directorio: se salta */
+    assert(record("..", 0, 0, &r, &next) == -1);              /* nombres que saldrían de la carpeta */
+    assert(record("..;1", 0, 0, &r, &next) == -1);
+    assert(record("A/B", 0, 0, &r, &next) == -1);
+    assert(record("..\\..\\X.EXE", 0, 0, &r, &next) == -1);
+    assert(record("C:X", 0, 0, &r, &next) == -1);
+    assert(record(";1", 0, 0, &r, &next) == -1);              /* vacío */
+    assert(record("A", 2040, 0, &r, &next) == -1);            /* el registro no cabe en el bloque */
+    assert(record("ABC", 0, 33, &r, &next) == -1);            /* más corto que su cabecera */
+    assert(record("ABCDEFGH", 0, 36, &r, &next) == -1);       /* el nombre no cabe en el registro */
+    uint8_t pad[4096] = { 0 };
+    assert(iso_record(pad, sizeof pad, 100, &next, &r) == 0 && next == 2048);   /* relleno: al siguiente sector */
+    assert(extend_known_sha1("1549099b9c2254088b87853b8554afa840949d9f") && extend_known_sha1(BAHAMUT_SHA1));
+    assert(!extend_known_sha1("1549099B9C2254088B87853B8554AFA840949D9") && !extend_known_sha1(""));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     test_reloc();
+    test_iso();
     assert(open_cpk(argv[1], 0, 0));                 /* TOC vacío pero bien formado */
     assert(!open_cpk(argv[1], 0x10000000u, 0x10));   /* filas que salen de la tabla */
     puts("test_reloc: ok");

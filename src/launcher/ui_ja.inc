@@ -104,6 +104,8 @@
     { L"[6/6] Compilando el port (varios minutos la primera vez)...", L"[6/6] ポートをコンパイル中（初回は数分かかります）…" },
     { L"  primera vez: el compilador Zig (100 MB) se descarga de un espejo de ziglang.org.", L"  初回：Zigコンパイラ（100 MB）をziglang.orgのミラーからダウンロードします。" },
     { L"ERROR: la ISO trae un nombre de archivo no válido; no se usa.", L"エラー：ISOに無効なファイル名があります。使用しません。" },
+    { L"ERROR: esta ISO cambia el código del juego.", L"エラー：このISOはゲームのコードを変更します。" },
+    { L"  Vuelve a preparar con la ISO japonesa original.", L"  オリジナルの日本版ISOでもう一度準備してください。" },
     { L"  descargando... %d%% (%lu de %lu MB)", L"  ダウンロード中... %d%%（%lu / %lu MB）" },
     { L"  ese servidor falló o iba lento; se prueba con otro.", L"  このサーバーは失敗したか遅いため、別のサーバーを試します。" },
     { L"ERROR: falló la compilación.", L"エラー：コンパイルに失敗しました。" },

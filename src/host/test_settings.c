@@ -1,5 +1,6 @@
-/* settings_load repara los settings.ini que creó la 0.10.4 con los valores corridos, sin tocar
- * lo que el jugador cambió después ni un archivo sano. Uso: test_settings <carpeta temporal> */
+/* settings_load y settings_save: los valores por defecto, guardar y leer cada campo, valores basura, y la
+ * reparación de los settings.ini que creó la 0.10.4 con los valores corridos (sin tocar lo que el jugador
+ * cambió después ni un archivo sano). Uso: test_settings <carpeta temporal> */
 #undef NDEBUG   /* las pruebas se compilan en Release */
 #include "settings.h"
 #include <assert.h>
@@ -16,9 +17,49 @@ static void write_ini(const char *dir, const char *fps, const char *scale, const
     fclose(f);
 }
 
+static void write_raw(const char *dir, const char *text) {
+    char p[1100];
+    snprintf(p, sizeof p, "%s/settings.ini", dir);
+    FILE *f = fopen(p, "w");
+    assert(f);
+    fputs(text, f);
+    fclose(f);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     const char *dir = argv[1];
+
+    /* instalación nueva, sin settings.ini: los valores por defecto (la 0.10.4 los tenía corridos) */
+    char p[1100];
+    snprintf(p, sizeof p, "%s/settings.ini", dir);
+    remove(p);
+    settings_load(dir);
+    assert(!g_settings.software && !g_settings.d3d11 && g_settings.scale == 2 && g_settings.window_mode == 0);
+    assert(g_settings.smooth && !g_settings.show_fps && g_settings.volume == 100 && g_settings.vsync);
+    assert(!g_settings.fps60 && !g_settings.wide && !g_settings.lang[0] && !g_settings.background);
+
+    /* guardar y leer devuelve cada campo */
+    divaex_settings want = g_settings;
+    want.d3d11 = 1; want.scale = 5; want.window_mode = 2; want.smooth = 0; want.show_fps = 1; want.volume = 37;
+    want.vsync = 0; want.fps60 = 2; want.tex_filter = 2; want.aniso = 8; want.wide = 1; want.background = 7;
+    snprintf(want.lang, sizeof want.lang, "%s", "pt-BR");
+    for (int i = 0; i < DIVAEX_BUTTONS; i++) { want.keys[i] = 10 + i; want.pads[i] = 1u << i; }
+    g_settings = want;
+    settings_save(dir);
+    memset(&g_settings, 0, sizeof g_settings);
+    settings_load(dir);
+    assert(!memcmp(&g_settings, &want, sizeof want));
+
+    /* basura: cada clave se ignora y queda lo que había, no el mínimo; una lista de teclas incompleta tampoco cambia nada */
+    write_raw(dir, "volumen = alto\nescala = dos\nvsync = quizá\nteclas = 1,2,3\n"
+                   "idioma = un_idioma_con_un_nombre_demasiado_largo_para_caber\n");
+    settings_load(dir);
+    assert(g_settings.volume == 37 && g_settings.scale == 5 && !g_settings.vsync);
+    assert(!strcmp(g_settings.lang, "pt-BR"));
+    divaex_settings got = g_settings;   /* «teclas = 1,2,3» no entra: quedan las de siempre */
+    settings_reset_controls();
+    assert(!memcmp(got.keys, g_settings.keys, sizeof got.keys));
 
     /* tal cual la creó la 0.10.4 */
     write_ini(dir, "100", "0", "1");

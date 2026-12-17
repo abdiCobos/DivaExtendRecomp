@@ -56,7 +56,7 @@ endif()
 
 # Launcher (Win32 nativo): pide la ISO, prepara el juego, edita settings.ini y lo lanza.
 if(WIN32)
-    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/xdelta.c src/launcher/prxreloc.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c src/lang/font.c src/lang/png.c src/lang/cpk.c src/lang/image.c ${DIVAEX_ICON_RES})
+    add_executable(diva_launcher WIN32 src/launcher/launcher.c src/launcher/xdelta.c src/launcher/prxreloc.c src/launcher/extend_iso.c src/launcher/dlc_lib.c src/host/settings.c src/dlc/dlc.c src/lang/lang.c src/lang/font.c src/lang/png.c src/lang/cpk.c src/lang/image.c ${DIVAEX_ICON_RES})
     # La versión que muestra el launcher y compara con los Releases; scripts\package.ps1 la fija.
     set(DIVAEX_VERSION "dev" CACHE STRING "Versión del paquete (dev: sin buscar actualizaciones)")
     target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE "DIVAEX_VERSION=\"${DIVAEX_VERSION}\"")
@@ -67,7 +67,7 @@ endif()
 
 # divaex (Linux): preparar y jugar desde la terminal, el mismo flujo que el launcher de Windows.
 if(NOT WIN32)
-    add_executable(divaex src/launcher/divaex.c src/launcher/prxreloc.c src/host/settings.c
+    add_executable(divaex src/launcher/divaex.c src/launcher/prxreloc.c src/launcher/extend_iso.c src/host/settings.c
                           src/lang/png.c src/lang/lang.c src/lang/cpk.c src/lang/font.c src/lang/image.c src/lang/ttf.c)
     target_link_libraries(divaex PRIVATE m)
 endif()
@@ -95,7 +95,7 @@ add_executable(test_ui src/launcher/test_ui.c)
 add_test(NAME ui COMMAND test_ui)
 add_executable(test_settings src/host/test_settings.c src/host/settings.c)
 add_test(NAME settings COMMAND test_settings "${CMAKE_CURRENT_BINARY_DIR}")
-add_executable(test_reloc src/launcher/test_reloc.c src/launcher/prxreloc.c src/lang/cpk.c)
+add_executable(test_reloc src/launcher/test_reloc.c src/launcher/prxreloc.c src/launcher/extend_iso.c src/lang/cpk.c)
 add_test(NAME reloc COMMAND test_reloc "${CMAKE_CURRENT_BINARY_DIR}")
 if(WIN32)
     add_executable(test_xdelta src/launcher/test_xdelta.c src/launcher/xdelta.c)

@@ -1566,3 +1566,24 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
   - Probado con `--update-install` y `DIVAEX_UPDATE_API` apuntando a un JSON local. Con `bin\allegrexrecomp.exe` bloqueado, falla y todo vuelve. Sin bloqueo, se instala la 0.10.5.
   - Queda sin cubrir un corte de luz a mitad de la copia: `sdk.prev` se queda y nadie lo devuelve.
 - **Prueba nueva `test_reloc`** (Windows y Linux): un ELF mínimo se reubica bien, y se rechazan cinco ELF rotos y un TOC de CPK con filas fuera de la tabla. Preparar con la ISO japonesa sigue funcionando (28 archivos en `game\jp`).
+
+## 2026-12-16: el resto de la auditoría (sin la APK)
+
+- **Lector ISO compartido** (`src/launcher/extend_iso.c`): `iso_record` valida cada registro de directorio (que quepa en su bloque, que el nombre quepa en el registro, sin nombres vacíos, `.`, `..`, ni con `/`, `\` o `:`). Lo usan los 3 recorridos del launcher y los 2 de divaex. Antes, cada copia validaba cosas distintas; de ahí salió el agujero de los nombres. También van ahí los SHA1 de las ISO admitidas (`extend_known_sha1`, sin distinguir mayúsculas) y la máscara de las 5 instrucciones de los parches de fans (`extend_code_mask`).
+- **Idiomas de fans en una carpeta aparte:** se arman en `game\lang\.tmp-<id>` y solo al acabar bien sustituyen a la instalación anterior. Antes se mezclaban versiones y, si fallaba, se borraba la que funcionaba. Un parche llamado como un idioma incluido (`en.xdelta`) va a `en_fan`.
+- **xdelta:** con más de 256 ventanas que no cuadran, la última anotada se alarga hasta el final de lo verificado. Todo lo de después se trata como dudoso; antes, desde la ventana 257 se instalaba dañado.
+- **Preparar:** `build\prepared.txt` se borra al empezar a extraer, así que una preparación cortada ya no se da por buena. Si una ISO «modificada» resulta cambiar el código después de extraerse, se borra el EBOOT reubicado: JUGAR no arranca el juego anterior con los datos nuevos (Windows y divaex).
+- **Espejos de Zig:** `srand` en `zig_urls`. `rand()` lleva una semilla por hilo y el de preparar empezaba siempre igual.
+- **`divaex export-android`:** escribía 31 bytes de un comentario de 33 (la «í» ocupa 2) y Zig no compilaba.
+- **`package.ps1`:** en un clon limpio configura `build\game` como `build.ps1` (Ninja, Release, Zig) y falla si faltan objetos del host. Antes salía un zip con `sdk\host` vacío.
+- **`scripts/ffmpeg-android.sh`:** sin la ruta con el nombre de usuario (ya estaba en el historial).
+- **`settings.c`:** un número con basura (`volumen = alto`) se ignora y avisa, en vez de dar 0. Un idioma demasiado largo, también.
+- **Código quitado:** `cpk_replace` y `cpk_write_toc` (sin llamadas desde `cpk_write_overlay`). En `main.c`, los modos de investigación de noviembre `DIVAEX_SNAP`, `POKE`, `TURBO_AT`, `HOOK_STACK`, `PROF_AT`, `WATCH` y `VBTRACE`. Siguen `PEEK` (lo usa `scripts/peekfields.py`), `PADLOG` (`hooks.txt`) y los de pruebas.
+- **Pruebas:** `test_settings` comprueba los valores por defecto sin `settings.ini` (el fallo de la 0.10.4), que guardar y leer devuelve cada campo, y la basura. `test_reloc` comprueba `iso_record` con 11 registros buenos y malos, y los SHA1.
+- Probado:
+  - preparar con la ISO japonesa: 28 archivos;
+  - instalar dos veces la ISO inglesa como idioma: va a `en_fan`, sin carpetas temporales sueltas;
+  - 40 s de juego;
+  - `package.ps1`;
+  - en Linux, `prepare`, `export-android` y las pruebas.
+- No probado con un caso real: el rechazo de una ISO que cambia el código tras extraerla, y un parche con más de 256 ventanas malas.

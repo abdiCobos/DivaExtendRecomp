@@ -14,6 +14,13 @@ $env:PATH = "$env:LOCALAPPDATA\DivaExtendRecomp\toolchain\Scripts;$env:PATH"
 # El runtime se compila con las cabeceras de FFmpeg (vídeos); sus DLL las descarga el launcher.
 $Ff = "$R\tools\ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1\include"
 if (-not (Test-Path "$Ff\libavcodec\avcodec.h")) { "ERROR: faltan las cabeceras de FFmpeg en $Ff"; exit 1 }
+# las mismas opciones que scripts\build.ps1: en un clon limpio, sin ellas CMake elegiría otro generador
+# y otro compilador, y los objetos del host no estarían donde se copian abajo
+# (solo la primera vez, como allí: cambiar el compilador de una caché ya hecha la borraría)
+$Tc = "$env:LOCALAPPDATA\DivaExtendRecomp\toolchain"
+if (-not (Test-Path "$R\build\game\build.ninja")) {
+    cmake -S $R -B "$R\build\game" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$Tc\Scripts\zcc.cmd" "-DCMAKE_AR=$Tc\Scripts\zar.cmd" "-DCMAKE_RANLIB=$Tc\Scripts\zranlib.cmd" | Out-Null
+}
 cmake -S $R -B "$R\build\game" "-DDIVAEX_VERSION=$Version" "-DPSPRECOMP_FFMPEG_INCLUDE=$($Ff -replace '\\', '/')" | Out-Null
 cmake --build "$R\build\game" --target diva_extend diva_launcher allegrexrecomp | Select-String " error"
 if ($LASTEXITCODE -ne 0) { "ERROR: la compilación falló"; exit 1 }
@@ -27,7 +34,9 @@ Copy-Item "$R\build\game\psprecomp\tools\allegrexrecomp\allegrexrecomp.exe" "$P\
 Copy-Item (Get-ChildItem "$R\tools\xdelta3" -Recurse -Filter xdelta3.exe | Select-Object -First 1).FullName "$P\bin\"
 Copy-Item -Recurse "$R\refs\Rhalekey_psprecomp-diva\include\psprecomp" "$P\sdk\include\"
 Copy-Item "$R\build\game\psprecomp\libpsprecomp.a" "$P\sdk\lib\"
-Get-ChildItem "$R\build\game\CMakeFiles\diva_extend.dir\src\host\*.obj" | Copy-Item -Destination "$P\sdk\host\"
+$hostObj = Get-ChildItem "$R\build\game\CMakeFiles\diva_extend.dir\src\host\*.obj"
+if ($hostObj.Count -lt 5) { "ERROR: faltan los objetos del host en build\game ($($hostObj.Count) de 5)"; exit 1 }   # sin ellos el juego no enlaza en ningún PC
+$hostObj | Copy-Item -Destination "$P\sdk\host\"
 Copy-Item "$R\build\game\icono.res" "$P\sdk\host\"
 Copy-Item "$R\src\host\hooks.txt" "$P\sdk\"
 Copy-Item -Recurse "$R\lang" "$P\lang"   # traducciones propias: solo «dirección = texto», sin texto del juego

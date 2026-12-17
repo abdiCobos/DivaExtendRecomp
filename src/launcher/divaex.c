@@ -30,13 +30,12 @@
 #include "../lang/png.h"        /* también raw_inflate, para el .zip de pspdecrypt */
 #include "../lang/ttf.h"        /* el texto de las imágenes (en Windows lo dibuja GDI) */
 #include "prxreloc.h"
+#include "extend_iso.h"
+#include "extend_iso.h"
+#include "extend_iso.h"
 
 extern char **environ;
 
-#define EXPECTED_SHA1 "1549099b9c2254088b87853b8554afa840949d9f"
-/* La ISO japonesa «BAHAMUT» (MD5 4560397f…): la de los parches de fans. Solo cambia la zona del sistema
- * (PARAM.SFO, OPNSSMP.BIN, UPDATE); el EBOOT descifrado y los CPK son idénticos a los de PSN. */
-#define BAHAMUT_SHA1  "02de8c0e2f637fdf155a8bd2ac657013ac49d486"
 /* pspdecrypt (GPL-3, lleva las claves de PSP) en código fuente: su binario de Linux pide OpenSSL 1.1,
  * que las distribuciones actuales ya no traen. Se compila aquí, con Zig, solo lo que descifra un PRX
  * (PrxDecrypter y libkirk) y nuestro sdk/prxdec.cpp, igual que el prxdec del equipo de desarrollo. */
@@ -256,28 +255,18 @@ static int iso_walk(uint32_t lba, uint32_t size, const char *dir, int depth) {
     uint8_t *d = malloc(size);
     if (!d || !iso_read(lba, size, d)) { free(d); return 0; }
     mkdirs(dir);
-    for (uint32_t pos = 0; pos < size;) {
-        const uint8_t len = d[pos];
-        if (!len) { pos = (pos / 2048 + 1) * 2048; continue; }   /* relleno hasta el siguiente sector */
-        uint32_t elba, esize;
-        memcpy(&elba, d + pos + 2, 4);
-        memcpy(&esize, d + pos + 10, 4);
-        const uint8_t flags = d[pos + 25], nlen = d[pos + 32];
-        const char *name = (const char *)(d + pos + 33);
-        if (!(nlen == 1 && (name[0] == 0 || name[0] == 1))) {
-            char nm[256], child[PATH_MAX];
-            int k = 0;
-            for (int i = 0; i < nlen && name[i] != ';'; i++) nm[k++] = name[i];
-            nm[k] = 0;
-            if (!k || strchr(nm, '/') || !strcmp(nm, "..") || !strcmp(nm, ".")) { free(d); return 0; }
-            join(child, dir, nm);
-            if (flags & 2) { if (!iso_walk(elba, esize, child, depth + 1)) { free(d); return 0; } }
-            else {
-                printf("  %s (%u KB)\n", child + strlen(g_root) + 1, esize / 1024);
-                if (!iso_copy(elba, esize, child)) { free(d); return 0; }
-            }
+    iso_rec r;
+    char child[PATH_MAX];
+    for (uint32_t pos = 0, next; pos < size; pos = next) {
+        const int k = iso_record(d, size, pos, &next, &r);   /* validado: sin «..» ni «/» */
+        if (k < 0) { printf("ERROR: la ISO trae un nombre de archivo no válido; no se usa.\n"); free(d); return 0; }
+        if (k == 0) continue;
+        join(child, dir, r.name);
+        if (r.dir) { if (!iso_walk(r.lba, r.size, child, depth + 1)) { free(d); return 0; } }
+        else {
+            printf("  %s (%u KB)\n", child + strlen(g_root) + 1, r.size / 1024);
+            if (!iso_copy(r.lba, r.size, child)) { free(d); return 0; }
         }
-        pos += len;
     }
     free(d);
     return 1;
@@ -305,22 +294,14 @@ static int iso_lookup(uint32_t lba, uint32_t size, const char *path, uint32_t *f
     uint8_t *d = malloc(size);
     if (!d || !iso_read(lba, size, d)) { free(d); return 0; }
     int ok = 0;
-    for (uint32_t pos = 0; pos + 34 <= size && !ok;) {
-        const uint8_t len = d[pos];
-        if (!len) { pos = (pos / 2048 + 1) * 2048; continue; }
-        uint32_t elba, esize;
-        memcpy(&elba, d + pos + 2, 4);
-        memcpy(&esize, d + pos + 10, 4);
-        const uint8_t flags = d[pos + 25], nlen = d[pos + 32];
-        const char *name = (const char *)(d + pos + 33);
-        size_t k = 0;
-        while (k < nlen && name[k] != ';') k++;
-        if (k == want && !strncasecmp(name, path, want)) {
-            if (slash && (flags & 2)) ok = iso_lookup(elba, esize, slash + 1, flba, fsize);
-            else if (!slash && !(flags & 2)) { *flba = elba; *fsize = esize; ok = 1; }
-            break;
-        }
-        pos += len;
+    iso_rec r;
+    for (uint32_t pos = 0, next; pos < size; pos = next) {
+        const int k = iso_record(d, size, pos, &next, &r);
+        if (k < 0) break;
+        if (k == 0 || strlen(r.name) != want || strncasecmp(r.name, path, want)) continue;
+        if (slash && r.dir) ok = iso_lookup(r.lba, r.size, slash + 1, flba, fsize);
+        else if (!slash && !r.dir) { *flba = r.lba; *fsize = r.size; ok = 1; }
+        break;
     }
     free(d);
     return ok;
@@ -341,11 +322,8 @@ static int iso_extract_file(const char *iso, const char *path, const char *dst) 
     return ok;
 }
 
-/* Una ISO traducida o modificada se prepara con ella si es este juego y su código es el japonés (lo
- * mismo que en launcher.c): los parches de fans solo cambian 5 instrucciones, que se ponen a cero. */
-#define CODE_SIZE   4078480u
-#define CODE_SHA256 "e8f033568dbeee65ce4a181a6df44a2017c199f94865e2be72a381a90c546392"
-static const uint32_t FAN_CODE[] = { 0x0887AC14u, 0x0887C120u, 0x0887D2A0u, 0x0891273Cu, 0x089C2DB0u };
+/* Una ISO traducida o modificada se prepara con ella si es este juego y su código es el japonés (ver
+ * extend_iso.h). */
 
 static int is_elf(const char *path) {
     uint8_t m[4] = { 0 };
@@ -372,7 +350,7 @@ static int code_is_extend(const char *rel) {
     uint8_t *d = read_all(rel, &n);
     int ok = d && n >= 0x100 + CODE_SIZE;
     if (ok) {
-        for (size_t i = 0; i < sizeof FAN_CODE / sizeof *FAN_CODE; i++) memset(d + 0x100 + FAN_CODE[i] - 0x08804000u, 0, 4);
+        extend_code_mask(d + 0x100);
         ok = write_all(tmp, d + 0x100, CODE_SIZE) && hash_file("sha256sum", tmp, hex, sizeof hex) && !strcasecmp(hex, CODE_SHA256);
     }
     free(d);
@@ -1085,7 +1063,7 @@ static int prepare(const char *iso) {
     printf("[1/6] Verificando la ISO (SHA1)...\n");
     fflush(stdout);
     if (!hash_file("sha1sum", iso, hex, sizeof hex)) { printf("ERROR: no se pudo leer la ISO.\n"); return 0; }
-    const int known = !strcmp(hex, EXPECTED_SHA1) || !strcmp(hex, BAHAMUT_SHA1);
+    const int known = extend_known_sha1(hex);
     const int modded = known ? 0 : modded_iso(iso);
     if (!known && modded <= 0) {
         printf("ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.\n", hex);
@@ -1129,7 +1107,11 @@ static int prepare(const char *iso) {
 
     printf("[4/6] Reubicando el EBOOT en 0x08804000...\n");
     if (!relocate(dec, rel, 0)) { printf("ERROR: falló la reubicación.\n"); return 0; }
-    if (modded && !code_is_extend(rel)) { printf("ERROR: esta ISO cambia el código del juego.\n"); return 0; }
+    if (modded && !code_is_extend(rel)) {
+        unlink(rel);   /* game/jp ya es el de esta ISO: sin su EBOOT reubicado, play no arranca el juego anterior con él */
+        printf("ERROR: esta ISO cambia el código del juego. Vuelve a preparar con la ISO japonesa original.\n");
+        return 0;
+    }
 
     printf("[5/6] Generando el C del juego...\n");
     fflush(stdout);
@@ -1267,7 +1249,8 @@ static int export_android(const char *dest) {
     char stub_c[PATH_MAX], stub[PATH_MAX], lib_dir[PATH_MAX], so[PATH_MAX];
     join(stub_c, obj, "divart_stub.c");
     join(stub, obj, "libdivart.so");
-    if (!write_all(stub_c, "/* vacío: ver export_android */\n", 31)) return 0;
+    static const char stub_src[] = "/* vacío: ver export_android */\n";
+    if (!write_all(stub_c, stub_src, strlen(stub_src))) return 0;
     char *sv[] = { zig, "cc", "-target", "aarch64-linux-android", "-shared", "-nostdlib", "-Wl,-soname,libdivart.so", stub_c, "-o", stub, NULL };
     if (run(sv)) { printf("ERROR: no se pudo crear libdivart.so.\n"); return 0; }
 
