@@ -115,6 +115,7 @@ static const wchar_t *const UI_EN[][2] = {
     { L"ERROR: falló la generación de C.", L"ERROR: generating the C code failed." },
     { L"[6/6] Compilando el port (varios minutos la primera vez)...", L"[6/6] Compiling the port (several minutes the first time)..." },
     { L"  primera vez: el compilador Zig (100 MB) se descarga de un espejo de ziglang.org.", L"  first time: the Zig compiler (100 MB) is downloaded from a ziglang.org mirror." },
+    { L"ERROR: la ISO trae un nombre de archivo no válido; no se usa.", L"ERROR: the ISO has an invalid file name; it is not used." },
     { L"  descargando... %d%% (%lu de %lu MB)", L"  downloading... %d%% (%lu of %lu MB)" },
     { L"  ese servidor falló o iba lento; se prueba con otro.", L"  that server failed or was slow; trying another one." },
     { L"ERROR: falló la compilación.", L"ERROR: compiling failed." },

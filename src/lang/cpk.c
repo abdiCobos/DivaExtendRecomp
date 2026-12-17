@@ -32,26 +32,38 @@ static int utf_parse(const uint8_t *b, uint32_t len, utf *u) {
     u->ncols = be16(b + 24);
     u->row_w = be16(b + 26);
     u->nrows = be32(b + 28);
-    return u->rows_off < len && u->str_off < len;
+    /* todas las filas dentro de la tabla (y un nrows absurdo no da miles de millones de vueltas) */
+    return u->rows_off < len && u->str_off < len && (uint64_t)u->nrows * u->row_w <= len - u->rows_off;
 }
 
+/* Una cadena de la tabla, solo si empieza y termina dentro. */
 static const char *utf_str(const utf *u, uint32_t off) {
-    return u->str_off + off < u->len ? (const char *)u->b + u->str_off + off : "";
+    if (off >= u->len - u->str_off) return "";
+    const char *s = (const char *)u->b + u->str_off + off;
+    return memchr(s, 0, u->len - u->str_off - off) ? s : "";
 }
 
 /* Recorre las columnas de una fila: para cada una, su nombre, tipo y dónde está su valor (en la fila
  * o, si es constante, en la definición de la columna). Devuelve 0 si `fn` lo pide. */
 typedef int (*col_fn)(void *ctx, const char *name, int type, uint32_t at, int in_row);
 static void utf_row(const utf *u, uint32_t row, col_fn fn, void *ctx) {
-    uint32_t def = 0x20, cell = u->rows_off + row * u->row_w;
+    /* cada valor que se pasa a `fn` cabe entero en la tabla: utf_num y point no salen de ella */
+    uint64_t def = 0x20, cell = u->rows_off + (uint64_t)row * u->row_w;
     for (uint32_t i = 0; i < u->ncols && def + 5 <= u->len; i++) {
         const uint8_t flags = u->b[def];
         const int type = flags & 0xF;
         const char *name = utf_str(u, be32(u->b + def + 1));
         def += 5;
         int ok = 1;
-        if (flags & F_DEFAULT) { ok = fn(ctx, name, type, def, 0); def += TYPE_SIZE[type]; }
-        else if (flags & F_ROW) { ok = fn(ctx, name, type, cell, 1); cell += TYPE_SIZE[type]; }
+        if (flags & F_DEFAULT) {
+            if (def + TYPE_SIZE[type] > u->len) return;
+            ok = fn(ctx, name, type, (uint32_t)def, 0);
+            def += TYPE_SIZE[type];
+        } else if (flags & F_ROW) {
+            if (cell + TYPE_SIZE[type] > u->len) return;
+            ok = fn(ctx, name, type, (uint32_t)cell, 1);
+            cell += TYPE_SIZE[type];
+        }
         if (!ok) return;
     }
 }

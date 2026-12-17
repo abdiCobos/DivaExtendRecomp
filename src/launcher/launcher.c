@@ -229,6 +229,13 @@ static int iso_copy(uint32_t lba, uint32_t size, const wchar_t *dst) {
     return ok;
 }
 
+/* Un nombre de la ISO que se une a una carpeta: nunca uno que suba («..») o salte a otra ruta. */
+static int iso_name_ok(const wchar_t *n) {
+    if (n[0] && wcscmp(n, L".") && wcscmp(n, L"..") && !wcspbrk(n, L"\\/:")) return 1;
+    logf_(L"ERROR: la ISO trae un nombre de archivo no válido; no se usa.");
+    return 0;
+}
+
 static int iso_walk(uint32_t lba, uint32_t size, const wchar_t *dir, int depth) {
     if (depth > 8) return 1;
     uint8_t *d = (uint8_t *)malloc(size);
@@ -237,13 +244,16 @@ static int iso_walk(uint32_t lba, uint32_t size, const wchar_t *dir, int depth) 
     for (uint32_t pos = 0; pos < size;) {
         uint8_t len = d[pos];
         if (!len) { pos = (pos / 2048 + 1) * 2048; continue; }       /* relleno hasta el siguiente sector */
+        if (len < 34 || pos + len > size) { free(d); return 0; }     /* registro roto */
         uint32_t elba = *(uint32_t *)(d + pos + 2), esize = *(uint32_t *)(d + pos + 10);
         uint8_t flags = d[pos + 25], nlen = d[pos + 32];
         const char *name = (const char *)(d + pos + 33);
+        if (33u + nlen > len) { free(d); return 0; }   /* registro roto */
         if (!(nlen == 1 && (name[0] == 0 || name[0] == 1))) {
             wchar_t wname[256]; int k = 0;
             for (int i = 0; i < nlen && i < 255 && name[i] != ';'; i++) wname[k++] = (wchar_t)(unsigned char)name[i];
             wname[k] = 0;
+            if (!iso_name_ok(wname)) { free(d); return 0; }
             wchar_t child[MAX_PATH];
             path_join(child, MAX_PATH, dir, wname);
             if (flags & 2) { if (!iso_walk(elba, esize, child, depth + 1)) { free(d); return 0; } }
@@ -572,7 +582,12 @@ static int copy_tree(const wchar_t *from, const wchar_t *to) {
         else if (!CopyFileW(a, b, FALSE)) {
             wchar_t old[MAX_PATH + 8];
             _snwprintf(old, MAX_PATH + 8, L"%s.old", b);
-            if (!MoveFileExW(b, old, MOVEFILE_REPLACE_EXISTING) || !CopyFileW(a, b, FALSE)) { logf_(L"ERROR: no se pudo copiar %s.", b); ok = 0; }
+            if (!MoveFileExW(b, old, MOVEFILE_REPLACE_EXISTING)) { logf_(L"ERROR: no se pudo copiar %s.", b); ok = 0; }
+            else if (!CopyFileW(a, b, FALSE)) {   /* vuelve el que había: si no, delete_old lo borraría */
+                MoveFileExW(old, b, 0);
+                logf_(L"ERROR: no se pudo copiar %s.", b);
+                ok = 0;
+            }
         }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
@@ -634,14 +649,23 @@ static int update_install(void) {
     if (!MoveFileExW(self, old, MOVEFILE_REPLACE_EXISTING)) { logf_(L"ERROR: no se pudo apartar el launcher en uso."); return 0; }
     /* sdk\ viene entero en el zip: sin borrarlo antes, un objeto del host que una versión quite o renombre
      * se quedaría y se enlazaría junto al nuevo (símbolos repetidos: el juego no volvería a enlazar) */
-    wchar_t sdk[MAX_PATH];
+    /* Se aparta (no se borra) para devolverlo si la copia falla: sin sdk\lib el launcher ya no se reconoce. */
+    wchar_t sdk[MAX_PATH], prev[MAX_PATH];
     path_join(sdk, MAX_PATH, g_root, L"sdk");
-    delete_tree(sdk);
-    if (!copy_tree(src, g_root)) {
-        path_join(cmd, MAX_PATH, g_root, L"DivaExtendRecomp.exe");
-        if (!file_exists(cmd)) MoveFileExW(old, self, 0);   /* sin exe nuevo, vuelve el viejo */
+    path_join(prev, MAX_PATH, g_root, L"sdk.prev");
+    delete_tree(prev);
+    if (GetFileAttributesW(sdk) != INVALID_FILE_ATTRIBUTES && !MoveFileExW(sdk, prev, 0)) {
+        logf_(L"ERROR: no se pudo copiar %s.", sdk);
+        MoveFileExW(old, self, 0);
         return 0;
     }
+    if (!copy_tree(src, g_root)) {   /* vuelven el sdk y el launcher de antes, que van juntos */
+        delete_tree(sdk);
+        MoveFileExW(prev, sdk, 0);
+        MoveFileExW(old, self, MOVEFILE_REPLACE_EXISTING);
+        return 0;
+    }
+    delete_tree(prev);
     delete_tree(dir);
     logf_(L"Instalada la versión %s. Reiniciando...", g_update_tag);
     return 1;
@@ -1474,6 +1498,7 @@ static int iso_walk_changed(uint32_t lba, uint32_t size, const wchar_t *rel, int
             int k = 0;
             for (int i = 0; i < nlen && name[i] != ';' && k < 255; i++) wname[k++] = (wchar_t)(unsigned char)name[i];
             wname[k] = 0;
+            if (!iso_name_ok(wname)) { free(d); return 0; }
             if (rel[0]) path_join(child, MAX_PATH, rel, wname); else wcscpy(child, wname);
             if (flags & 2) {
                 /* la actualización de firmware de la PSP no la usa el port (y pesa 100 MB) */

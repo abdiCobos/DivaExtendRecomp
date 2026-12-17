@@ -9,11 +9,18 @@
 #define RD16(p) (*(uint16_t *)(p))
 #define RD32(p) (*(uint32_t *)(p))
 
+/* Más que toda la memoria de usuario de la PSP: un segmento más grande viene de un ELF roto. */
+#define MAX_IMAGE 0x4000000u
+
+/* El ELF puede venir de una ISO de fans: cada desplazamiento y tamaño se comprueba contra el archivo y
+ * la imagen antes de usarlo. Uno que no cabe hace que se devuelva NULL. */
 uint8_t *prx_relocate(const uint8_t *d, uint32_t n, uint32_t *out_n, uint32_t *out_nrel, uint32_t *out_image) {
     if (!d || n < 52 || memcmp(d, "\x7f" "ELF", 4)) return NULL;
     const uint16_t e_type = RD16(d + 16);
     const uint32_t entry = RD32(d + 24), phoff = RD32(d + 28), shoff = RD32(d + 32);
     const uint16_t phentsize = RD16(d + 42), phnum = RD16(d + 44), shentsize = RD16(d + 46), shnum = RD16(d + 48);
+    if (phentsize < 32 || (uint64_t)phoff + (uint64_t)phnum * phentsize > n) return NULL;
+    if (shnum && (shentsize < 40 || (uint64_t)shoff + (uint64_t)shnum * shentsize > n)) return NULL;
 
     uint32_t seg_off[8], seg_va[8], seg_fs[8], seg_ms[8], modinfo = 0; int nseg = 0;
     uint32_t mem_end = 0, file_end = 0;
@@ -23,32 +30,45 @@ uint8_t *prx_relocate(const uint8_t *d, uint32_t n, uint32_t *out_n, uint32_t *o
         if (RD32(ph) != 1) continue;
         seg_off[nseg] = RD32(ph + 4); seg_va[nseg] = RD32(ph + 8);
         seg_fs[nseg] = RD32(ph + 16); seg_ms[nseg] = RD32(ph + 20);
+        if ((uint64_t)seg_off[nseg] + seg_fs[nseg] > n) return NULL;
+        if ((uint64_t)seg_va[nseg] + (seg_ms[nseg] > seg_fs[nseg] ? seg_ms[nseg] : seg_fs[nseg]) > MAX_IMAGE) return NULL;
         uint32_t m = seg_va[nseg] + (seg_ms[nseg] > seg_fs[nseg] ? seg_ms[nseg] : seg_fs[nseg]);
         if (m > mem_end) mem_end = m;
         if (seg_va[nseg] + seg_fs[nseg] > file_end) file_end = seg_va[nseg] + seg_fs[nseg];
         nseg++;
     }
     if (!nseg) return NULL;
-    uint8_t *img = (uint8_t *)calloc(1, mem_end + 4), *orig;
+    uint8_t *img = (uint8_t *)calloc(1, mem_end + 4), *orig = (uint8_t *)malloc(mem_end + 4), *o = NULL;
+    uint32_t nrel = 0, cap = 0, *rel_off = NULL, *rel_info = NULL, *abs_off = NULL;
+    if (!img || !orig) goto fail;
     for (int i = 0; i < nseg; i++) memcpy(img + seg_va[i], d + seg_off[i], seg_fs[i]);
-    orig = (uint8_t *)malloc(mem_end + 4); memcpy(orig, img, mem_end + 4);
+    memcpy(orig, img, mem_end + 4);
 
     /* Reubicaciones de tipo A (0x700000A0): R_MIPS_32/26/HI16/LO16, como el cargador. */
-    uint32_t nrel = 0, cap = 0, *rel_off = NULL, *rel_info = NULL;
     for (int i = 0; i < shnum; i++) {
         const uint8_t *sh = d + shoff + i * shentsize;
         if (RD32(sh + 4) != 0x700000A0u) continue;
-        uint32_t o = RD32(sh + 16), sz = RD32(sh + 20);
+        uint32_t off = RD32(sh + 16), sz = RD32(sh + 20);
+        if ((uint64_t)off + sz > n) goto fail;
         for (uint32_t r = 0; r + 8 <= sz; r += 8) {
-            if (nrel == cap) { cap = cap ? cap * 2 : 4096; rel_off = realloc(rel_off, cap * 4); rel_info = realloc(rel_info, cap * 4); }
-            rel_off[nrel] = RD32(d + o + r); rel_info[nrel] = RD32(d + o + r + 4); nrel++;
+            if (nrel == cap) {
+                cap = cap ? cap * 2 : 4096;
+                uint32_t *a = realloc(rel_off, cap * 4), *b = a ? realloc(rel_info, cap * 4) : NULL;
+                if (a) rel_off = a;
+                if (!b) goto fail;
+                rel_info = b;
+            }
+            rel_off[nrel] = RD32(d + off + r); rel_info[nrel] = RD32(d + off + r + 4); nrel++;
         }
     }
-    uint32_t *abs_off = (uint32_t *)malloc((nrel + 1) * 4);
+    abs_off = (uint32_t *)calloc(nrel + 1, 4);
+    if (!abs_off) goto fail;
     for (uint32_t i = 0; i < nrel; i++) {
         const uint32_t type = rel_info[i] & 0xFF, ob = (rel_info[i] >> 8) & 0xFF, ab = (rel_info[i] >> 16) & 0xFF;
         if (ob >= (uint32_t)nseg || ab >= (uint32_t)nseg) continue;
-        const uint32_t at = seg_va[ob] + rel_off[i], to = BASE_ADDR + seg_va[ab];
+        const uint64_t at64 = (uint64_t)seg_va[ob] + rel_off[i];
+        if (at64 > mem_end) goto fail;   /* img tiene mem_end + 4 bytes */
+        const uint32_t at = (uint32_t)at64, to = BASE_ADDR + seg_va[ab];
         uint32_t op = RD32(img + at);
         if (type == 2) op += to;
         else if (type == 4) op = (op & 0xFC000000u) | (((op & 0x03FFFFFFu) + (to >> 2)) & 0x03FFFFFFu);
@@ -56,7 +76,10 @@ uint8_t *prx_relocate(const uint8_t *d, uint32_t n, uint32_t *out_n, uint32_t *o
             int16_t lo = 0;
             for (uint32_t t = i + 1; t < nrel; t++)
                 if ((rel_info[t] & 0xFF) == 6) {
-                    lo = *(int16_t *)(orig + seg_va[(rel_info[t] >> 8) & 0xFF] + rel_off[t]);
+                    const uint32_t lob = (rel_info[t] >> 8) & 0xFF;
+                    const uint64_t lat = lob < (uint32_t)nseg ? (uint64_t)seg_va[lob] + rel_off[t] : (uint64_t)-1;
+                    if (lat > mem_end + 2u) goto fail;
+                    lo = *(int16_t *)(orig + lat);
                     break;
                 }
             const uint32_t full = ((op & 0xFFFFu) << 16) + (uint32_t)(int32_t)lo + to;
@@ -69,7 +92,8 @@ uint8_t *prx_relocate(const uint8_t *d, uint32_t n, uint32_t *out_n, uint32_t *o
     /* ELF de salida: un solo PT_LOAD contiguo en 0x100 y las reubicaciones ya absolutas. */
     const uint32_t IMG = 0x100, rel_at = (IMG + file_end + 3) & ~3u, sh_at = (rel_at + nrel * 8 + 3) & ~3u;
     const uint32_t total = sh_at + 3 * 40 + 1;
-    uint8_t *o = (uint8_t *)calloc(1, total);
+    o = (uint8_t *)calloc(1, total);
+    if (!o) goto fail;
     memcpy(o, "\x7f" "ELF\x01\x01\x01", 7);
     *(uint16_t *)(o + 16) = e_type; *(uint16_t *)(o + 18) = 8; *(uint32_t *)(o + 20) = 1;
     *(uint32_t *)(o + 24) = BASE_ADDR + entry; *(uint32_t *)(o + 28) = 52; *(uint32_t *)(o + 32) = sh_at;
@@ -89,4 +113,7 @@ uint8_t *prx_relocate(const uint8_t *d, uint32_t n, uint32_t *out_n, uint32_t *o
     if (out_image) *out_image = file_end;
     free(img); free(orig); free(rel_off); free(rel_info); free(abs_off);
     return o;
+fail:
+    free(img); free(orig); free(rel_off); free(rel_info); free(abs_off); free(o);
+    return NULL;
 }

@@ -103,6 +103,7 @@
     { L"ERROR: falló la generación de C.", L"ERRO: a geração do C falhou." },
     { L"[6/6] Compilando el port (varios minutos la primera vez)...", L"[6/6] Compilando o port (alguns minutos na primeira vez)..." },
     { L"  primera vez: el compilador Zig (100 MB) se descarga de un espejo de ziglang.org.", L"  primeira vez: o compilador Zig (100 MB) é baixado de um espelho de ziglang.org." },
+    { L"ERROR: la ISO trae un nombre de archivo no válido; no se usa.", L"ERRO: a ISO tem um nome de arquivo inválido; não será usada." },
     { L"  descargando... %d%% (%lu de %lu MB)", L"  baixando... %d%% (%lu de %lu MB)" },
     { L"  ese servidor falló o iba lento; se prueba con otro.", L"  esse servidor falhou ou estava lento; tentando outro." },
     { L"ERROR: falló la compilación.", L"ERRO: a compilação falhou." },

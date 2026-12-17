@@ -1554,3 +1554,15 @@ Un usuario de la 0.10.5 vio el launcher «atorado» más de 10 minutos en «desc
 - **Un espejo lento se deja:** si tras 20 s va a menos de 150 KB/s se pasa al siguiente (Windows: `E_ABORT` desde `OnProgress`; Linux: `curl --speed-limit 150000 --speed-time 20`). ziglang.org, el último, nunca se corta. Un servidor que conecta pero no manda nada no se detecta en Windows (`OnProgress` no llega); `curl` sí lo corta.
 - **Avance en el registro (Windows):** las descargas de 10 MB o más muestran «descargando... 40 % (38 de 95 MB)» cada 10 %, también la de las actualizaciones. En Linux ya lo mostraban `curl` y `wget`.
 - Probado: preparación completa en Windows (Zig de `zig-mirror.tsimnet.eu`, 4 min 38 s en total) y en WSL (Zig de `zig.mirror.mschae23.de`). El paso a otro servidor tras un fallo no se probó con un fallo real.
+
+## 2026-12-16: auditoría: ISO y parches de fans que no pueden escribir fuera, y una actualización que se deshace si falla
+
+Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hechas a mala fe. Una auditoría de todo el repo encontró cuatro fallos graves:
+
+- **Nombres de la ISO (launcher de Windows):** `iso_walk` e `iso_walk_changed` unían el nombre de cada entrada a la carpeta sin revisarlo. Una entrada `..\..\build\game\diva_extend.exe` reemplazaba el juego. Ahora `iso_name_ok` rechaza la ISO si un nombre está vacío, es `.` o `..`, o tiene `\`, `/` o `:`, como ya hacía divaex. `iso_walk` también rechaza un registro que no cabe en su directorio.
+- **`prx_relocate`** (Windows y Linux, también con el EBOOT de una ISO de fans): cada tabla, segmento y reubicación se compara con el tamaño del archivo y de la imagen, con un tope de 64 MB por imagen, y se comprueba cada reserva de memoria. Un valor que no cabe hace que devuelva NULL. Las reubicaciones que se saltan quedan en 0 (antes, basura). La del EBOOT real no cambia: `scripts/check_reloc.ps1` sigue dando lo mismo que `prxreloc.py`.
+- **`cpk.c`:** `utf_row` solo pasa valores que caben enteros en la tabla. `utf_str` exige que la cadena empiece y termine dentro. `utf_parse` rechaza filas que salen de la tabla, lo que también evita un bucle de miles de millones de vueltas con un `nrows` absurdo. La lectura del `Diva2ExData.cpk` real da los mismos bytes que antes.
+- **Actualización:** `sdk\` se aparta como `sdk.prev` en vez de borrarse. Si la copia falla, vuelven `sdk\` y el launcher de antes. `copy_tree` devuelve el archivo `.old` si no pudo copiar el nuevo; antes lo borraba `delete_old`.
+  - Probado con `--update-install` y `DIVAEX_UPDATE_API` apuntando a un JSON local. Con `bin\allegrexrecomp.exe` bloqueado, falla y todo vuelve. Sin bloqueo, se instala la 0.10.5.
+  - Queda sin cubrir un corte de luz a mitad de la copia: `sdk.prev` se queda y nadie lo devuelve.
+- **Prueba nueva `test_reloc`** (Windows y Linux): un ELF mínimo se reubica bien, y se rechazan cinco ELF rotos y un TOC de CPK con filas fuera de la tabla. Preparar con la ISO japonesa sigue funcionando (28 archivos en `game\jp`).
