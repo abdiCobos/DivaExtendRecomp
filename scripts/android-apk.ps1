@@ -28,7 +28,12 @@ if ($LASTEXITCODE) { throw "javac" }
 $classes = @(Get-ChildItem -Recurse "$out\classes" -Filter *.class | ForEach-Object FullName)
 & "$bt\d8.bat" --release --min-api 29 --lib $jar --output $out @classes
 if ($LASTEXITCODE) { throw "d8" }
-& "$bt\aapt2.exe" link -o "$out\base.apk" --manifest "$R\src\android\AndroidManifest.xml" -I $jar `
+# El ícono es el del launcher (assets/icono.png, 256 px): Android lo escala a cada densidad
+New-Item -ItemType Directory "$out\res\mipmap-xxxhdpi" | Out-Null
+Copy-Item "$R\assets\icono.png" "$out\res\mipmap-xxxhdpi\ic_launcher.png"
+& "$bt\aapt2.exe" compile --dir "$out\res" -o "$out\res.zip"
+if ($LASTEXITCODE) { throw "aapt2 compile" }
+& "$bt\aapt2.exe" link -o "$out\base.apk" "$out\res.zip" --manifest "$R\src\android\AndroidManifest.xml" -I $jar `
     --min-sdk-version 29 --target-sdk-version 35 --version-code $code --version-name $Version $(if (-not $Keystore) { "--debug-mode" })
 if ($LASTEXITCODE) { throw "aapt2" }
 
