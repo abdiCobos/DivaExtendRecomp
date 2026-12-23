@@ -398,6 +398,9 @@ static int emit_c(const char *elf) {
     join(hooks, g_root, "sdk/hooks.txt");
     join(tool, g_root, "bin/allegrexrecomp");
     join(out, g_root, "build/generated");
+    /* vacía: otra ISO puede dar menos archivos, y los que sobraran del EBOOT anterior se enlazarían duplicados */
+    char *rm[] = { "rm", "-rf", out, NULL };
+    if (run(rm)) { printf("ERROR: no se pudo vaciar build/generated.\n"); return 0; }
     mkdirs(out);
     FILE *f = fopen(hooks, "r");
     if (!f) { printf("ERROR: falta sdk/hooks.txt.\n"); return 0; }

@@ -1609,3 +1609,10 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **«Android» ya no exporta los idiomas de fans:** solo los incluidos (`lang/<código>.txt`, ~20 MB cada uno) y, de los de fans (~500 MB), el que esté elegido en `settings.ini`; si no está, la app arranca en japonés. Igual en `divaex export-android`, que ahora también limpia los idiomas antes (`prune_langs`). Aquí `game/lang` exportado bajó de 1,1 GB a 63 MB. Probado con un idioma incluido y con uno de fans elegido.
 - **Aviso de un jugador de Linux:** «no admite» su ISO inglesa de Wyrdgirn v2.0 rev3. La normal ya se admite desde la 0.10.5; la variante `Diva_extend_ENG_v2.0rev3_60fps` («EmulatorOnly») cambia además una instrucción, `0x08ADC91C` (`lw a0, 0x1F8(s0)` → `li a0, 1`), y el código no cuadraba. Ahora, al reubicar, `extend_undo_60fps` (`extend_iso.c`) la devuelve a la japonesa (el port tiene su propio modo de 60 FPS): reubicada, la 60fps queda idéntica byte a byte a la normal. Prueba en `test_reloc`.
   - Sin saber todavía si la ISO del jugador es esa variante: se le pidió la salida de `divaex prepare`.
+
+## 2026-12-22: probado el tar.gz de Linux de la 0.10.8, y C viejo que se enlazaba duplicado
+
+- **El tar.gz del Release 0.10.8** (SHA256 igual al publicado) en WSL: prepara con la ISO japonesa en 3 min 20 s, sin bibliotecas que falten, y el juego corre (demo de una canción, guarda la partida).
+- **Fallo encontrado:** preparar con la ISO inglesa «60fps» en la misma carpeta, después de la japonesa, fallaba al enlazar («duplicate symbol: psp_func_08D27450…»). Su EBOOT da menos archivos de C (`divaex_funcs_000..366.c`; el japonés, `000..370`), y los que sobraban de la preparación anterior seguían en `build/generated` y se enlazaban también. Pasaba igual en Windows y con cualquier ISO de fans preparada después de la japonesa; en una carpeta nueva no.
+- **Arreglo:** `emit_c` (launcher y divaex) vacía `build/generated` antes de generar. Lo que ya compiló Zig sale de su caché.
+- **Probado** con paquetes nuevos, japonesa y luego inglesa «60fps» en la misma carpeta: Linux (179 s y 157 s; el juego arranca con el menú en inglés) y Windows (257 s y 154 s).

@@ -682,6 +682,8 @@ static int emit_c(const wchar_t *elf) {
     path_join(hooks, MAX_PATH, g_root, L"sdk\\hooks.txt");
     path_join(tool, MAX_PATH, g_root, L"bin\\allegrexrecomp.exe");
     path_join(out, MAX_PATH, g_root, L"build\\generated");
+    /* vacía: otra ISO puede dar menos archivos, y los que sobraran del EBOOT anterior se enlazarían duplicados */
+    delete_tree(out);
     mkdirs(out);
     int n = _snwprintf(cmd, 8192, L"\"%s\" emit \"%s\" \"%s\" divaex", tool, elf, out);
     FILE *f = _wfopen(hooks, L"r");
