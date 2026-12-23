@@ -123,6 +123,12 @@ static void test_iso(void) {
     assert(iso_record(pad, sizeof pad, 100, &next, &r) == 0 && next == 2048);   /* relleno: al siguiente sector */
     assert(extend_known_sha1("1549099b9c2254088b87853b8554afa840949d9f") && extend_known_sha1(BAHAMUT_SHA1));
     assert(!extend_known_sha1("1549099B9C2254088B87853B8554AFA840949D9") && !extend_known_sha1(""));
+    /* la instrucción de 60 FPS del inglés vuelve a la japonesa; cualquier otra cosa no se toca */
+    static uint8_t code[CODE_SIZE];
+    uint8_t *w = code + 0x08ADC91Cu - 0x08804000u;
+    memcpy(w, "\x01\x00\x04\x34", 4);
+    assert(extend_undo_60fps(code) && !memcmp(w, "\xF8\x01\x04\x8E", 4));
+    assert(!extend_undo_60fps(code) && !memcmp(w, "\xF8\x01\x04\x8E", 4));
 }
 
 int main(int argc, char **argv) {

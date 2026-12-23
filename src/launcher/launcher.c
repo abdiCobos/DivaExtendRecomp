@@ -295,6 +295,7 @@ static int relocate_prx(const wchar_t *in, const wchar_t *out_path) {
     uint8_t *o = prx_relocate(d, n, &total, &nrel, &image);
     free(d);
     if (!o) return 0;
+    if (total >= 0x100 + CODE_SIZE && extend_undo_60fps(o + 0x100)) logf_(L"  sin el parche de 60 FPS de la traducción (el port tiene el suyo)");
     HANDLE f = CreateFileW(out_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     DWORD put = 0;
     int ok = f != INVALID_HANDLE_VALUE && WriteFile(f, o, total, &put, NULL) && put == total;
@@ -989,9 +990,22 @@ static int export_android(const wchar_t *dest) {
     path_join(q, MAX_PATH, dest, L"game\\jp");
     link_tree(p, q);
     prune_langs();   /* sin los archivos iguales a los de game\jp: en el teléfono serían copias enteras */
-    path_join(p, MAX_PATH, g_root, L"game\\lang");
-    path_join(q, MAX_PATH, dest, L"game\\lang");
-    link_tree(p, q);
+    /* los idiomas incluidos (lang\<código>.txt, ~20 MB) y, de los de fans (~500 MB), solo el elegido */
+    path_join(pat, MAX_PATH, g_root, L"game\\lang\\*");
+    h = FindFirstFileW(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.cFileName[0] == L'.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            wchar_t txt[MAX_PATH], sel[64];
+            _snwprintf(txt, MAX_PATH, L"%s\\lang\\%s.txt", g_root, fd.cFileName);
+            MultiByteToWideChar(CP_UTF8, 0, g_settings.lang, -1, sel, 64);
+            if (!file_exists(txt) && wcscmp(fd.cFileName, sel)) { logf_(L"  sin el idioma de fans %s", fd.cFileName); continue; }
+            _snwprintf(p, MAX_PATH, L"%s\\game\\lang\\%s", g_root, fd.cFileName);
+            _snwprintf(q, MAX_PATH, L"%s\\game\\lang\\%s", dest, fd.cFileName);
+            link_tree(p, q);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
     path_join(p, MAX_PATH, g_root, L"game\\data");   /* las partidas: copia, no enlace, para no compartirlas */
     path_join(q, MAX_PATH, dest, L"game\\data");
     if (!copy_tree(p, q)) logf_(L"  (no se pudieron copiar las partidas)");

@@ -20,6 +20,9 @@ int extend_known_sha1(const char *hex);
 #define CODE_SIZE   4078480u   /* .text desde 0x08804000; en el .elf reubicado empieza en 0x100 */
 #define CODE_SHA256 "E8F033568DBEEE65CE4A181A6DF44A2017C199F94865E2BE72A381A90C546392"
 void extend_code_mask(uint8_t *code);   /* code: CODE_SIZE bytes desde 0x08804000 */
+/* La variante «60fps» del inglés v2.0 rev3 cambia además 0x08ADC91C (lw a0, 0x1F8(s0) -> li a0, 1): el
+ * port tiene su propio modo de 60 FPS, así que se devuelve la japonesa. 1 si la cambió. */
+int extend_undo_60fps(uint8_t *code);
 
 /* Un registro del directorio ISO9660 de `size` bytes en d[pos].
  *   1: una entrada válida en *r; 0: «.», «..» o relleno, se salta; -1: registro roto o nombre que

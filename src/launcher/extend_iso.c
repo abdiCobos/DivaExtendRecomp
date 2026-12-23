@@ -17,6 +17,13 @@ void extend_code_mask(uint8_t *code) {
     for (size_t i = 0; i < sizeof FAN_CODE / sizeof *FAN_CODE; i++) memset(code + FAN_CODE[i] - 0x08804000u, 0, 4);
 }
 
+int extend_undo_60fps(uint8_t *code) {
+    uint8_t *w = code + 0x08ADC91Cu - 0x08804000u;
+    if (memcmp(w, "\x01\x00\x04\x34", 4)) return 0;
+    memcpy(w, "\xF8\x01\x04\x8E", 4);
+    return 1;
+}
+
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 int iso_record(const uint8_t *d, uint32_t size, uint32_t pos, uint32_t *next, iso_rec *r) {

@@ -337,6 +337,8 @@ static int relocate(const char *in, const char *out, int quiet) {
     uint32_t total, nrel, image;
     uint8_t *d = read_all(in, &n), *o = d ? prx_relocate(d, (uint32_t)n, &total, &nrel, &image) : NULL;
     free(d);
+    if (o && total >= 0x100 + CODE_SIZE && extend_undo_60fps(o + 0x100) && !quiet)
+        printf("  sin el parche de 60 FPS de la traducción (el port tiene el suyo)\n");
     const int ok = o && write_all(out, o, total);
     free(o);
     if (ok && !quiet) printf("  %u reubicaciones aplicadas, imagen de %u bytes\n", nrel, image);
@@ -1275,7 +1277,21 @@ static int export_android(const char *dest) {
     printf("  copiando los datos del juego (1,7 GB si es otro disco)...\n");
     char to[PATH_MAX];
     join(p, g_root, "game/jp"); join(to, dest, "game/jp"); link_tree(p, to);
-    join(p, g_root, "game/lang"); join(to, dest, "game/lang"); link_tree(p, to);
+    /* los idiomas incluidos (lang/<código>.txt, ~20 MB) y, de los de fans (~500 MB), solo el elegido */
+    prune_langs();
+    join(p, g_root, "game/data"); settings_load(p);
+    join(p, g_root, "game/lang");
+    DIR *ld = opendir(p);
+    for (struct dirent *e; ld && (e = readdir(ld));) {
+        char txt[PATH_MAX], from[PATH_MAX];
+        if (e->d_name[0] == '.') continue;
+        snprintf(txt, sizeof txt, "%s/lang/%s.txt", g_root, e->d_name);
+        if (!file_exists(txt) && strcmp(e->d_name, g_settings.lang)) { printf("  sin el idioma de fans %s\n", e->d_name); continue; }
+        snprintf(from, sizeof from, "%s/game/lang/%s", g_root, e->d_name);
+        snprintf(to, sizeof to, "%s/game/lang/%s", dest, e->d_name);
+        link_tree(from, to);
+    }
+    if (ld) closedir(ld);
     /* las partidas: copias, no enlaces, para no compartirlas con las del PC */
     join(p, g_root, "game/data"); join(to, dest, "game/data");
     char *cp[] = { "cp", "-r", "-T", p, to, NULL };
