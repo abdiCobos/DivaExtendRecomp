@@ -41,6 +41,10 @@ Requirements: Windows 10 or 11 (64-bit), a GPU with OpenGL 3.3 (an integrated on
 
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Backspace = SELECT. Xbox, PlayStation (DS4/DualSense), Nintendo and other controllers work out of the box. Keys and buttons can be remapped in the launcher's **Controls** panel. The launcher itself works with a controller too (D-pad or stick to move, A/Cross to choose, B/Circle to go back, Start to play) or with the arrow keys and Enter. Hold Tab to skip logos and loading faster. F11 or Alt+Enter toggles fullscreen.
 
+**Linux (in development):** unpack `DivaExtendRecomp-<version>-linux.tar.gz`, run `./divaex prepare /path/to/your.iso` once in that folder (about 5 minutes) and then `./divaex`. It takes the same ISOs as Windows, fan translations included.
+
+**From Quiver Launcher:** if it says "This isn't a copy this game takes" about a fan-translated ISO, your ISO may still be fine: Quiver compares it with a list of hashes, while this port checks the game code inside. Choose "I've already set it up / I'll do it myself", open the game's folder from Quiver and prepare it as above (on Windows, with **Choose ISO** in the launcher). After that, Quiver's **Play** button works.
+
 **Updates:** from 0.4 on, the launcher checks GitHub when it opens. If there is a new version it shows an **Update to …** button that downloads it, checks its SHA256, installs it and restarts. Your game, saves and options are kept.
 
 **Does an antivirus flag it?** On VirusTotal, 1 of 68 engines (Tamiza) flags the package as "Banker.Chepro". It is a false positive: every other engine reports it clean. Heuristics distrust an unsigned `.exe` that downloads files (Zig, FFmpeg, updates) and replaces itself when it updates, which is exactly what the launcher does. All the code is in this repository, and the package is built by a public script. To check that your copy is the official one, compare its hash with the one GitHub shows next to the file on [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases):

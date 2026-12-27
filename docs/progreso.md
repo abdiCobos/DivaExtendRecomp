@@ -1616,3 +1616,10 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **Fallo encontrado:** preparar con la ISO inglesa «60fps» en la misma carpeta, después de la japonesa, fallaba al enlazar («duplicate symbol: psp_func_08D27450…»). Su EBOOT da menos archivos de C (`divaex_funcs_000..366.c`; el japonés, `000..370`), y los que sobraban de la preparación anterior seguían en `build/generated` y se enlazaban también. Pasaba igual en Windows y con cualquier ISO de fans preparada después de la japonesa; en una carpeta nueva no.
 - **Arreglo:** `emit_c` (launcher y divaex) vacía `build/generated` antes de generar. Lo que ya compiló Zig sale de su caché.
 - **Probado** con paquetes nuevos, japonesa y luego inglesa «60fps» en la misma carpeta: Linux (179 s y 157 s; el juego arranca con el menú en inglés) y Windows (257 s y 154 s).
+
+## 2026-12-27: instalar desde Quiver Launcher
+
+- **Aviso de un jugador de Linux:** Quiver rechazaba su ISO inglesa v2.0 rev3, que `divaex prepare` sí acepta. La ficha de Quiver solo tenía el SHA-1 de la japonesa de PSN. Se corrige en su portal, quitando la ISO de `setupFiles`: la comprobación buena es la nuestra (el portal no admite `accepted` vacío sin un destino). Enviado a revisión de Quiver el 2026-12-27. Añadir huellas no basta: la de ese jugador no es la de ninguno de los dos parches sobre la BAHAMUT.
+- **El tar.gz de Linux** lleva `recomplauncher.json` (`scripts/paquete/recomplauncher-linux.json`): Quiver pide la ISO al pulsar Play, ejecuta `divaex prepare` y abre el juego. En el repo no puede estar en la raíz con ese nombre: Quiver lo usaría también en Windows.
+- **Probado** en WSL imitando ese paso (sin terminal, carpeta con espacios, paquete 0.10.9 e ISO inglesa v2.0 rev3): 189 s, código 0. **Sin probar** en el propio Quiver.
+- **Límite:** tras cada versión nueva, Quiver repite `prepare` entero (unos 3 minutos) y necesita que la ISO siga en su sitio.

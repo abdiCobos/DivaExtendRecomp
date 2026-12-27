@@ -1,0 +1,21 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "DivaExtendRecomp",
+  "repo": "abdiCobos/DivaExtendRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Project DIVA extend ISO (NPJH50465 v1.01)",
+      "help": "The Japanese PSN or UMD release, or a fan translation of it (English v2.0 rev3, Spanish 3.01).",
+      "formats": [{ "type": "file", "extensions": ["iso"] }]
+    }
+  ],
+  "start": { "program": ["divaex"], "opens": "game" },
+  "prepare": {
+    "program": ["divaex"],
+    "args": ["prepare", "{input:game}"],
+    "label": "the game, built from your ISO (about 5 minutes; downloads Zig and FFmpeg the first time)",
+    "done": ["{install}/build/game/diva_extend"]
+  }
+}

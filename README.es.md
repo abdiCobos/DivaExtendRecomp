@@ -41,6 +41,10 @@ Requisitos: Windows 10 u 11 de 64 bits, una gráfica con OpenGL 3.3 (vale una in
 
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation (DS4/DualSense), Nintendo y otros funcionan solos. Teclas y botones se cambian en el panel **Controles** del launcher. El launcher también se usa con el mando (cruceta o stick para moverte, A/Cruz para elegir, B/Círculo para volver, Start para jugar) o con las flechas e Intro. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
 
+**Linux (en desarrollo):** descomprime `DivaExtendRecomp-<versión>-linux.tar.gz`, ejecuta una vez `./divaex prepare /ruta/a/tu.iso` en esa carpeta (unos 5 minutos) y después `./divaex`. Admite las mismas ISO que en Windows, también las traducidas por fans.
+
+**Desde Quiver Launcher:** si dice «This isn't a copy this game takes» con una ISO traducida por fans, puede que tu ISO esté bien: Quiver la compara con una lista de huellas, y este port comprueba el código del juego que lleva dentro. Elige «I've already set it up / I'll do it myself», abre la carpeta del juego desde Quiver y prepáralo como arriba (en Windows, con **Elegir ISO** en el launcher). Después, el botón **Play** de Quiver ya funciona.
+
 **Actualizaciones:** desde la 0.4, el launcher consulta GitHub al abrirse. Si hay una versión nueva, muestra el botón **Actualizar a …**, que la descarga, comprueba su SHA256, la instala y reinicia el launcher. Tu juego, tus partidas y tus opciones se conservan.
 
 **¿Un antivirus lo marca?** En VirusTotal, 1 de 68 motores (Tamiza) marca el paquete como «Banker.Chepro». Es un falso positivo: el resto lo da por limpio. Las heurísticas desconfían de un `.exe` sin firma digital que descarga archivos (Zig, FFmpeg, las actualizaciones) y se reemplaza a sí mismo al actualizarse, que es justo lo que hace el launcher. Todo el código está en este repositorio, y el paquete se compila con un script público. Para comprobar que tu copia es la oficial, compara su huella con la que GitHub muestra junto al archivo en [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases):

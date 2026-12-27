@@ -106,6 +106,9 @@ Copy-Item "$R\scripts\prxdec\main.cpp" "$L\sdk\prxdec.cpp"   # nuestro main: el 
 Copy-Item -Recurse "$R\lang" "$L\lang"
 Copy-Item -Recurse "$R\fonts" "$L\fonts"
 Copy-Item "$R\scripts\paquete\LEEME-linux.txt" "$L\LEEME.txt"
+# Quiver Launcher y RecompLauncher piden la ISO y ejecutan «divaex prepare». Solo en Linux, y en el repo con otro
+# nombre y fuera de la raíz: Quiver leería uno en la raíz también para Windows, donde no hay divaex.
+Copy-Item "$R\scripts\paquete\recomplauncher-linux.json" "$L\recomplauncher.json"
 Copy-Item "$R\scripts\paquete\AVISOS.txt" $L
 Copy-Item "$R\LICENSE" "$L\LICENSE.txt"
 Copy-Item "$R\docs\licencias\*" "$L\licencias\"
