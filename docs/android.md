@@ -164,7 +164,7 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 - **El controlador de Mali copiaba el búfer de vértices entero** (4 MB) cada vez que se escribía en una parte que la GPU aún podía leer (`glBufferSubData`), unas 20 veces por imagen. En el PC eso no cuesta; en el teléfono era todo el tiempo de la imagen, y por eso daba lo mismo la escala (escala 1: 5,8 FPS). En ES cada dibujo recibe ahora almacenamiento nuevo (`glBufferData`), que ahí no cuesta nada. En el PC no cambia nada.
 - **Núcleos rápidos:** el hilo principal del juego y el del GE se turnan, así que el límite es lo rápido que va un núcleo, y un A55 va a la mitad que un A76. El host se queda en los núcleos de frecuencia máxima (`android_fast_cores` en `main.c`; los hilos que crea después lo heredan). `DIVAEX_TODOS=1` lo quita.
 - **Hilos con nombre** en Linux y Android (`pthread_setname_np`), para saber cuál pesa.
-- **Toda la prueba** va a 59–60 salvo las cargas (56–57). El teléfono estaba a 62–64 °C.
+- **Toda la prueba** va a 59–60 salvo las cargas (56–57). (La temperatura anotada aquí, 62–64 °C, no era fiable: `bench-android.ps1` leía la que Android tenía guardada; corregido el 2026-12-27.)
 - **Falta:** una partida larga (¿baja al calentarse en los dos núcleos rápidos?), y otros teléfonos: con un solo núcleo rápido, o todos iguales, la regla deja lo que haya.
 
 ## An3: la carpeta del juego, los ajustes y salir de la app (2026-12-14)
@@ -210,3 +210,17 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 - **El perfil** (simpleperf, momento pesado de la canción, ~137 s): `user_main` al 100 % de un núcleo durante 1,2 s; el `memcpy` del juego (`0x089C761C`, byte a byte) era el 11,9 % y el `memset` (`0x089C7920`) el 7 %. Para ver nombres: volver a enlazar `libdivagame.so` sin quitar símbolos y usar `llvm-nm -S` (llvm-symbolizer daba nombres equivocados).
 - **La prueba:** un hook a la entrada de cada uno hacía la copia de una vez con `memmove`/`memset` y dejaba `$a2` en 0. En la PC, la imagen era la misma.
 - **En el teléfono (A/B, escala 3, en frío):** 59,8 → 60,1 FPS, 55 → 49 imágenes dobles, CPU total 86,7 → 83,4 %, y en 140–145 s 7 frente a 9 flips perdidos. Todo dentro del ruido: el momento pesado no mejora. Se quitó.
+
+## Llamadas directas (`-Bsymbolic`): medidas y descartadas (2026-12-27)
+
+- **La idea:** en `libdivagame.so`, 8475 funciones se llaman a través de la PLT. Enlazar con `-Wl,-Bsymbolic` las deja en 48, sin recompilar.
+- **La medida:** 6 partidas alternadas en el Redmi Note 12 con la APK publicada, 60 s cada una (dos vueltas de «ねこみみスイッチ» → resultados). Ciclos por hilo, de `/proc/<pid>/task/<tid>/time_in_state`, que no dependen de la frecuencia.
+
+| | Hoy | `-Bsymbolic` |
+|---|---|---|
+| `user_main`, millones de ciclos por segundo | 448, 392, 370 | 392, 359, 368 |
+| `host GE` (su código no cambia: es el control) | 530, 472, 447 | 471, 453, 462 |
+| FPS de media | 58,7 / 58,9 / 57,0 | 58,8 / 58,8 / 58,6 |
+
+- **Resultado:** `user_main` baja un 7 %, pero `host GE` también baja un 4 % sin haber cambiado: la ganancia real sería de ~3 %, menos que la variación entre partidas, y los FPS no cambian. No se añadió.
+- **No se midió** el momento pesado (140–145 s): los toques por adb fallan la canción a los pocos segundos.

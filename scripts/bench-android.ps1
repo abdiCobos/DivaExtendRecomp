@@ -47,7 +47,7 @@ while ($clock.Elapsed.TotalSeconds -lt 150) { Start-Sleep -Milliseconds 500 }
 $a = Get-ThreadTicks $procId; $ta = $clock.Elapsed.TotalSeconds
 while ($clock.Elapsed.TotalSeconds -lt 160) { Start-Sleep -Milliseconds 500 }
 $b = Get-ThreadTicks $procId; $tb = $clock.Elapsed.TotalSeconds
-$temp = adb shell dumpsys thermalservice | Select-String "mName=CPU" | Select-Object -First 1
+$temp = adb shell dumpsys thermalservice | Select-String "Temperature\{.*mName=CPU" | Select-Object -Last 1   # la primera es una guardada, que puede ser vieja
 while ((adb shell pidof $P) -and $clock.Elapsed.TotalSeconds -lt 200) { Start-Sleep 2 }
 adb shell am force-stop $P
 adb shell run-as $P rm files/env.txt
