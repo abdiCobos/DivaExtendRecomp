@@ -42,7 +42,8 @@
 #define QUEUE_TRIM    (QUEUE_TARGET * 3 / 2)   /* past this all the time, it is cut back at once */
 #define TRIM_LOOKS    43       /* buffers looked over for the shortest a queue has been: half a second */
 #define PREROLL       1024     /* hold a queue back until it has this much */
-#define BUFFERS       4
+#define BUFFERS       4        /* to start with: one more each time the card keeps running dry */
+#define MAX_BUFFERS   16
 #define BUFFER_FRAMES 512
 
 typedef struct {
@@ -147,9 +148,9 @@ static unsigned __stdcall audio_thread(void *arg) {
         return 0;
     }
 
-    static int16_t pcm[BUFFERS][BUFFER_FRAMES * 2];
-    static WAVEHDR hdr[BUFFERS];
-    for (int i = 0; i < BUFFERS; i++) {
+    static int16_t pcm[MAX_BUFFERS][BUFFER_FRAMES * 2];
+    static WAVEHDR hdr[MAX_BUFFERS];
+    for (int i = 0; i < MAX_BUFFERS; i++) {
         hdr[i].lpData = (LPSTR)pcm[i];
         hdr[i].dwBufferLength = BUFFER_FRAMES * 4;
         waveOutPrepareHeader(dev, &hdr[i], sizeof hdr[i]);
@@ -157,8 +158,24 @@ static unsigned __stdcall audio_thread(void *arg) {
     }
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 
+    int buffers = BUFFERS, dry = 0;
+    ULONGLONG dry_ms = GetTickCount64();
     for (;;) {
-        for (int i = 0; i < BUFFERS; i++) {
+        /* Every buffer back at once: the card had nothing left to play. Some devices need more than
+         * 46 ms. Three times with under a second between them, as one hold-up of the computer must
+         * not add delay for good. */
+        int done = 0;
+        for (int i = 0; i < buffers; i++) done += (hdr[i].dwFlags & WHDR_DONE) != 0;
+        if (done == buffers && buffers < MAX_BUFFERS) {
+            const ULONGLONG now = GetTickCount64();
+            dry = now - dry_ms < 1000 ? dry + 1 : 1;
+            dry_ms = now;
+            if (dry == 3) {
+                dry = 0;
+                fprintf(stderr, "audio: the sound card ran dry; %d buffers now\n", ++buffers);
+            }
+        }
+        for (int i = 0; i < buffers; i++) {
             if (!(hdr[i].dwFlags & WHDR_DONE)) continue;
             mix(pcm[i], BUFFER_FRAMES);
             hdr[i].dwFlags &= ~(DWORD)WHDR_DONE;

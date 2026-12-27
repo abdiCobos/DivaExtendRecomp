@@ -549,9 +549,8 @@ static unsigned __stdcall watchdog(void *arg) {
                 if (*t == ',') t++; else break;
             }
         }
-        if (now >= next && !g_test_mode) next = now + 3600000ull;   /* jugando: sin capturas ni estadísticas */
         if (now >= next) {
-            if ((now - g_started_ms) % 5000 < shot_ms) fprintf(stderr, "[host] %llus  vblanks %llu  flips %llu  ge cmds %llu\n",
+            if (g_test_mode && (now - g_started_ms) % 5000 < shot_ms) fprintf(stderr, "[host] %llus  vblanks %llu  flips %llu  ge cmds %llu\n",
                     (unsigned long long)((now - g_started_ms) / 1000),
                     (unsigned long long)psp_display_vblanks(), (unsigned long long)psp_display_flips(),
                     (unsigned long long)psp_ge_command_count());
@@ -560,6 +559,7 @@ static unsigned __stdcall watchdog(void *arg) {
                     audio_out_queued_now(), (unsigned long long)audio_out_trims(),
                     g_mute ? "  (silenciado)" : "", 10);
             g_aud_peak = 0; g_aud_vmax = 0;
+            if (!g_test_mode) { next = now + 10000; continue; }   /* jugando: solo el audio, sin capturas */
             /* Una captura del framebuffer cada 5 s (PPM), para ver el arranque. */
             char shot[1100];
             snprintf(shot, sizeof shot, "%s/frame_%06llums.ppm", g_data_dir,
