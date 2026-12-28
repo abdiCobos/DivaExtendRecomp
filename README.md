@@ -57,6 +57,7 @@ The launcher also has:
 - **Language:** English, Español (México), Português (Brasil) or the original Japanese. The first time it picks your Windows language, and the launcher itself follows it. A translation made by others can be added too: drag its `.xdelta` patch or translated ISO onto the window.
 - **DLC:** add `.EDAT` packs (folders or `.zip`), then import them in the game under Options → Import Additional Data.
 - Experimental 60 FPS (and, in songs, your monitor's refresh rate: 120, 144 Hz…), VSync, 1x–8x resolution, fullscreen and volume.
+- Graphics engine: OpenGL 3.3 (recommended), Vulkan (beta), Direct3D 11 (beta) or software.
 
 Saves are in `game\data\ms\PSP\SAVEDATA` (the **Saves** button opens it).
 

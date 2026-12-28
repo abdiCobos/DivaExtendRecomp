@@ -41,6 +41,8 @@ Opciones del launcher
 - DLC: añade paquetes .EDAT (carpetas o .zip). Después impórtalos en el juego:
   Opciones → Importar cont. adic. (en japonés, 追加データインポート).
 - 60 FPS (experimental), VSync, resolución 1x–8x, pantalla completa, volumen.
+- Gráficos: OpenGL 3.3 (el recomendado), Vulkan (beta), Direct3D 11 (beta) o por software.
+  Prueba otro si el juego se ve mal; si no arranca, se usa OpenGL.
 - Texturas (como el juego, suaves o píxel nítido), filtrado anisotrópico y pantalla ancha
   (experimental: con una ventana o un monitor de 21:9 las canciones muestran más escenario).
 

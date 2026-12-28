@@ -24,6 +24,8 @@ if (-not (Test-Path "$R\build\game\build.ninja")) {
 cmake -S $R -B "$R\build\game" "-DDIVAEX_VERSION=$Version" "-DPSPRECOMP_FFMPEG_INCLUDE=$($Ff -replace '\\', '/')" | Out-Null
 cmake --build "$R\build\game" --target diva_extend diva_launcher allegrexrecomp | Select-String " error"
 if ($LASTEXITCODE -ne 0) { "ERROR: la compilación falló"; exit 1 }
+# El launcher ofrece Vulkan: sin sus cabeceras el juego se compila sin él, sin error.
+if (-not (Select-String -Quiet "PSPRECOMP_HAS_VULKAN" "$R\build\game\build.ninja")) { "ERROR: falta Vulkan (tools\sdl3-src, ver CMakeLists.txt)"; exit 1 }
 
 $P = "$R\build\package\DivaExtendRecomp"
 if (Test-Path $P) { Remove-Item -Recurse -Force $P }
@@ -90,6 +92,7 @@ cmake -S $R -B "$R\build\linux" -G Ninja --toolchain "$R\cmake\zig-linux.cmake" 
 $o = "CMakeFiles/diva_extend.dir/src/host"
 ninja -C "$R\build\linux" divaex allegrexrecomp psprecomp "$o/main.c.o" "$o/audio_out.c.o" "$o/settings.c.o" "$o/sampler.c.o" "$o/overlay.c.o" | Select-String " error"
 if ($LASTEXITCODE -ne 0) { "ERROR: la compilación para Linux falló"; exit 1 }
+if (-not (Select-String -Quiet "PSPRECOMP_HAS_VULKAN" "$R\build\linux\build.ninja")) { "ERROR: falta Vulkan en la versión de Linux (ver CMakeLists.txt)"; exit 1 }
 
 $L = "$R\build\package\DivaExtendRecomp-linux"
 if (Test-Path $L) { Remove-Item -Recurse -Force $L }

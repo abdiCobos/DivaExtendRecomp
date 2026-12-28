@@ -252,7 +252,9 @@
     { L"divaex: no hay lang/%s.txt.\n", L"divaex：lang/%s.txtがありません。\n" },
     { L"Idioma: %s.", L"言語：%s" },
     { L"japonés (original)", L"日本語（オリジナル）" },
-    { L"Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <carpeta>\n", L"使い方：\n  %s prepare <NPJH50465 v1.01のISO>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <フォルダー>\n" },
+    { L"divaex: no hay gráficos «%s» (gl, vulkan o software).\n", L"divaex: 描画方式「%s」はありません（gl、vulkan、software）。\n" },
+    { L"Gráficos: %s.", L"描画方式：%s" },
+    { L"Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s graphics gl|vulkan|software\n  %s export-android <carpeta>\n", L"使い方：\n  %s prepare <NPJH50465 v1.01のISO>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s graphics gl|vulkan|software\n  %s export-android <フォルダー>\n" },
     /* avisos de settings.c, que divaex traduce */
     { L"[ajustes] no se pudo escribir %s\n", L"[設定] %sに書き込めませんでした\n" },
     { L"[ajustes] no se pudo guardar %s\n", L"[設定] %sを保存できませんでした\n" },

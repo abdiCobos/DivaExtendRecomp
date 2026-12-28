@@ -254,7 +254,9 @@ static const wchar_t *const UI_EN[][2] = {
     { L"divaex: no hay lang/%s.txt.\n", L"divaex: there is no lang/%s.txt.\n" },
     { L"Idioma: %s.", L"Language: %s." },
     { L"japonés (original)", L"Japanese (original)" },
-    { L"Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <carpeta>\n", L"Usage:\n  %s prepare <NPJH50465 v1.01 ISO>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <folder>\n" },
+    { L"divaex: no hay gráficos «%s» (gl, vulkan o software).\n", L"divaex: there are no “%s” graphics (gl, vulkan or software).\n" },
+    { L"Gráficos: %s.", L"Graphics: %s." },
+    { L"Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s graphics gl|vulkan|software\n  %s export-android <carpeta>\n", L"Usage:\n  %s prepare <NPJH50465 v1.01 ISO>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s graphics gl|vulkan|software\n  %s export-android <folder>\n" },
     /* avisos de settings.c, que divaex traduce */
     { L"[ajustes] no se pudo escribir %s\n", L"[settings] could not write %s\n" },
     { L"[ajustes] no se pudo guardar %s\n", L"[settings] could not save %s\n" },

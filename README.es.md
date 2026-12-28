@@ -57,6 +57,7 @@ En el launcher también hay:
 - **Idioma:** Español (México), English, Português (Brasil) o el japonés original. La primera vez elige el idioma de Windows, y el propio launcher lo sigue. También se puede añadir una traducción hecha por otros: arrastra su parche `.xdelta` o su ISO traducida a la ventana.
 - **DLC:** añade paquetes `.EDAT` (carpetas o `.zip`) y luego impórtalos en el juego: Opciones → Importar cont. adic.
 - 60 FPS (experimental; en las canciones, también los Hz de tu monitor: 120, 144…), VSync, resolución 1x–8x, pantalla completa y volumen.
+- Motor gráfico: OpenGL 3.3 (el recomendado), Vulkan (beta), Direct3D 11 (beta) o por software.
 
 Tus partidas están en `game\data\ms\PSP\SAVEDATA` (botón **Partidas**).
 

@@ -35,13 +35,13 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof p, "%s/settings.ini", dir);
     remove(p);
     settings_load(dir);
-    assert(!g_settings.software && !g_settings.d3d11 && g_settings.scale == 2 && g_settings.window_mode == 0);
+    assert(g_settings.renderer == DIVAEX_GL && g_settings.scale == 2 && g_settings.window_mode == 0);
     assert(g_settings.smooth && !g_settings.show_fps && g_settings.volume == 100 && g_settings.vsync);
     assert(!g_settings.fps60 && !g_settings.wide && !g_settings.lang[0] && !g_settings.background);
 
     /* guardar y leer devuelve cada campo */
     divaex_settings want = g_settings;
-    want.d3d11 = 1; want.scale = 5; want.window_mode = 2; want.smooth = 0; want.show_fps = 1; want.volume = 37;
+    want.renderer = DIVAEX_D3D11; want.scale = 5; want.window_mode = 2; want.smooth = 0; want.show_fps = 1; want.volume = 37;
     want.vsync = 0; want.fps60 = 2; want.tex_filter = 2; want.aniso = 8; want.wide = 1; want.background = 7;
     snprintf(want.lang, sizeof want.lang, "%s", "pt-BR");
     for (int i = 0; i < DIVAEX_BUTTONS; i++) { want.keys[i] = 10 + i; want.pads[i] = 1u << i; }
@@ -50,6 +50,14 @@ int main(int argc, char **argv) {
     memset(&g_settings, 0, sizeof g_settings);
     settings_load(dir);
     assert(!memcmp(&g_settings, &want, sizeof want));
+    for (int i = 0; i < DIVAEX_RENDERERS; i++) {   /* cada renderizador, con su nombre */
+        g_settings.renderer = i;
+        settings_save(dir);
+        g_settings.renderer = -1;
+        settings_load(dir);
+        assert(g_settings.renderer == i);
+    }
+    assert(settings_renderer("vulkan") == DIVAEX_VULKAN && settings_renderer("otro") == DIVAEX_GL);
 
     /* basura: cada clave se ignora y queda lo que había, no el mínimo; una lista de teclas incompleta tampoco cambia nada */
     write_raw(dir, "volumen = alto\nescala = dos\nvsync = quizá\nteclas = 1,2,3\n"
@@ -64,7 +72,7 @@ int main(int argc, char **argv) {
     /* tal cual la creó la 0.10.4 */
     write_ini(dir, "100", "0", "1");
     settings_load(dir);
-    assert(!g_settings.d3d11 && !g_settings.software && g_settings.scale == 2 && g_settings.window_mode == 0);
+    assert(g_settings.renderer == DIVAEX_GL && g_settings.scale == 2 && g_settings.window_mode == 0);
     assert(g_settings.smooth && !g_settings.show_fps && g_settings.volume == 100 && g_settings.vsync);
     assert(!strcmp(g_settings.lang, "es-MX"));
     settings_load(dir);   /* ya guardada: la segunda vez no es la de la 0.10.4 */
@@ -73,12 +81,12 @@ int main(int argc, char **argv) {
     /* rota, pero el jugador subió la escala y el volumen: eso se queda */
     write_ini(dir, "100", "4", "70");
     settings_load(dir);
-    assert(g_settings.scale == 4 && g_settings.volume == 70 && !g_settings.d3d11 && g_settings.vsync);
+    assert(g_settings.scale == 4 && g_settings.volume == 70 && g_settings.renderer == DIVAEX_GL && g_settings.vsync);
 
     /* sana (FPS a la vista): no se toca */
     write_ini(dir, "1", "1", "1");
     settings_load(dir);
-    assert(g_settings.d3d11 && g_settings.scale == 1 && g_settings.volume == 1 && !g_settings.vsync && g_settings.show_fps);
+    assert(g_settings.renderer == DIVAEX_D3D11 && g_settings.scale == 1 && g_settings.volume == 1 && !g_settings.vsync && g_settings.show_fps);
 
     puts("settings: ok");
     return 0;

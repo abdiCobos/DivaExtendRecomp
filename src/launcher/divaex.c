@@ -2,6 +2,7 @@
  *
  *   divaex prepare <iso>   verifica la ISO, la extrae, descifra y reubica el EBOOT, genera el C y lo
  *                          compila (pspdecrypt y Zig se descargan la primera vez, como en Windows)
+ *   divaex graphics <cuál> gl, vulkan (en pruebas) o software
  *   divaex play            abre el juego (también sin argumentos, si ya está preparado)
  *
  * Es el mismo flujo que «Preparar juego» y «Jugar» del launcher de Windows, con rutas UTF-8 y POSIX.
@@ -1388,6 +1389,19 @@ int main(int argc, char **argv) {
         say("Idioma: %s.", ja ? T("japonés (original)") : argv[2]);
         return 0;
     }
-    fprintf(stderr, T("Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <carpeta>\n"), argv[0], argv[0], argv[0], argv[0]);
+    if (argc == 3 && !strcmp(argv[1], "graphics")) {   /* el motor gráfico, en settings.ini */
+        const int r = settings_renderer(argv[2]);
+        if (r == DIVAEX_D3D11 || (r == DIVAEX_GL && strcmp(argv[2], "gl"))) { fprintf(stderr, T("divaex: no hay gráficos «%s» (gl, vulkan o software).\n"), argv[2]); return 1; }
+        char data[PATH_MAX];
+        join(data, g_root, "game/data");
+        mkdirs(data);
+        settings_load(data);
+        g_settings.renderer = r;
+        settings_save(data);
+        const char *name = r == DIVAEX_VULKAN ? "Vulkan (beta)" : r == DIVAEX_SOFTWARE ? T("Software (sin GPU)") : "OpenGL 3.3";
+        say("Gráficos: %s.", name);
+        return 0;
+    }
+    fprintf(stderr, T("Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s graphics gl|vulkan|software\n  %s export-android <carpeta>\n"), argv[0], argv[0], argv[0], argv[0], argv[0]);
     return 2;
 }

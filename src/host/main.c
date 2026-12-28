@@ -741,16 +741,16 @@ static int divaex_main(int argc, char **argv) {
         return 1;
     }
     /* Renderizador y opciones gráficas desde settings.ini (ver settings.c). Las variables
-     * DIVAEX_RENDERER=gl|d3d11|software y DIVAEX_SCALE=1..8 lo anulan, para las pruebas.
+     * DIVAEX_RENDERER=gl|vulkan|d3d11|software y DIVAEX_SCALE=1..8 lo anulan, para las pruebas.
      * El renderizador se elige antes de psp_ge_set_async(1). */
     const char *renderer = getenv("DIVAEX_RENDERER");
-    if (renderer) { g_settings.software = !strcmp(renderer, "software"); g_settings.d3d11 = !strcmp(renderer, "d3d11"); }
+    if (renderer) g_settings.renderer = settings_renderer(renderer);
     if (getenv("DIVAEX_SCALE")) g_settings.scale = atoi(getenv("DIVAEX_SCALE"));
     const int fps_mode = getenv("DIVAEX_60FPS") ? atoi(getenv("DIVAEX_60FPS")) : g_settings.fps60;   /* 0 30, 1 60, 2 monitor */
     g_60fps = fps_mode != 0;
     g_song_hz_monitor = fps_mode == 2;
     if (getenv("DIVAEX_HZ") && g_60fps) g_song_hz = atof(getenv("DIVAEX_HZ"));   /* sin 60 FPS el juego espera dos vblanks */
-    if (!g_settings.software) {
+    if (g_settings.renderer != DIVAEX_SOFTWARE) {
         psp_render_gl_set_scale(g_settings.scale);
         psp_render_gl_set_present_filter(g_settings.smooth);
         /* Pantalla ancha: el lienzo ancho heredado del port del primer DIVA (hasta 976x512). Vista 2 muestra
@@ -781,8 +781,15 @@ static int divaex_main(int argc, char **argv) {
         psp_render_gl_set_vsync(getenv("DIVAEX_VSYNC") ? strcmp(getenv("DIVAEX_VSYNC"), "0") != 0 : g_settings.vsync);
 #ifdef PSPRECOMP_HAS_D3D11
         /* Direct3D 11 (en pruebas): lo mismo que OpenGL, dibujado con Direct3D 11. Si no arranca, OpenGL. */
-        if (g_settings.d3d11 && psp_render_select("d3d11") == 0) psp_window_set_external(1);
+        if (g_settings.renderer == DIVAEX_D3D11 && psp_render_select("d3d11") == 0) psp_window_set_external(1);
         else
+#endif
+#ifdef PSPRECOMP_HAS_VULKAN
+        /* Vulkan (en pruebas): igual. */
+        if (g_settings.renderer == DIVAEX_VULKAN && psp_render_select("vulkan") == 0) psp_window_set_external(1);
+        else
+#else
+        if (g_settings.renderer == DIVAEX_VULKAN) fprintf(stderr, "[host] esta compilación no trae Vulkan, se usa OpenGL\n");
 #endif
         if (psp_render_select("gl") == 0) psp_window_set_external(1);
         else fprintf(stderr, "[host] OpenGL no disponible, se usa el renderizador por software\n");

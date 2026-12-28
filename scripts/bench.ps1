@@ -3,7 +3,7 @@
 # durante la canción (de 150 a 162 s).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\bench.ps1 [-NoBuild] [-Exe build\game-prof\diva_extend.exe]
-#       [-Renderer gl|software] [-Scale 1..8] [-Tag nombre] [-Shots]
+#       [-Renderer gl|vulkan|d3d11|software] [-Scale 1..8] [-Tag nombre] [-Shots]
 #
 # Resultado: build\bench\<tag>.txt (y un resumen en pantalla).
 # -Shots guarda una captura cada 5 s en build\bench\data (para comparar la imagen).
