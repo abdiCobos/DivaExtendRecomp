@@ -61,8 +61,7 @@ static const wchar_t *const UI_EN[][2] = {
     { L"Otros", L"Other" },
     { L"Quitar paquete", L"Remove pack" },
     { L"Nada aquí todavía.", L"Nothing here yet." },
-    { L"Después de activar o desactivar algo, en el juego: Opciones → Importar cont. adic. (en japonés, 追加データインポート). "
-      L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse.",
+    { L"Después de activar o desactivar algo, en el juego: Opciones → Importar cont. adic. (en japonés, 追加データインポート). Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse.",
       L"After turning something on or off, in the game: Options → Import Additional Data (in Japanese, 追加データインポート). "
       L"Anything the game can't find just sends you back to the list; it won't crash." },
     { L"No se pudo añadir.", L"Could not add it." },
@@ -267,6 +266,15 @@ static const wchar_t *const UI_EN[][2] = {
     { L"[ajustes] creado %s con los valores por defecto\n", L"[settings] created %s with the default values\n" },
     { L"[ajustes] %s venía de la 0.10.4 con los valores corridos: reparado\n", L"[settings] %s came from 0.10.4 with its values shifted: repaired\n" },
     { L"[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d, texturas %d, anisotropico %d\n", L"[settings] %s: renderer %s, scale %d, window %d, smoothing %d, fps %d, volume %d, vsync %d, 60fps %d, textures %d, anisotropic %d\n" },
+    { L"No hay números libres en la carpeta %c (el juego lee %d): desactiva otro primero.", L"No free numbers in folder %c (the game reads %d): disable another one first." },
+    { L"No se pudo cambiar el número de %s.", L"Could not change the number of %s." },
+    { L"No se pudo activar %s (error %lu). Hace falta un disco NTFS: exFAT y FAT32 no admiten enlaces.", L"Could not enable %s (error %lu). An NTFS drive is needed: exFAT and FAT32 do not support links." },
+    { L"Arrastra una carpeta o un .zip con archivos .EDAT.", L"Drop a folder or a .zip with .EDAT files." },
+    { L"No se pudo abrir el zip. Descomprímelo tú y arrastra la carpeta.", L"Could not open the zip. Extract it yourself and drop the folder." },
+    { L"«%s»: %d archivos nuevos, %d activados. Omitidos: %d repetidos, %d no válidos.%s", L"\"%s\": %d new files, %d enabled. Skipped: %d duplicates, %d not valid.%s" },
+    { L"ERROR: primero prepara el juego.", L"ERROR: prepare the game first." },
+    { L"ERROR: falta Zig (%s).", L"ERROR: Zig is missing (%s)." },
+    { L"ERROR: el nombre del archivo no sirve como nombre de idioma; renómbralo.", L"ERROR: the file's name does not work as a language name; rename it." },
 };
 
 /* Japonés. */

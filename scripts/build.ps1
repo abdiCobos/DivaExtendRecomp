@@ -7,7 +7,7 @@ $Py = Join-Path $Tc "Scripts\python.exe"
 if (-not (Test-Path (Join-Path $Tc "Scripts\zcc.cmd"))) {
     Write-Output "Instalando el compilador (una sola vez)..."
     python -m venv $Tc
-    & $Py -m pip install -q cmake ninja ziglang
+    & $Py -m pip install -q cmake ninja ziglang==0.17.1   # la versión que descarga el launcher
     foreach ($p in @(@("cc","zcc"),@("ar","zar"),@("ranlib","zranlib"))) {
         "@`"$Py`" -m ziglang $($p[0]) %*" | Set-Content -Encoding ascii (Join-Path $Tc "Scripts\$($p[1]).cmd")
     }

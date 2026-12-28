@@ -22,11 +22,14 @@ typedef struct {
     int enabled;            /* hay un enlace en la carpeta activa que es este archivo */
 } dlc_item;
 
+/* Si no es NULL, traduce los mensajes de `msg` (lo pone el launcher). */
+extern const wchar_t *(*dlc_lib_text)(const wchar_t *es);
+
 /* root: la carpeta del proyecto (la de CMakeLists.txt). */
 void dlc_lib_init(const wchar_t *root);
 
 /* Relee la biblioteca. Lo que haya en la carpeta activa sin estar en la biblioteca se adopta
- * como el paquete «Instalado antes» (se mueve, no se copia). Devuelve cuántos elementos hay. */
+ * como el paquete «Instalado antes» (se enlaza, no se copia). Devuelve cuántos elementos hay. */
 int dlc_lib_scan(void);
 
 const dlc_item *dlc_lib_items(int *count);

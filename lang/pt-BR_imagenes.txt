@@ -79,6 +79,10 @@ menu_result.png | 450,34,29,11 | 451,42 | barra | Voltar
 menu_result.png | 357,340,29,11 | 358,348 | barra | Mover
 menu_result.png | 404,340,29,11 | 405,348 | barra | Selecionar
 menu_result.png | 450,340,29,11 | 451,348 | barra | Voltar
+# El botón resaltado lleva su texto aparte, en azul oscuro: va justo encima del blanco de result_win_nm (mismo x e y dentro del botón).
+menu_result.png | 431,155,42,5 | 443,159 | mini_sombra | ITEM
+menu_result.png | 431,107,42,5 | 436,111 | mini_sombra | REPETIR
+menu_result.png | 431,131,42,5 | 435,135 | mini_sombra | VOLTAR
 
 # Perfil (plst_base_01): apodo, título, canción favorita, perfil de usuario / amigo y los nombres de personaje en kana.
 plst_base_01.png | 72,4,76,11 | 74,12 | etiqueta | Apelido
@@ -238,7 +242,7 @@ result_win_nm.png | 218,133,212,13 | 219,144 | res_blanco | PONTUAÇÃO CHANCE T
 result_win_nm.png | 218,152,212,13 | 222,163 | res_rosa | PONTUAÇÃO TOTAL
 result_win_nm.png | 218,173,212,13 | 220,184 | res_blanco | PONTOS
 result_win_nm.png | 218,195,212,12 | 223,205 | res_naranja | PONTOS TOTAIS
-result_win_nm.png | 297,227,42,5 | 299,231 | mini_blanco | ITEM AJUDA
+result_win_nm.png | 297,227,42,5 | 309,231 | mini_blanco | ITEM
 result_win_nm.png | 349,227,42,5 | 354,231 | mini_blanco | REPETIR
 result_win_nm.png | 400,227,42,5 | 405,231 | mini_blanco | VOLTAR
 result_win_edit.png | 151,71,180,14 | 154,83 | res_titulo | JOGAR EDIÇÃO

@@ -277,22 +277,13 @@ static int extract_iso(const wchar_t *iso, const wchar_t *outdir) {
 
 /* ---- paso 4: reubicar el PRX (port de scripts/prxreloc.py) ------------- */
 
-static uint8_t *read_all(const wchar_t *p, uint32_t *n) {
-    HANDLE f = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) return NULL;
-    LARGE_INTEGER s; GetFileSizeEx(f, &s);
-    uint8_t *b = (uint8_t *)malloc((size_t)s.QuadPart);
-    DWORD got = 0;
-    if (b && !ReadFile(f, b, (DWORD)s.QuadPart, &got, NULL)) { free(b); b = NULL; }
-    CloseHandle(f);
-    *n = got;
-    return b;
-}
+static char *slurp(const wchar_t *path, size_t *size);
 
 static int relocate_prx(const wchar_t *in, const wchar_t *out_path) {
-    uint32_t n, total, nrel, image;
-    uint8_t *d = read_all(in, &n);
-    uint8_t *o = prx_relocate(d, n, &total, &nrel, &image);
+    size_t n = 0;
+    uint32_t total, nrel, image;
+    uint8_t *d = (uint8_t *)slurp(in, &n);
+    uint8_t *o = prx_relocate(d, (uint32_t)n, &total, &nrel, &image);
     free(d);
     if (!o) return 0;
     if (total >= 0x100 + CODE_SIZE && extend_undo_60fps(o + 0x100)) logf_(L"  sin el parche de 60 FPS de la traducción (el port tiene el suyo)");
@@ -425,7 +416,7 @@ static int fetch_tool(const wchar_t *const *urls, int nurls, const char *sha256,
         if (!ok) return 0;
     }
     GetSystemDirectoryW(sys, MAX_PATH);
-    _snwprintf(cmd, 5 * MAX_PATH, L"\"%s\\tar.exe\" -xf \"%s\" -C \"%s\" %s", sys, zip, dir, members ? members : L"");
+    _snwprintf(cmd, 5 * MAX_PATH, L"\"%s\\tar.exe\" -xf %s %s", sys, zip_name, members ? members : L"");   /* relativas, como en emit_c */
     return run_logged(cmd, dir) == 0;
 }
 
@@ -438,8 +429,6 @@ static int zig_urls(const wchar_t *dir, wchar_t urls[ZIG_MAX_URLS][512]) {
     int n = 0, k = 0;
     mkdirs(dir);
     path_join(list, MAX_PATH, dir, L"mirrors.txt");
-    srand(GetTickCount());   /* rand() lleva una semilla por hilo: sin esto, el mismo orden para todos */
-    srand(GetTickCount());   /* rand() lleva una semilla por hilo: sin esto, el mismo orden para todos */
     srand(GetTickCount());   /* rand() lleva una semilla por hilo: sin esto, el mismo orden para todos */
     FILE *f = SUCCEEDED(URLDownloadToFileW(NULL, ZIG_MIRRORS_URL, list, 0, NULL)) ? _wfopen(list, L"rb") : NULL;
     while (f && n < 32 && fgets(line, sizeof line, f)) {
@@ -500,7 +489,6 @@ static int fetch_ffmpeg(void) {
 
 #define UPDATE_API    L"https://api.github.com/repos/abdiCobos/DivaExtendRecomp/releases/latest"
 #define UPDATE_PREFIX "https://github.com/abdiCobos/DivaExtendRecomp/releases/download/"
-static char *slurp(const wchar_t *path, size_t *size);
 static wchar_t g_update_tag[32];        /* la versión nueva ("v0.5"), vacía si no hay */
 static wchar_t g_update_url[512];
 static char g_update_sha[65];
@@ -604,7 +592,9 @@ static void delete_old(const wchar_t *dir) {
         if (fd.cFileName[0] == L'.') continue;
         path_join(p, MAX_PATH, dir, fd.cFileName);
         const size_t n = wcslen(fd.cFileName);
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (dir != g_root || _wcsicmp(fd.cFileName, L"game")) delete_old(p); }   /* <raíz>\game\: datos del juego, nunca .old nuestros */
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {   /* sin .old nuestros: <raíz>\game (el juego) y <raíz>\tools (Zig, miles de archivos) */
+            if (dir != g_root || (_wcsicmp(fd.cFileName, L"game") && _wcsicmp(fd.cFileName, L"tools"))) delete_old(p);
+        }
         else if (n > 4 && !_wcsicmp(fd.cFileName + n - 4, L".old"))
             for (int k = 0; k < 20 && !DeleteFileW(p); k++) Sleep(100);
     } while (FindNextFileW(h, &fd));
@@ -637,7 +627,7 @@ static int update_install(void) {
         return 0;
     }
     GetSystemDirectoryW(sys, MAX_PATH);
-    _snwprintf(cmd, 3 * MAX_PATH, L"\"%s\\tar.exe\" -xf \"%s\" -C \"%s\"", sys, zip, unz);
+    _snwprintf(cmd, 3 * MAX_PATH, L"\"%s\\tar.exe\" -xf paquete.zip -C nuevo", sys);   /* relativas, como en emit_c */
     if (run_logged(cmd, dir) != 0) { logf_(L"ERROR: falló la extracción."); return 0; }
     path_join(src, MAX_PATH, unz, L"DivaExtendRecomp");
     path_join(cmd, MAX_PATH, src, L"DivaExtendRecomp.exe");
@@ -675,17 +665,16 @@ static DWORD WINAPI update_thread(LPVOID arg) {
     return 0;
 }
 
-/* allegrexrecomp emit con los hooks de sdk\hooks.txt (los mismos que usa scripts\regen.ps1). */
-static int emit_c(const wchar_t *elf) {
-    wchar_t hooks[MAX_PATH], tool[MAX_PATH], out[MAX_PATH];
+/* allegrexrecomp emit con los hooks de sdk\hooks.txt (los mismos que usa scripts\regen.ps1), en build\generated. Lo
+ * que sale igual que estaba conserva su fecha, así que no se compila otra vez. Con rutas relativas: el programa no
+ * entiende las que llevan letras de fuera de la página de códigos de Windows. */
+static int emit_c(void) {
+    wchar_t hooks[MAX_PATH], out[MAX_PATH];
     static wchar_t cmd[8192];
     path_join(hooks, MAX_PATH, g_root, L"sdk\\hooks.txt");
-    path_join(tool, MAX_PATH, g_root, L"bin\\allegrexrecomp.exe");
     path_join(out, MAX_PATH, g_root, L"build\\generated");
-    /* vacía: otra ISO puede dar menos archivos, y los que sobraran del EBOOT anterior se enlazarían duplicados */
-    delete_tree(out);
     mkdirs(out);
-    int n = _snwprintf(cmd, 8192, L"\"%s\" emit \"%s\" \"%s\" divaex", tool, elf, out);
+    int n = _snwprintf(cmd, 8192, L"\"%s\\bin\\allegrexrecomp.exe\" emit game\\jp\\PSP_GAME\\SYSDIR\\NPJH50465_EBOOT.reloc.elf build\\generated divaex", g_root);
     FILE *f = _wfopen(hooks, L"r");
     if (!f) { logf_(L"ERROR: falta sdk\\hooks.txt."); return 0; }
     char line[256];
@@ -698,53 +687,85 @@ static int emit_c(const wchar_t *elf) {
     return run_logged(cmd, g_root) == 0;
 }
 
-/* Compila cada build\generated\*.c a build\obj\*.o con Zig, en paralelo (uno por núcleo), y
- * enlaza build\game\diva_extend.exe con el runtime y los objetos del host del paquete. */
-/* Añade a out la huella de cada archivo de <raíz>\rel (64 bits cada uno: basta para notar un cambio). */
-static int stamp_dir(const wchar_t *rel, char *out, size_t n) {
-    wchar_t dir[MAX_PATH], p[MAX_PATH], pat[MAX_PATH];
+/* Añade a out la huella de <dir>\<name> (64 bits: basta para notar un cambio). */
+static int stamp_file(const wchar_t *dir, const wchar_t *name, char *out, size_t n) {
+    wchar_t p[MAX_PATH];
     char hex[65];
+    path_join(p, MAX_PATH, dir, name);
+    if (!hash_file(p, BCRYPT_SHA256_ALGORITHM, 32, hex, 0)) return 0;
+    snprintf(out + strlen(out), n - strlen(out), " %.16s", hex);
+    return 1;
+}
+
+/* La de cada archivo de <raíz>\rel. */
+static int stamp_dir(const wchar_t *rel, char *out, size_t n) {
+    wchar_t dir[MAX_PATH], pat[MAX_PATH];
     path_join(dir, MAX_PATH, g_root, rel);
     path_join(pat, MAX_PATH, dir, L"*");
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return 0;
+    int ok = 1;
     do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        path_join(p, MAX_PATH, dir, fd.cFileName);
-        if (!hash_file(p, BCRYPT_SHA256_ALGORITHM, 32, hex, 0)) { FindClose(h); return 0; }
-        hex[16] = 0;
-        strncat(out, " ", n - strlen(out) - 1);
-        strncat(out, hex, n - strlen(out) - 1);
-    } while (FindNextFileW(h, &fd));
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) ok = stamp_file(dir, fd.cFileName, out, n);
+    } while (ok && FindNextFileW(h, &fd));
     FindClose(h);
-    return 1;
+    return ok;
 }
 
-/* Huella del runtime y del host que trae el paquete (sdk\lib, sdk\host) y de sus cabeceras. Va en build\game\sdk.txt al
- * enlazar: si una actualización la cambia, JUGAR vuelve a enlazar. No sirve la fecha, porque al
- * descomprimir el zip los archivos conservan la del paquete, que puede ser anterior a la del exe. */
+/* Lo que decide el C generado, además del EBOOT: la lista de hooks y allegrexrecomp. */
+static int emit_stamp(char *out, size_t n) {
+    return stamp_file(g_root, L"sdk\\hooks.txt", out, n) && stamp_file(g_root, L"bin\\allegrexrecomp.exe", out, n);
+}
+
+/* Huella de lo que trae el paquete y una actualización puede cambiar bajo un juego ya preparado: el runtime, el host,
+ * las cabeceras y lo de emit_stamp. Va en build\game\sdk.txt al enlazar; si cambia, JUGAR pone el juego al día
+ * (update_game). No sirve la fecha, porque al descomprimir el zip los archivos conservan la del paquete, que puede
+ * ser anterior a la del exe. */
 static int sdk_stamp(char *out, size_t n) {
-    wchar_t p[MAX_PATH];
-    char hex[65];
     out[0] = 0;
-    path_join(p, MAX_PATH, g_root, L"sdk\\lib\\libpsprecomp.a");
-    if (!hash_file(p, BCRYPT_SHA256_ALGORITHM, 32, hex, 0)) return 0;
-    strncat(out, hex, n - strlen(out) - 1);
-    return stamp_dir(L"sdk\\host", out, n) && stamp_dir(L"sdk\\include\\psprecomp", out, n);
+    return stamp_file(g_root, L"sdk\\lib\\libpsprecomp.a", out, n) && stamp_dir(L"sdk\\host", out, n) &&
+           stamp_dir(L"sdk\\include\\psprecomp", out, n) && emit_stamp(out, n);
 }
 
 static void sdk_stamp_path(wchar_t *out) { path_join(out, MAX_PATH, g_root, L"build\\game\\sdk.txt"); }
 
-/* 1 si el exe se enlazó con otro runtime (o antes de que existiera sdk.txt: paquetes 0.1 a 0.3). */
-static int sdk_changed(void) {
-    char now[1024], was[1024] = "";
+/* 1 si las huellas `now` no son las del juego enlazado (o no hay sdk.txt: paquetes 0.1 a 0.3). */
+static int stamp_changed(const char *now) {
     wchar_t p[MAX_PATH];
-    if (!package_mode() || !sdk_stamp(now, sizeof now)) return 0;
     sdk_stamp_path(p);
-    FILE *f = _wfopen(p, L"rb");
-    if (f) { was[fread(was, 1, sizeof was - 1, f)] = 0; fclose(f); }
-    return strcmp(now, was) != 0;
+    char *was = slurp(p, NULL);
+    const int changed = !was || !strstr(was, now);
+    free(was);
+    return changed;
+}
+static int sdk_changed(void) { char now[1024]; return package_mode() && sdk_stamp(now, sizeof now) && stamp_changed(now); }
+static int emit_changed(void) { char now[64] = ""; return package_mode() && emit_stamp(now, sizeof now) && stamp_changed(now); }
+
+/* Si una actualización cambia las cabeceras del runtime (el paquete trae solo las que incluye el C generado), hay que
+ * compilarlo entero otra vez: un .o hecho con otra forma de la memoria o del despachador fallaría sin avisar. Sus
+ * huellas se guardan en <dir>\sdk_inc.txt antes de compilar: si se corta, la próxima vez sigue donde iba. */
+static void check_headers(const wchar_t *rel, const wchar_t *obj, const wchar_t *dir) {
+    char now[1024] = "", hex[17] = "";
+    wchar_t p[MAX_PATH], stamp[MAX_PATH];
+    if (!stamp_dir(rel, now, sizeof now)) return;
+    path_join(stamp, MAX_PATH, dir, L"sdk_inc.txt");
+    char *was = slurp(stamp, NULL);
+    int same = was != NULL;   /* una a una: hasta la 0.11.0 estaban las de todas las cabeceras */
+    for (const char *c = now; same && *c; c += 17) { memcpy(hex, c + 1, 16); same = strstr(was, hex) != NULL; }
+    free(was);
+    if (same) return;
+    WIN32_FIND_DATAW fd;
+    int n = 0;
+    path_join(p, MAX_PATH, obj, L"*.o");
+    HANDLE h = FindFirstFileW(p, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do { path_join(p, MAX_PATH, obj, fd.cFileName); n += DeleteFileW(p); } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (n) logf_(L"  las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).");
+    FILE *f = _wfopen(stamp, L"wb");
+    if (f) { fputs(now, f); fclose(f); }
 }
 
 /* Zig: el del paquete (tools\\zig) o, al desarrollar, el del toolchain de Python (pip ziglang). */
@@ -811,7 +832,8 @@ static int compile_dir(const wchar_t *gen, const wchar_t *obj, const wchar_t *in
     return 1;
 }
 
-
+/* Compila cada build\generated\*.c a build\obj\*.o con Zig, en paralelo (uno por núcleo), y
+ * enlaza build\game\diva_extend.exe con el runtime y los objetos del host del paquete. */
 static int compile_game(void) {
     wchar_t zig[MAX_PATH], gen[MAX_PATH], obj[MAX_PATH], inc[MAX_PATH], pat[MAX_PATH], exe_dir[MAX_PATH];
     path_join(zig, MAX_PATH, g_root, ZIG_DIR L"\\zig.exe");
@@ -820,29 +842,7 @@ static int compile_game(void) {
     path_join(inc, MAX_PATH, g_root, L"sdk\\include");
     path_join(exe_dir, MAX_PATH, g_root, L"build\\game");
     mkdirs(obj); mkdirs(exe_dir);
-    /* Si una actualización cambia las cabeceras del runtime, el C generado se compila entero otra vez: un .o
-     * hecho con otra forma de la memoria o del despachador fallaría sin avisar. Sin sdk_inc.txt (paquetes
-     * hasta 0.9) se dan por iguales, porque hasta ahí no cambiaron. Fuera del paquete lo hace CMake. */
-    char inc_now[1024] = "", inc_was[1024] = "";
-    wchar_t inc_path[MAX_PATH];
-    path_join(inc_path, MAX_PATH, exe_dir, L"sdk_inc.txt");
-    const int pkg = package_mode();
-    if (pkg) {
-        stamp_dir(L"sdk\\include\\psprecomp", inc_now, sizeof inc_now);
-        FILE *fi = _wfopen(inc_path, L"rb");
-        if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
-        if (fi && strcmp(inc_now, inc_was)) {
-            logf_(L"  Las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).");
-            WIN32_FIND_DATAW od;
-            wchar_t op[MAX_PATH];
-            path_join(op, MAX_PATH, obj, L"*.o");
-            HANDLE oh = FindFirstFileW(op, &od);
-            if (oh != INVALID_HANDLE_VALUE) {
-                do { path_join(op, MAX_PATH, obj, od.cFileName); DeleteFileW(op); } while (FindNextFileW(oh, &od));
-                FindClose(oh);
-            }
-        }
-    }
+    check_headers(L"sdk\\include\\psprecomp", obj, exe_dir);
     /* la lista de archivos */
     static wchar_t names[1024][64];
     int total = 0;
@@ -892,14 +892,14 @@ static int compile_game(void) {
         FILE *sf = _wfopen(rsp, L"wb");
         if (sf) { fputs(stamp, sf); fclose(sf); }
     }
-    if (pkg) {
-        FILE *fi = _wfopen(inc_path, L"wb");
-        if (fi) { fputs(inc_now, fi); fclose(fi); }
-    }
     return 1;
 }
 
-static void link_tree(const wchar_t *from, const wchar_t *to);
+/* Pone el juego ya preparado al día con lo que trajo una actualización (sdk_changed): genera el C otra vez si cambian
+ * los hooks o allegrexrecomp, compila lo que haya cambiado y enlaza. */
+static int update_game(void) { return (!emit_changed() || emit_c()) && compile_game() && !sdk_changed(); }
+
+static int link_tree(const wchar_t *from, const wchar_t *to);
 static int game_ready(void);
 
 /* ---- exportar para Android ---------------------------------------------- */
@@ -920,22 +920,8 @@ static int export_android(const wchar_t *dest) {
     if (!file_exists(zig)) { logf_(L"ERROR: falta Zig (%s).", zig); return 0; }
     mkdirs(obj);
 
-    /* otras cabeceras del runtime: se compila todo de nuevo, como en compile_game */
-    char inc_now[1024] = "", inc_was[1024] = "";
-    wchar_t inc_path[MAX_PATH];
-    path_join(inc_path, MAX_PATH, obj, L"sdk_inc.txt");
-    stamp_dir(package_mode() ? L"sdk\\include\\psprecomp" : L"refs\\Rhalekey_psprecomp-diva\\include\\psprecomp", inc_now, sizeof inc_now);
-    FILE *fi = _wfopen(inc_path, L"rb");
-    if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
-    if (!fi || strcmp(inc_now, inc_was)) {
-        WIN32_FIND_DATAW od;
-        path_join(pat, MAX_PATH, obj, L"*.o");
-        HANDLE oh = FindFirstFileW(pat, &od);
-        if (oh != INVALID_HANDLE_VALUE) {
-            do { path_join(p, MAX_PATH, obj, od.cFileName); DeleteFileW(p); } while (FindNextFileW(oh, &od));
-            FindClose(oh);
-        }
-    }
+    if (emit_changed() && !emit_c()) { logf_(L"ERROR: falló la generación de C."); return 0; }   /* actualizado y aún sin JUGAR */
+    check_headers(package_mode() ? L"sdk\\include\\psprecomp" : L"refs\\Rhalekey_psprecomp-diva\\include\\psprecomp", obj, obj);
 
     static wchar_t names[1024][64];
     int total = 0;
@@ -949,8 +935,6 @@ static int export_android(const wchar_t *dest) {
     logf_(L"Compilando el juego para Android (arm64): unos minutos la primera vez...");
     /* glibc o bionic da igual: el C del juego no llama a la biblioteca de C */
     if (!compile_dir(gen, obj, inc, L"-target aarch64-linux-gnu.2.31 -fPIC", 0, names, total)) return 0;
-    fi = _wfopen(inc_path, L"wb");
-    if (fi) { fputs(inc_now, fi); fclose(fi); }
 
     /* el runtime de la APK, vacío: solo para que libdivagame.so lo pida (DT_NEEDED) */
     wchar_t stub_c[MAX_PATH], stub[MAX_PATH], cmd[4 * MAX_PATH];
@@ -990,12 +974,13 @@ static int export_android(const wchar_t *dest) {
     logf_(L"  copiando los datos del juego (1,7 GB si es otro disco)...");
     path_join(p, MAX_PATH, g_root, L"game\\jp");
     path_join(q, MAX_PATH, dest, L"game\\jp");
-    link_tree(p, q);
+    if (!link_tree(p, q)) return 0;
     prune_langs();   /* sin los archivos iguales a los de game\jp: en el teléfono serían copias enteras */
     /* los idiomas incluidos (lang\<código>.txt, ~20 MB) y, de los de fans (~500 MB), solo el elegido */
     path_join(pat, MAX_PATH, g_root, L"game\\lang\\*");
     h = FindFirstFileW(pat, &fd);
     if (h != INVALID_HANDLE_VALUE) {
+        int ok = 1;
         do {
             if (fd.cFileName[0] == L'.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
             wchar_t txt[MAX_PATH], sel[64];
@@ -1004,13 +989,14 @@ static int export_android(const wchar_t *dest) {
             if (!file_exists(txt) && wcscmp(fd.cFileName, sel)) { logf_(L"  sin el idioma de fans %s", fd.cFileName); continue; }
             _snwprintf(p, MAX_PATH, L"%s\\game\\lang\\%s", g_root, fd.cFileName);
             _snwprintf(q, MAX_PATH, L"%s\\game\\lang\\%s", dest, fd.cFileName);
-            link_tree(p, q);
-        } while (FindNextFileW(h, &fd));
+            ok = link_tree(p, q);
+        } while (ok && FindNextFileW(h, &fd));
         FindClose(h);
+        if (!ok) return 0;
     }
     path_join(p, MAX_PATH, g_root, L"game\\data");   /* las partidas: copia, no enlace, para no compartirlas */
     path_join(q, MAX_PATH, dest, L"game\\data");
-    if (!copy_tree(p, q)) logf_(L"  (no se pudieron copiar las partidas)");
+    if (!copy_tree(p, q)) { logf_(L"  (no se pudieron copiar las partidas)"); return 0; }
 
     path_join(p, MAX_PATH, dest, L"android.txt");
     FILE *t = _wfopen(p, L"wb");
@@ -1033,28 +1019,21 @@ static int export_android(const wchar_t *dest) {
 
 static int build_builtin_langs(int only_stale);
 
-/* Huella de lo que decide el resultado de «Preparar juego»: la ISO (ruta, tamaño y fecha; el SHA1 de
- * 1 GB tarda), la lista de hooks y allegrexrecomp (el C generado depende de los dos). El runtime no va
- * aquí: si cambia, JUGAR vuelve a enlazar solo (sdk.txt). Se guarda en build\prepared.txt al terminar. */
-static int game_ready(void);
+/* Huella de la ISO con la que se preparó el juego (ruta, tamaño y fecha; el SHA1 de 1 GB tarda). Lo demás que decide
+ * el resultado lo pone al día JUGAR si una actualización lo cambia (sdk.txt). En build\prepared.txt al terminar. */
 static int prepare_stamp(char *out, size_t n) {
-    const int pkg = package_mode();
-    wchar_t hooks[MAX_PATH], recomp[MAX_PATH];
-    path_join(hooks, MAX_PATH, g_root, pkg ? L"sdk\\hooks.txt" : L"src\\host\\hooks.txt");
-    path_join(recomp, MAX_PATH, g_root, pkg ? L"bin\\allegrexrecomp.exe" : L"build\\game\\psprecomp\\tools\\allegrexrecomp\\allegrexrecomp.exe");
-    char hh[65], rh[65], iso[MAX_PATH * 3];
+    char iso[MAX_PATH * 3];
     WIN32_FILE_ATTRIBUTE_DATA a;
-    if (!GetFileAttributesExW(g_iso_path, GetFileExInfoStandard, &a) || !hash_file(hooks, BCRYPT_SHA256_ALGORITHM, 32, hh, 0) ||
-        !hash_file(recomp, BCRYPT_SHA256_ALGORITHM, 32, rh, 0)) return 0;
+    if (!GetFileAttributesExW(g_iso_path, GetFileExInfoStandard, &a)) return 0;
     WideCharToMultiByte(CP_UTF8, 0, g_iso_path, -1, iso, sizeof iso, NULL, NULL);
-    snprintf(out, n, "iso=%s|%lu%08lX|%08lX%08lX\nhooks=%s\nallegrexrecomp=%s\n", iso, a.nFileSizeHigh, a.nFileSizeLow,
-             a.ftLastWriteTime.dwHighDateTime, a.ftLastWriteTime.dwLowDateTime, hh, rh);
+    snprintf(out, n, "iso=%s|%lu%08lX|%08lX%08lX\n", iso, a.nFileSizeHigh, a.nFileSizeLow,
+             a.ftLastWriteTime.dwHighDateTime, a.ftLastWriteTime.dwLowDateTime);
     return 1;
 }
 
 static void prepare_stamp_path(wchar_t *out) { path_join(out, MAX_PATH, g_root, L"build\\prepared.txt"); }
 
-/* 1 si el juego está preparado con esta misma ISO y estas mismas herramientas. */
+/* 1 si el juego está preparado con esta misma ISO. */
 static int prepare_up_to_date(void) {
     char now[MAX_PATH * 3 + 256], was[sizeof now] = "";
     wchar_t p[MAX_PATH];
@@ -1062,7 +1041,7 @@ static int prepare_up_to_date(void) {
     prepare_stamp_path(p);
     FILE *f = _wfopen(p, L"rb");
     if (f) { was[fread(was, 1, sizeof was - 1, f)] = 0; fclose(f); }
-    return !strcmp(now, was);
+    return !strncmp(now, was, strlen(now));   /* hasta la 0.11.0 llevaba dos líneas más */
 }
 
 /* Una ISO traducida o modificada se prepara con ella si es este juego y su código es el japonés (ver
@@ -1177,17 +1156,18 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     logf_(L"[3/6] Descifrando el EBOOT...");
     const int pkg = package_mode();
     path_join(tool, MAX_PATH, g_root, L"build\\prxdec\\prxdec.exe");
+    #define SYSDIR_REL L"game\\jp\\PSP_GAME\\SYSDIR\\"   /* relativas, como en emit_c */
     if (is_elf(eboot)) {   /* las traducciones de fans lo traen ya descifrado */
         if (!CopyFileW(eboot, dec, FALSE)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
         cmd[0] = 0;
     } else if (!pkg && file_exists(tool)) {   /* prxdec compilado a mano (solo en el equipo de desarrollo) */
-        _snwprintf(cmd, 2048, L"\"%s\" \"%s\" \"%s\"", tool, eboot, dec);
+        _snwprintf(cmd, 2048, L"\"%s\" " SYSDIR_REL L"EBOOT.BIN " SYSDIR_REL L"NPJH50465_EBOOT.BIN", tool);
     } else {   /* pspdecrypt oficial (GitHub de John-K), descargado y verificado */
         wchar_t dir[MAX_PATH];
         path_join(dir, MAX_PATH, g_root, L"tools\\pspdecrypt");
         path_join(tool, MAX_PATH, dir, L"pspdecrypt.exe");
         if (!file_exists(tool) && !fetch_tool((const wchar_t *[]){ PSPDECRYPT_URL }, 1, PSPDECRYPT_SHA256, dir, L"pspdecrypt-1.0-windows.zip", NULL)) goto done;
-        _snwprintf(cmd, 2048, L"\"%s\" \"%s\" -o \"%s\"", tool, eboot, dec);
+        _snwprintf(cmd, 2048, L"\"%s\" " SYSDIR_REL L"EBOOT.BIN -o " SYSDIR_REL L"NPJH50465_EBOOT.BIN", tool);
     }
     if ((cmd[0] && run_logged(cmd, g_root) != 0) || !file_exists(dec)) { logf_(L"ERROR: no se pudo descifrar el EBOOT."); goto done; }
 
@@ -1202,7 +1182,12 @@ static DWORD WINAPI prepare_thread(LPVOID arg) {
     }
 
     logf_(L"[5/6] Generando el C del juego...");
-    if (pkg) { if (!emit_c(rel)) { logf_(L"ERROR: falló la generación de C."); goto done; } }
+    if (pkg) {
+        wchar_t gen[MAX_PATH];
+        path_join(gen, MAX_PATH, g_root, L"build\\generated");
+        delete_tree(gen);   /* desde cero: se compila todo, por si un .o quedó dañado */
+        if (!emit_c()) { logf_(L"ERROR: falló la generación de C."); goto done; }
+    }
     else {
         _snwprintf(cmd, 2048, L"powershell -NoProfile -ExecutionPolicy Bypass -File \"%s\\scripts\\regen.ps1\"", g_root);
         if (run_logged(cmd, g_root) != 0) { logf_(L"ERROR: falló la generación de C."); goto done; }
@@ -1298,6 +1283,7 @@ static int g_nlangs;
 /* Los idiomas incluidos (lang\\<código>.txt) que aún no están armados también se pueden elegir: así la
  * interfaz se cambia antes de preparar el juego, y «Preparar» o JUGAR los arman. */
 static void scan_builtin_langs(void) {
+    if (base_name()[0]) return;   /* sobre una ISO traducida no se arman (build_builtin_langs) */
     wchar_t pat[MAX_PATH];
     path_join(pat, MAX_PATH, g_root, L"lang\\*.txt");
     WIN32_FIND_DATAW fd;
@@ -1481,23 +1467,33 @@ static void prune_langs(void) {
     FindClose(h);
 }
 
-/* Una copia de game\jp en otra carpeta: enlaces duros, o copias si es otro disco (export_android). */
-static void link_tree(const wchar_t *from, const wchar_t *to) {
+/* Una copia de game\jp en otra carpeta: enlaces duros, o copias si es otro disco (export_android). 0 al primer
+ * archivo que no se pueda copiar. */
+static uint64_t mtime(const wchar_t *p);
+static int link_tree(const wchar_t *from, const wchar_t *to) {
     wchar_t pat[MAX_PATH];
     path_join(pat, MAX_PATH, from, L"*");
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
+    if (h == INVALID_HANDLE_VALUE) return 0;
     mkdirs(to);
+    int ok = 1;
     do {
         if (fd.cFileName[0] == L'.') continue;
         wchar_t a[MAX_PATH], b[MAX_PATH];
         path_join(a, MAX_PATH, from, fd.cFileName);
         path_join(b, MAX_PATH, to, fd.cFileName);
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) link_tree(a, b);
-        else if (!file_exists(b) && !CreateHardLinkW(b, a, NULL)) CopyFileW(a, b, TRUE);
-    } while (FindNextFileW(h, &fd));
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { ok = link_tree(a, b); continue; }
+        /* ya estaba de otra vez, entero y al día (una copia conserva la fecha; FAT la redondea a 2 s) */
+        WIN32_FILE_ATTRIBUTE_DATA was;
+        if (GetFileAttributesExW(b, GetFileExInfoStandard, &was) && was.nFileSizeHigh == fd.nFileSizeHigh &&
+            was.nFileSizeLow == fd.nFileSizeLow && llabs((long long)(mtime(a) - mtime(b))) <= 20000000) continue;
+        DeleteFileW(b);
+        ok = CreateHardLinkW(b, a, NULL) || CopyFileW(a, b, TRUE);
+        if (!ok) logf_(L"ERROR: no se pudo copiar %s.", b);
+    } while (ok && FindNextFileW(h, &fd));
     FindClose(h);
+    return ok;
 }
 
 /* Archivos de la ISO traducida que no son iguales a los de game\jp: se copian a disc\. */
@@ -1625,10 +1621,7 @@ applied:
         path_join(jp_elf, MAX_PATH, g_root, L"game\\jp\\PSP_GAME\\SYSDIR\\NPJH50465_EBOOT.reloc.elf");
         if (!CopyFileW(jp_elf, elf, FALSE)) { logf_(L"ERROR: falta el EBOOT japonés reubicado."); goto done; }
     } else {
-        uint8_t magic[4] = { 0 };
-        FILE *f = _wfopen(eboot, L"rb");
-        if (f) { fread(magic, 1, 4, f); fclose(f); }
-        if (memcmp(magic, "\x7f" "ELF", 4)) { logf_(L"ERROR: el EBOOT de la traducción va cifrado; todavía no se admite."); goto done; }
+        if (!is_elf(eboot)) { logf_(L"ERROR: el EBOOT de la traducción va cifrado; todavía no se admite."); goto done; }
         if (!relocate_prx(eboot, elf)) { logf_(L"ERROR: no se pudo reubicar el EBOOT de la traducción."); goto done; }
     }
 
@@ -1906,6 +1899,7 @@ static int build_lang(const wchar_t *code) {
     FILE *f = _wfopen(elf, L"wb");
     if (!f || fwrite(img, 1, elf_size, f) != elf_size) { if (f) fclose(f); logf_(L"ERROR: no se pudo escribir %s.", elf); goto done; }
     fclose(f);
+    int fonts;
     {   /* la fuente con las letras nuevas, en una copia de Diva2ExData.cpk */
         wchar_t jp_cpk[MAX_PATH], out_cpk[MAX_PATH], afs[MAX_PATH];
         path_join(jp_cpk, MAX_PATH, jp, L"PSP_GAME\\USRDIR\\media\\afs\\Diva2ExData.cpk");
@@ -1913,13 +1907,14 @@ static int build_lang(const wchar_t *code) {
         path_join(out_cpk, MAX_PATH, afs, L"Diva2ExData.cpk");
         mkdirs(afs);
         logf_(L"  fuente: %d letras nuevas en Diva2ExData.cpk...", letters.n);
-        if (!build_lang_cpk(jp_cpk, out_cpk, &letters, code)) logf_(L"  Aviso: sin la fuente nueva, los acentos se verán como kana.");
+        fonts = build_lang_cpk(jp_cpk, out_cpk, &letters, code);
+        if (!fonts) logf_(L"  Aviso: sin la fuente nueva, los acentos se verán como kana.");
     }
     f = _wfopen(ini, L"wb");
     if (f) {
         char id[32];
         launcher_id(id, sizeof id);
-        fprintf(f, "# Generado por el launcher desde lang\\%ls.txt. Se rehace al cambiar la traducción.\nnombre = %s\n%s", code, name_u8[0] ? name_u8 : "?", id);
+        fprintf(f, "# Generado por el launcher desde lang\\%ls.txt. Se rehace al cambiar la traducción.\nnombre = %s\n%s", code, name_u8[0] ? name_u8 : "?", fonts ? id : "");   /* sin id, lang_stale lo rehace */
         fclose(f);
     }
     logf_(L"Idioma %s: %d frases traducidas.", code, n);
@@ -2069,7 +2064,7 @@ static DWORD WINAPI relink_thread(LPVOID arg) {
     if (!ffmpeg_ready()) fetch_ffmpeg();
     if (!sdk_changed()) { PostMessageW(g_wnd, WM_APP_DONE, 4, 0); return 0; }
     logf_(L"El runtime cambió con la actualización: volviendo a enlazar el juego...");
-    PostMessageW(g_wnd, WM_APP_DONE, compile_game() ? 4 : 5, 0);
+    PostMessageW(g_wnd, WM_APP_DONE, update_game() ? 4 : 5, 0);
     return 0;
 }
 
@@ -2135,6 +2130,7 @@ static void play(void) {
     si.hStdError = lf; si.hStdOutput = lf; si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     SetEnvironmentVariableW(L"DIVAEX_MUTE", L"0");
     SetEnvironmentVariableW(L"DIVAEX_AUTO", L"0");
+    SetEnvironmentVariableW(L"DIVAEX_UI", (const wchar_t *const[]){ L"es", L"en", L"ja", L"pt" }[g_ui]);   /* sus avisos, en el idioma de la interfaz */
     PROCESS_INFORMATION pi;
     /* el juego es de consola (escribe su registro en run.txt): sin CREATE_NO_WINDOW abriría una terminal */
     if (CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, cwd, &si, &pi)) {
@@ -2397,6 +2393,8 @@ static void build_background(void) {
 }
 
 static float g_time;   /* para la barra de progreso mientras se prepara */
+static int g_redraw;   /* fotogramas por pintar: en reposo, ninguno. Unos cuantos, porque algún panel resalta con las casillas del anterior */
+#define REDRAW 5
 
 /* ---- widgets ----------------------------------------------------------------- */
 
@@ -3068,13 +3066,26 @@ static void load_art_from_iso(void) {
     build_background();
 }
 
-static void install_lang(const wchar_t *patch) {
+/* Un trabajo largo en su hilo, con el registro vacío y a la vista. */
+static void start_job(LPTHREAD_START_ROUTINE thread, int step, const wchar_t *status) {
     if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
-    wcsncpy(g_patch_path, patch, MAX_PATH - 1);
     for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
-    g_nlines = 0; g_step = 0; g_show_log = 1; g_show_dlc = 0;
-    set_status(T(L"Instalando la traducción... (unos minutos, no cierres el launcher)"));
-    CloseHandle(CreateThread(NULL, 0, lang_thread, NULL, 0, NULL));
+    g_nlines = 0; g_step = step; g_show_log = 1; g_show_dlc = g_show_ctl = 0;
+    set_status(status);
+    CloseHandle(CreateThread(NULL, 0, thread, NULL, 0, NULL));
+}
+
+static void install_lang(const wchar_t *patch) {
+    if (g_busy) return;   /* el hilo en marcha puede estar usando g_patch_path */
+    wcsncpy(g_patch_path, patch, MAX_PATH - 1);
+    start_job(lang_thread, 0, T(L"Instalando la traducción... (unos minutos, no cierres el launcher)"));
+}
+
+static void use_iso(const wchar_t *file) {
+    wcscpy(g_iso_path, file);
+    remember_iso();
+    load_art_from_iso();
+    set_status(T(L"ISO elegida. Pulsa «Preparar juego» (unos minutos, solo la primera vez)."));
 }
 
 static void pick_iso(void) {
@@ -3083,11 +3094,7 @@ static void pick_iso(void) {
     of.hwndOwner = g_wnd; of.lpstrFilter = L"Imagen ISO de PSP (*.iso)\0*.iso\0Todos\0*.*\0";
     of.lpstrFile = file; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     of.lpstrTitle = T(L"Elige tu ISO de Project DIVA extend");
-    if (!GetOpenFileNameW(&of)) return;
-    wcscpy(g_iso_path, file);
-    remember_iso();
-    load_art_from_iso();
-    set_status(T(L"ISO elegida. Pulsa «Preparar juego» (unos minutos, solo la primera vez)."));
+    if (GetOpenFileNameW(&of)) use_iso(file);
 }
 
 static void click(int i, int mx) {
@@ -3101,11 +3108,7 @@ static void click(int i, int mx) {
         _snwprintf(q, 400, T(L"Hay una versión nueva (%s). ¿Descargarla e instalarla?\n\nEl launcher se reinicia al terminar. Tu juego, tus partidas y tus opciones se conservan."), g_update_tag);
         if (MessageBoxW(g_wnd, q, APP_TITLE, MB_YESNO | MB_ICONQUESTION) != IDYES) break;
         if (FindWindowW(L"psprecomp_window", NULL)) { set_status(T(L"Cierra el juego antes de actualizar.")); break; }
-        if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) break;
-        for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
-        g_nlines = 0; g_step = 0; g_show_log = 1; g_show_dlc = g_show_ctl = 0;
-        set_status(T(L"Actualizando el launcher... no lo cierres."));
-        CloseHandle(CreateThread(NULL, 0, update_thread, NULL, 0, NULL));
+        start_job(update_thread, 0, T(L"Actualizando el launcher... no lo cierres."));
         break;
     }
     case A_NEWS:
@@ -3121,11 +3124,7 @@ static void click(int i, int mx) {
     case A_LOGSAVE: export_log(); break;
     case A_ANDROID:
         if (MessageBoxW(g_wnd, T(L"Exporta el juego para la app de Android: se crea la carpeta Android\\DivaExtendRecomp junto al launcher (en este disco no ocupa espacio extra).\n\nDespués:\n1. Cópiala entera a la memoria interna del teléfono, junto a Download (unos 2 GB).\n2. Instala la APK de Android de la página de la versión en GitHub.\n3. Al abrir la app, dale «Acceso a todos los archivos».\n\nTarda unos minutos la primera vez. ¿Exportar ahora?"), APP_TITLE, MB_YESNO | MB_ICONQUESTION) != IDYES) break;
-        if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) break;
-        for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
-        g_nlines = 0; g_step = 0; g_show_log = 1; g_show_dlc = g_show_ctl = 0;
-        set_status(T(L"Exportando para Android... no cierres el launcher."));
-        CloseHandle(CreateThread(NULL, 0, android_thread, NULL, 0, NULL));
+        start_job(android_thread, 0, T(L"Exportando para Android... no cierres el launcher."));
         break;
     case A_LOG: g_show_log = !g_show_log; g_show_dlc = g_show_ctl = 0; if (g_show_log) log_fill_idle(); break;
     case A_CTL: g_show_ctl = !g_show_ctl; g_show_dlc = g_show_log = 0; g_ctl_wait = -1; break;
@@ -3142,12 +3141,7 @@ static void click(int i, int mx) {
             set_status(T(L"Tu juego ya está preparado y al día. ¡Pulsa JUGAR!"));
             break;
         }
-        if (InterlockedCompareExchange(&g_busy, 1, 0) == 0) {
-            for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
-            g_nlines = 0; g_step = 1; g_show_log = 1;
-            set_status(T(L"Preparando... no cierres el launcher."));
-            CloseHandle(CreateThread(NULL, 0, prepare_thread, NULL, 0, NULL));
-        }
+        start_job(prepare_thread, 1, T(L"Preparando... no cierres el launcher."));
         break;
     case A_BG: {
         const int v = g_settings.background, idx = v == 0 ? 0 : v < 0 ? 1 : v + 1, next = (idx + (left_half ? LOAD_SCREENS + 1 : 1)) % (LOAD_SCREENS + 2);
@@ -3455,6 +3449,7 @@ static void pad_poll(void) {
         if (pressed) { ctl_set_pad(g_ctl_pad_wait, pressed & (0u - pressed)); g_ctl_pad_wait = -1; }
         else if (GetTickCount64() > g_ctl_pad_until) g_ctl_pad_wait = -1;
         prev = P_UP | P_DOWN | P_LEFT | P_RIGHT | P_A | P_B | P_START;   /* nada de lo que siga pulsado navega */
+        g_redraw = REDRAW;
         return;
     }
     const unsigned now = stick | (raw >> 11 & 1 ? P_UP : 0) | (raw >> 12 & 1 ? P_DOWN : 0) | (raw >> 13 & 1 ? P_LEFT : 0)
@@ -3465,6 +3460,7 @@ static void pad_poll(void) {
     else held = 0;
     prev = now;
     if (!fire) return;
+    g_redraw = REDRAW;
     if (dialog) {   /* los diálogos de Windows se manejan con teclas: se las mandamos */
         if (fire & P_UP) send_key(VK_UP);
         if (fire & P_DOWN) send_key(VK_DOWN);
@@ -3484,15 +3480,17 @@ static void pad_poll(void) {
 }
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m != WM_TIMER && m != WM_PAINT && m != WM_ERASEBKGND) g_redraw = REDRAW;   /* ratón, teclas, avisos de los hilos... */
     switch (m) {
     case WM_TIMER:
         g_time += 1.0f / 30.0f;
         if (g_news && g_time > NEWS_SECONDS && !(g_hover >= 0 && g_hover < g_nw && g_w[g_hover].id == A_NEWS)) {
             g_news = 0; layout();   /* se va solo, salvo con el ratón encima */
             if (g_hover >= g_nw) g_hover = -1;
+            g_redraw = REDRAW;
         }
         pad_poll();
-        InvalidateRect(h, NULL, FALSE);
+        if (g_busy || g_redraw > 0) { g_redraw--; InvalidateRect(h, NULL, FALSE); }
         return 0;
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); paint(dc); EndPaint(h, &ps); return 0; }
     case WM_ERASEBKGND: return 1;
@@ -3559,7 +3557,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         wchar_t path[MAX_PATH];
         if (DragQueryFileW(d, 0, path, MAX_PATH)) {
             const size_t pl = wcslen(path);
-            if ((pl > 7 && !_wcsicmp(path + pl - 7, L".xdelta")) || (pl > 4 && !_wcsicmp(path + pl - 4, L".iso"))) install_lang(path);
+            const int iso = pl > 4 && !_wcsicmp(path + pl - 4, L".iso");
+            if (iso && !game_ready()) { if (!g_busy) use_iso(path); }   /* aún sin preparar, es la del juego, traducida o no */
+            else if (iso || (pl > 7 && !_wcsicmp(path + pl - 7, L".xdelta"))) install_lang(path);
             else { g_show_dlc = 1; g_show_log = g_show_ctl = 0; dlc_add(path); }
         }
         DragFinish(d);
@@ -3610,7 +3610,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == 7) { g_busy = 0; set_status(T(L"No se pudo actualizar: mira el registro.")); return 0; }
         if (w == 4 || w == 5) {   /* reenlace al pulsar JUGAR: 4 bien (y se lanza), 5 falló */
             g_busy = 0;
-            if (w == 4 && !sdk_changed()) play();   /* sin sdk.txt escrito, play() volvería a enlazar sin fin */
+            if (w == 4) play();
             else { g_show_log = 1; set_status(T(L"No se pudo actualizar el juego: mira el registro o pulsa «Preparar juego».")); }
             return 0;
         }
@@ -3655,6 +3655,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         MessageBoxW(NULL, L"No encuentro la carpeta del proyecto (CMakeLists.txt y scripts\\build.ps1).", APP_TITLE, MB_ICONERROR);
         return 1;
     }
+    dlc_lib_text = T;
     dlc_lib_init(g_root);
     /* Modo de prueba de la biblioteca de DLC, sobre la carpeta de proyecto que se indique:
      *   launcher --dlc-list <raíz> | --dlc-add <raíz> <carpeta o zip> | --dlc-set <raíz> <n> <0|1>
@@ -3718,7 +3719,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         load_options();
         return export_android(argv[2]) ? 0 : 1;
     }
-    if (args && !wcsncmp(args, L"--relink", 8)) return !sdk_changed() ? 2 : compile_game() && !sdk_changed() ? 0 : 1;
+    if (args && !wcsncmp(args, L"--relink", 8)) return !sdk_changed() ? 2 : update_game() ? 0 : 1;
     /* Modo de prueba: launcher --lang-update rehace los idiomas incluidos desactualizados (lo que hace JUGAR). */
     if (args && !wcscmp(args, L"--export-log")) { log_fill_idle(); export_log(); return 0; }   /* prueba del botón */
     if (args && !wcscmp(args, L"--lang-update")) { load_options(); logf_(L"%d idiomas rehechos.", build_builtin_langs(1)); return 0; }

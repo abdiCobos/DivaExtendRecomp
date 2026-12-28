@@ -34,8 +34,6 @@
 #include "prxreloc.h"
 #include "ui_textos.h"        /* los mensajes en cada idioma, los mismos del launcher */
 #include "extend_iso.h"
-#include "extend_iso.h"
-#include "extend_iso.h"
 
 extern char **environ;
 
@@ -130,16 +128,18 @@ static void mkdirs(const char *path) {
     mkdir(t, 0755);
 }
 
+/* Un archivo entero en memoria, terminado en cero. n (su tamaño) puede ser NULL. */
 static uint8_t *read_all(const char *p, size_t *n) {
     FILE *f = fopen(p, "rb");
     if (!f) return NULL;
     fseeko(f, 0, SEEK_END);
     const off_t size = ftello(f);
     fseeko(f, 0, SEEK_SET);
-    uint8_t *b = malloc(size > 0 ? (size_t)size : 1);
+    uint8_t *b = size < 0 ? NULL : malloc((size_t)size + 1);
     if (b && fread(b, 1, (size_t)size, f) != (size_t)size) { free(b); b = NULL; }
     fclose(f);
-    *n = (size_t)size;
+    if (b) b[size] = 0;
+    if (n) *n = (size_t)size;
     return b;
 }
 
@@ -445,21 +445,20 @@ static int translated_base(void) {
 
 /* ---- pasos 5 y 6: generar el C y compilarlo ------------------------------------------------------ */
 
-static int emit_c(const char *elf) {
-    char hooks[PATH_MAX], tool[PATH_MAX], out[PATH_MAX], line[256];
+/* En build/generated. Lo que sale igual que estaba conserva su fecha, así que no se compila otra vez. */
+static int emit_c(void) {
+    char hooks[PATH_MAX], tool[PATH_MAX], elf[PATH_MAX], out[PATH_MAX], line[256];
+    join(elf, g_root, "game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf");
     join(hooks, g_root, "sdk/hooks.txt");
     join(tool, g_root, "bin/allegrexrecomp");
     join(out, g_root, "build/generated");
-    /* vacía: otra ISO puede dar menos archivos, y los que sobraran del EBOOT anterior se enlazarían duplicados */
-    char *rm[] = { "rm", "-rf", out, NULL };
-    if (run(rm)) { say("ERROR: no se pudo vaciar build/generated."); return 0; }
     mkdirs(out);
     FILE *f = fopen(hooks, "r");
     if (!f) { say("ERROR: falta sdk/hooks.txt."); return 0; }
     static char addr[1024][16];
     static char *argv[2 * 1024 + 8];
     int n = 0, h = 0;
-    argv[n++] = tool; argv[n++] = "emit"; argv[n++] = (char *)elf; argv[n++] = out; argv[n++] = "divaex";
+    argv[n++] = tool; argv[n++] = "emit"; argv[n++] = elf; argv[n++] = out; argv[n++] = "divaex";
     while (fgets(line, sizeof line, f) && h < 1024) {
         char *c = strchr(line, '#');
         if (c) *c = 0;
@@ -484,10 +483,18 @@ static int find_lib(const char *name, char *out) {
 
 static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
-/* Huella de los archivos de una carpeta del paquete (rel, bajo g_root), en orden de nombre, 64 bits cada
- * uno: basta para notar un cambio. La añade a out. */
+/* Añade a out la huella de <dir>/<name> (64 bits: basta para notar un cambio). */
+static int stamp_file(const char *dir, const char *name, char *out, size_t n) {
+    char p[PATH_MAX], hex[129];
+    join(p, dir, name);
+    if (!hash_file("sha256sum", p, hex, sizeof hex)) return 0;
+    snprintf(out + strlen(out), n - strlen(out), " %.16s", hex);
+    return 1;
+}
+
+/* La de cada archivo de una carpeta del paquete (rel, bajo g_root), en orden de nombre. */
 static int stamp_dir(const char *rel, char *out, size_t n) {
-    char dir[PATH_MAX], p[PATH_MAX], hex[129];
+    char dir[PATH_MAX];
     join(dir, g_root, rel);
     static char *names[64];
     int k = 0;
@@ -498,32 +505,57 @@ static int stamp_dir(const char *rel, char *out, size_t n) {
     qsort(names, (size_t)k, sizeof *names, by_name);   /* readdir no da un orden fijo */
     int ok = 1;
     for (int i = 0; i < k; i++) {
-        join(p, dir, names[i]);
-        if (ok && hash_file("sha256sum", p, hex, sizeof hex)) {
-            hex[16] = 0;
-            strncat(out, out[0] ? " " : "", n - strlen(out) - 1);
-            strncat(out, hex, n - strlen(out) - 1);
-        } else ok = 0;
+        ok = ok && stamp_file(dir, names[i], out, n);
         free(names[i]);
     }
     return ok;
 }
 
-/* Lo que se enlaza (sdk/lib: el runtime, el host y SDL3) y las cabeceras con que se compila el C generado.
- * Va en build/game/sdk.txt al enlazar; si una actualización la cambia, «play» vuelve a enlazar. */
-static int sdk_stamp(char *out, size_t n) {
-    out[0] = 0;
-    return stamp_dir("sdk/lib", out, n) && stamp_dir("sdk/include/psprecomp", out, n);
+/* Lo que decide el C generado, además del EBOOT: la lista de hooks y allegrexrecomp. */
+static int emit_stamp(char *out, size_t n) {
+    return stamp_file(g_root, "sdk/hooks.txt", out, n) && stamp_file(g_root, "bin/allegrexrecomp", out, n);
 }
 
-/* 1 si el juego se enlazó con otro runtime (o antes de que existiera sdk.txt: paquetes hasta 0.9). */
-static int sdk_changed(void) {
-    char now[2048], was[2048] = "", p[PATH_MAX];
-    if (!sdk_stamp(now, sizeof now)) return 0;
+/* Lo que se enlaza (sdk/lib: el runtime, el host y SDL3), las cabeceras con que se compila el C generado y lo de
+ * emit_stamp. Va en build/game/sdk.txt al enlazar; si una actualización la cambia, «play» pone el juego al día. */
+static int sdk_stamp(char *out, size_t n) {
+    out[0] = 0;
+    return stamp_dir("sdk/lib", out, n) && stamp_dir("sdk/include/psprecomp", out, n) && emit_stamp(out, n);
+}
+
+/* 1 si las huellas `now` no son las del juego enlazado (o no hay sdk.txt: paquetes hasta 0.9). */
+static int stamp_changed(const char *now) {
+    char p[PATH_MAX];
     join(p, g_root, "build/game/sdk.txt");
-    FILE *f = fopen(p, "rb");
-    if (f) { was[fread(was, 1, sizeof was - 1, f)] = 0; fclose(f); }
-    return strcmp(now, was) != 0;
+    char *was = (char *)read_all(p, NULL);
+    const int changed = !was || !strstr(was, now);
+    free(was);
+    return changed;
+}
+static int sdk_changed(void) { char now[2048]; return sdk_stamp(now, sizeof now) && stamp_changed(now); }
+static int emit_changed(void) { char now[64] = ""; return emit_stamp(now, sizeof now) && stamp_changed(now); }
+
+/* Si una actualización cambia las cabeceras del runtime (el paquete trae solo las que incluye el C generado), hay que
+ * compilarlo entero otra vez: un .o hecho con otra forma de la memoria o del despachador fallaría sin avisar. Sus
+ * huellas se guardan en <dir>/sdk_inc.txt antes de compilar: si se corta, la próxima vez sigue donde iba. */
+static void check_headers(const char *obj, const char *dir) {
+    char now[1024] = "", hex[17] = "", p[PATH_MAX], stamp[PATH_MAX];
+    if (!stamp_dir("sdk/include/psprecomp", now, sizeof now)) return;
+    join(stamp, dir, "sdk_inc.txt");
+    char *was = (char *)read_all(stamp, NULL);
+    int same = was != NULL;   /* una a una: hasta la 0.11.0 estaban las de todas las cabeceras */
+    for (const char *c = now; same && *c; c += 17) { memcpy(hex, c + 1, 16); same = strstr(was, hex) != NULL; }
+    free(was);
+    if (same) return;
+    int n = 0;
+    DIR *d = opendir(obj);
+    for (struct dirent *e; d && (e = readdir(d));) {
+        const size_t l = strlen(e->d_name);
+        if (l > 2 && !strcmp(e->d_name + l - 2, ".o")) { join(p, obj, e->d_name); n += !unlink(p); }
+    }
+    if (d) closedir(d);
+    if (n) say("  las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).");
+    write_all(stamp, now, strlen(now));
 }
 
 /* Compila cada .c de gen (names) a su .o en obj con Zig, en paralelo (uno por núcleo). target: la
@@ -581,24 +613,7 @@ static int compile_game(void) {
     join(exe_dir, g_root, "build/game");
     mkdirs(obj);
     mkdirs(exe_dir);
-    /* Si una actualización cambia las cabeceras del runtime, el C generado se compila entero otra vez: un .o
-     * hecho con otra forma de la memoria o del despachador fallaría sin avisar. Sin sdk_inc.txt (paquetes
-     * hasta 0.9) se dan por iguales, porque hasta ahí no cambiaron. */
-    char inc_now[1024] = "", inc_was[1024] = "", inc_path[PATH_MAX];
-    join(inc_path, exe_dir, "sdk_inc.txt");
-    stamp_dir("sdk/include/psprecomp", inc_now, sizeof inc_now);
-    FILE *fi = fopen(inc_path, "rb");
-    if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
-    if (fi && strcmp(inc_now, inc_was)) {
-        say("  las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).");
-        DIR *od = opendir(obj);
-        for (struct dirent *e; od && (e = readdir(od));) {
-            const size_t l = strlen(e->d_name);
-            char p[PATH_MAX];
-            if (l > 2 && !strcmp(e->d_name + l - 2, ".o")) { join(p, obj, e->d_name); unlink(p); }
-        }
-        if (od) closedir(od);
-    }
+    check_headers(obj, exe_dir);
     /* La SDL3 del sistema si la hay; si no (SteamOS, Ubuntu 24.04, Debian 12), la del paquete, junto al
      * juego, que la encuentra por LD_LIBRARY_PATH como a FFmpeg. */
     char own_sdl[PATH_MAX];
@@ -657,7 +672,6 @@ static int compile_game(void) {
     char stamp[2048], sp[PATH_MAX];
     join(sp, exe_dir, "sdk.txt");
     if (sdk_stamp(stamp, sizeof stamp)) write_all(sp, stamp, strlen(stamp));
-    write_all(inc_path, inc_now, strlen(inc_now));
     return 1;
 }
 
@@ -784,17 +798,6 @@ static int build_prxdec(char *out) {
  * Lo mismo que build_lang y build_lang_cpk del launcher de Windows, con el texto de ttf.c.
  * shortcut: el orden de los pasos está repetido en launcher.c (rutas wchar_t, GDI); si cambia uno, el otro. */
 
-static char *slurp(const char *p, size_t *n) {
-    size_t k;
-    char *b = (char *)read_all(p, &k);
-    if (!b) return NULL;
-    char *z = realloc(b, k + 1);
-    if (!z) { free(b); return NULL; }
-    z[k] = 0;
-    if (n) *n = k;
-    return z;
-}
-
 static void lang_problem(void *ctx, int line, uint32_t addr, enum lang_problem p, uint32_t a, uint32_t b) {
     (void)ctx;
     switch (p) {
@@ -866,7 +869,7 @@ static int build_lang_cpk(const char *jp_cpk, const char *out, const lang_letter
     char desc[PATH_MAX], ov[PATH_MAX];
     snprintf(desc, sizeof desc, "%s/lang/%s_imagenes.txt", g_root, code);
     snprintf(ov, sizeof ov, "%s" OVERLAY_EXT, out);
-    char *desc_text = slurp(desc, NULL);
+    char *desc_text = (char *)read_all(desc, NULL);
     if (desc_text) nitems = lang_images_parse(desc_text, items, MAX_ITEMS, image_bad_line, (void *)code);
     free(desc_text);
 
@@ -976,27 +979,32 @@ static void prune_langs(void) {
     if (d) closedir(d);
 }
 
-/* Una copia de game/jp en otra carpeta: enlaces duros, o copias si es otro disco (export). */
-static void link_tree(const char *from, const char *to) {
+/* Una copia de game/jp en otra carpeta: enlaces duros, o copias si es otro disco (export). 0 al primer archivo que
+ * no se pueda copiar. */
+static int link_tree(const char *from, const char *to) {
     DIR *d = opendir(from);
-    if (!d) return;
+    if (!d) return 0;
     mkdirs(to);
-    for (struct dirent *e; (e = readdir(d));) {
+    int ok = 1;
+    for (struct dirent *e; ok && (e = readdir(d));) {
         if (e->d_name[0] == '.') continue;
         char a[PATH_MAX], b[PATH_MAX];
-        struct stat st;
+        struct stat sa = { 0 }, sb;
         join(a, from, e->d_name);
         join(b, to, e->d_name);
-        if (stat(a, &st)) continue;
-        if (S_ISDIR(st.st_mode)) link_tree(a, b);
-        else if (!file_exists(b) && link(a, b)) {
-            size_t n;
-            uint8_t *data = read_all(a, &n);
-            if (data) write_all(b, data, n);
-            free(data);
-        }
+        stat(a, &sa);
+        if (S_ISDIR(sa.st_mode)) { ok = link_tree(a, b); continue; }
+        if (!stat(b, &sb) && sb.st_size == sa.st_size && sb.st_mtime >= sa.st_mtime) continue;   /* ya estaba, entero y al día */
+        unlink(b);
+        if (!link(a, b)) continue;
+        size_t n;
+        uint8_t *data = read_all(a, &n);
+        ok = data && write_all(b, data, n);
+        free(data);
+        if (!ok) { unlink(b); say("ERROR: no se pudo copiar %s.", b); }
     }
     closedir(d);
+    return ok;
 }
 
 static time_t mtime(const char *p) { struct stat st; return stat(p, &st) ? 0 : st.st_mtime; }
@@ -1023,8 +1031,8 @@ static int build_lang(const char *code) {
 
     int ok = 0;
     size_t elf_size = 0;
-    char *table = slurp(table_path, NULL), *letters_text = slurp(letters_path, NULL);
-    uint8_t *img = (uint8_t *)slurp(jp_elf, &elf_size);
+    char *table = (char *)read_all(table_path, NULL), *letters_text = (char *)read_all(letters_path, NULL);
+    uint8_t *img = read_all(jp_elf, &elf_size);
     lang_letters letters;
     if (!table || !letters_text) { say("ERROR: falta %s o lang/letras.txt.", table_path); goto done; }
     if (!img) { say("ERROR: falta el EBOOT japonés reubicado: prepara el juego primero."); goto done; }
@@ -1048,6 +1056,7 @@ static int build_lang(const char *code) {
     const int n = lang_apply(table, &letters, img + seg_off, seg_size, seg_addr, name_u8, sizeof name_u8, lang_problem, NULL);
     mkdirs(dir);
     if (!write_all(elf, img, elf_size)) { say("ERROR: no se pudo escribir %s.", elf); goto done; }
+    int fonts;
     {
         char jp_cpk[PATH_MAX], afs[PATH_MAX], out_cpk[PATH_MAX];
         join(jp_cpk, jp, "PSP_GAME/USRDIR/media/afs/Diva2ExData.cpk");
@@ -1055,13 +1064,14 @@ static int build_lang(const char *code) {
         join(out_cpk, afs, "Diva2ExData.cpk");
         mkdirs(afs);
         say("  fuente: %d letras nuevas en Diva2ExData.cpk...", letters.n);
-        if (!build_lang_cpk(jp_cpk, out_cpk, &letters, code)) say("  Aviso: sin la fuente nueva, los acentos se verán como kana.");
+        fonts = build_lang_cpk(jp_cpk, out_cpk, &letters, code);
+        if (!fonts) say("  Aviso: sin la fuente nueva, los acentos se verán como kana.");
     }
     FILE *f = fopen(ini, "wb");
     if (f) {
         char id[32];
         divaex_id(id, sizeof id);
-        fprintf(f, "# Generado por divaex desde lang/%s.txt. Se rehace al cambiar la traducción.\nnombre = %s\n%s", code, name_u8[0] ? name_u8 : "?", id);
+        fprintf(f, "# Generado por divaex desde lang/%s.txt. Se rehace al cambiar la traducción.\nnombre = %s\n%s", code, name_u8[0] ? name_u8 : "?", fonts ? id : "");   /* sin id, lang_stale lo rehace */
         fclose(f);
     }
     say("Idioma %s: %d frases traducidas.", code, n);
@@ -1189,7 +1199,11 @@ static int prepare(const char *iso) {
 
     say("[5/6] Generando el C del juego...");
     fflush(stdout);
-    if (!emit_c(rel)) { say("ERROR: falló la generación de C."); return 0; }
+    char gen[PATH_MAX];
+    join(gen, g_root, "build/generated");
+    char *rm[] = { "rm", "-rf", gen, NULL };   /* desde cero: se compila todo, por si un .o quedó dañado */
+    if (run(rm)) { say("ERROR: no se pudo vaciar build/generated."); return 0; }
+    if (!emit_c()) { say("ERROR: falló la generación de C."); return 0; }
 
     say("[6/6] Compilando el port (varios minutos la primera vez)...");
     if (!fetch_zig() || !compile_game()) { say("ERROR: falló la compilación."); return 0; }   /* con un EBOOT ya descifrado, Zig no se bajó en el paso 3 */
@@ -1226,9 +1240,9 @@ static int play(void) {
     if (!file_exists(exe) || !file_exists(elf)) { say("El juego no está preparado: «divaex prepare <iso>»."); return 1; }
     mkdirs(data);
     settings_load(data);
-    if (sdk_changed()) {   /* una actualización trajo otro runtime u otra receta de enlace: solo se enlaza */
+    if (sdk_changed()) {   /* una actualización trajo otro runtime, otros hooks u otra receta de enlace */
         say("Actualizando el juego al runtime nuevo (unos segundos)...");
-        if (!fetch_zig() || !compile_game()) { say("ERROR: no se pudo volver a enlazar; prueba «divaex prepare <iso>»."); return 1; }
+        if (!fetch_zig() || (emit_changed() && !emit_c()) || !compile_game()) { say("ERROR: no se pudo volver a enlazar; prueba «divaex prepare <iso>»."); return 1; }
     }
     /* preparado con una versión que aún no lo bajaba.
      * shortcut: sin internet lo reintenta en cada arranque (unos segundos); recordar el fallo si molesta. */
@@ -1286,20 +1300,8 @@ static int export_android(const char *dest) {
     if (!file_exists(p) || !file_exists(q)) { say("ERROR: primero prepara el juego (divaex prepare <ISO>)."); return 0; }
     mkdirs(obj);
 
-    /* otras cabeceras del runtime: se compila todo de nuevo */
-    char inc_now[1024] = "", inc_was[1024] = "", inc_path[PATH_MAX];
-    join(inc_path, obj, "sdk_inc.txt");
-    stamp_dir("sdk/include/psprecomp", inc_now, sizeof inc_now);
-    FILE *fi = fopen(inc_path, "rb");
-    if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
-    if (!fi || strcmp(inc_now, inc_was)) {
-        DIR *od = opendir(obj);
-        for (struct dirent *e; od && (e = readdir(od));) {
-            const size_t l = strlen(e->d_name);
-            if (l > 2 && !strcmp(e->d_name + l - 2, ".o")) { join(p, obj, e->d_name); unlink(p); }
-        }
-        if (od) closedir(od);
-    }
+    if (emit_changed() && !emit_c()) { say("ERROR: falló la generación de C."); return 0; }   /* actualizado y aún sin jugar */
+    check_headers(obj, obj);
 
     static char *names[1024];
     int total = 0;
@@ -1315,7 +1317,6 @@ static int export_android(const char *dest) {
     say("Compilando el juego para Android (arm64): unos minutos la primera vez...");
     /* glibc o bionic da igual: el C del juego no llama a la biblioteca de C */
     if (!compile_dir(gen, obj, inc, "aarch64-linux-gnu.2.31", 1, names, total)) return 0;
-    if ((fi = fopen(inc_path, "wb"))) { fputs(inc_now, fi); fclose(fi); }
 
     /* el runtime de la APK, vacío: solo para que libdivagame.so lo pida (DT_NEEDED) */
     char stub_c[PATH_MAX], stub[PATH_MAX], lib_dir[PATH_MAX], so[PATH_MAX];
@@ -1346,27 +1347,30 @@ static int export_android(const char *dest) {
 
     say("  copiando los datos del juego (1,7 GB si es otro disco)...");
     char to[PATH_MAX];
-    join(p, g_root, "game/jp"); join(to, dest, "game/jp"); link_tree(p, to);
+    join(p, g_root, "game/jp"); join(to, dest, "game/jp");
+    if (!link_tree(p, to)) return 0;
     /* los idiomas incluidos (lang/<código>.txt, ~20 MB) y, de los de fans (~500 MB), solo el elegido */
     build_builtin_langs(1);   /* tras una actualización, sin haber jugado antes, seguirían los viejos */
     join(p, g_root, "game/data"); settings_load(p);
     join(p, g_root, "game/lang");
     DIR *ld = opendir(p);
-    for (struct dirent *e; ld && (e = readdir(ld));) {
+    int ok = 1;
+    for (struct dirent *e; ok && ld && (e = readdir(ld));) {
         char txt[PATH_MAX], from[PATH_MAX];
         if (e->d_name[0] == '.') continue;
         snprintf(txt, sizeof txt, "%s/lang/%s.txt", g_root, e->d_name);
         if (!file_exists(txt) && strcmp(e->d_name, g_settings.lang)) { say("  sin el idioma de fans %s", e->d_name); continue; }
         snprintf(from, sizeof from, "%s/game/lang/%s", g_root, e->d_name);
         snprintf(to, sizeof to, "%s/game/lang/%s", dest, e->d_name);
-        link_tree(from, to);
+        ok = link_tree(from, to);
     }
     if (ld) closedir(ld);
+    if (!ok) return 0;
     /* las partidas: copias, no enlaces, para no compartirlas con las del PC */
     join(p, g_root, "game/data"); join(to, dest, "game/data");
     char *cp[] = { "cp", "-r", "-T", p, to, NULL };
     mkdirs(to);
-    if (run(cp)) say("  (no se pudieron copiar las partidas)");
+    if (run(cp)) { say("  (no se pudieron copiar las partidas)"); return 0; }
 
     join(p, dest, "android.txt");
     FILE *t = fopen(p, "wb");

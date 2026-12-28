@@ -62,6 +62,15 @@ int main(void) {
     CHECK(lang_apply("00002002 = Tut\n", &L, ctl, sizeof ctl, 0x2000, NULL, 0, report, NULL) == 1);
     CHECK(ctl[1] == 1 && !memcmp(ctl + 2, "Tut", 3) && ctl[5] == 0);
 
+    /* ceros que no son relleno: un puntero lleva a 0x3006, y un lui + lw, a 0x3016 */
+    uint8_t ref[40] = "AA\0\0\0\0\0\0\x06\x30\0\0\0\0\0\0BB";
+    memcpy(ref + 24, "\0\0\x04\x3C\x16\x30\x87\x8C", 8);   /* lui a0,0; lw a3,0x3016(a0) */
+    memset(problems, 0, sizeof problems);
+    CHECK(lang_apply("00003000 = 1234567\n00003010 = 1234567\n", &L, ref, sizeof ref, 0x3000, NULL, 0, report, NULL) == 0);
+    CHECK(problems[LANG_TOO_LONG] == 2 && last_a == 7 && last_b == 6);
+    CHECK(lang_apply("00003000 = 123456\n00003010 = 123456\n", &L, ref, sizeof ref, 0x3000, NULL, 0, report, NULL) == 2);
+    CHECK(!memcmp(ref, "123456\0\0\x06\x30", 10) && !memcmp(ref + 16, "123456\0\0\0\0\x04", 11));
+
     /* letra sin byte */
     memset(problems, 0, sizeof problems);
     CHECK(lang_apply("00001000 = ü\n", &L, img, size, 0x1000, NULL, 0, report, NULL) == 0);

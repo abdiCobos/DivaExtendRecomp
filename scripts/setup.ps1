@@ -19,6 +19,9 @@ if (-not (Test-Path "$P\CMakeLists.txt")) {
     git -C $P -c user.name=DivaExtendRecomp -c user.email=setup@localhost am -q $patches
     if ($LASTEXITCODE -ne 0) { git -C $P am --abort; Write-Output "ERROR: los parches no se aplicaron"; exit 1 }
     Write-Output "psprecomp listo ($($patches.Count) parches aplicados)."
+} elseif ((git -C $P rev-list --count "$Base..HEAD") -ne @(Get-ChildItem "$R\patches\*.patch").Count) {
+    Write-Output "ERROR: psprecomp no lleva los mismos parches que patches\ (el repo cambió desde que lo descargaste). Borra la carpeta $P y ejecuta otra vez este script."
+    exit 1
 }
 
 & "$PSScriptRoot\build.ps1"

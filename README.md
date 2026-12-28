@@ -20,7 +20,7 @@
   <b>English</b> · <a href="README.es.md">Español</a>
 </p>
 
-Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native **Windows** program, playable in **Japanese, English, Mexican Spanish or Brazilian Portuguese**. Android and Linux are planned.
+Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native **Windows** program, playable in **Japanese, English, Mexican Spanish or Brazilian Portuguese**. There are also an experimental **Android** app and a **Linux** version in development.
 
 > **Status: playable on Windows, in testing.** Songs, menus, saves, DIVA Room, the shop, Edit mode and DLC work, at the original 30 FPS or an optional 60, even on an integrated GPU. The interface, the font and the pictures with text are translated into English, Mexican Spanish and Brazilian Portuguese. The launcher takes your ISO, downloads pspdecrypt and the Zig compiler from their official sites, and builds the game on your machine. Progress is logged in [`docs/progreso.md`](docs/progreso.md), in Spanish.
 
@@ -42,6 +42,11 @@ Requirements: Windows 10 or 11 (64-bit), a GPU with OpenGL 3.3 (an integrated on
 Keyboard: arrows = D-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Backspace = SELECT. Xbox, PlayStation (DS4/DualSense), Nintendo and other controllers work out of the box. Keys and buttons can be remapped in the launcher's **Controls** panel. The launcher itself works with a controller too (D-pad or stick to move, A/Cross to choose, B/Circle to go back, Start to play) or with the arrow keys and Enter. Hold Tab to skip logos and loading faster. F11 or Alt+Enter toggles fullscreen.
 
 **Linux (in development):** unpack `DivaExtendRecomp-<version>-linux.tar.gz`, run `./divaex prepare /path/to/your.iso` once in that folder (about 5 minutes) and then `./divaex`. It takes the same ISOs as Windows, fan translations included.
+
+**Android (experimental, Android 11 or later, arm64):** the game is prepared on a PC and then copied to the phone.
+1. Prepare the game on your PC and press **Android** in the launcher (on Linux, `./divaex export-android <folder>`).
+2. Copy the `DivaExtendRecomp` folder it makes (about 2 GB) to your phone's internal storage, next to `Download`.
+3. Install `DivaExtendRecomp-<version>-android.apk` from [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases) and allow **All files access** when it asks. During the game, Back opens the settings.
 
 **From Quiver Launcher:** if it says "This isn't a copy this game takes" about a fan-translated ISO, your ISO may still be fine: Quiver compares it with a list of hashes, while this port checks the game code inside. Choose "I've already set it up / I'll do it myself", open the game's folder from Quiver and prepare it as above (on Windows, with **Choose ISO** in the launcher). After that, Quiver's **Play** button works.
 

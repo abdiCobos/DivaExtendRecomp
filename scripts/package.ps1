@@ -27,14 +27,25 @@ if ($LASTEXITCODE -ne 0) { "ERROR: la compilación falló"; exit 1 }
 # El launcher ofrece Vulkan: sin sus cabeceras el juego se compila sin él, sin error.
 if (-not (Select-String -Quiet "PSPRECOMP_HAS_VULKAN" "$R\build\game\build.ninja")) { "ERROR: falta Vulkan (tools\sdl3-src, ver CMakeLists.txt)"; exit 1 }
 
+# De las cabeceras del runtime, solo las que incluye el C generado (y las que incluyen ellas): si una actualización
+# cambia alguna de las del paquete, el launcher compila el juego entero otra vez.
+$Inc = "$R\refs\Rhalekey_psprecomp-diva\include\psprecomp"
+$Heads = @(Select-String '^#include <psprecomp/(\w+\.h)>' "$R\build\generated\*.h", "$R\build\generated\*.c" | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique)
+for ($i = 0; $i -lt $Heads.Count; $i++) {
+    foreach ($m in Select-String '^#include "(\w+\.h)"' "$Inc\$($Heads[$i])") {
+        if ($Heads -notcontains $m.Matches[0].Groups[1].Value) { $Heads += $m.Matches[0].Groups[1].Value }
+    }
+}
+if (-not $Heads) { "ERROR: no hay C generado en build\generated (scripts\regen.ps1)"; exit 1 }
+
 $P = "$R\build\package\DivaExtendRecomp"
 if (Test-Path $P) { Remove-Item -Recurse -Force $P }
-New-Item -ItemType Directory "$P\bin", "$P\sdk\include", "$P\sdk\lib", "$P\sdk\host", "$P\licencias" | Out-Null
+New-Item -ItemType Directory "$P\bin", "$P\sdk\include\psprecomp", "$P\sdk\lib", "$P\sdk\host", "$P\licencias" | Out-Null
 
 Copy-Item "$R\build\game\diva_launcher.exe" "$P\DivaExtendRecomp.exe"
 Copy-Item "$R\build\game\psprecomp\tools\allegrexrecomp\allegrexrecomp.exe" "$P\bin\"
 Copy-Item (Get-ChildItem "$R\tools\xdelta3" -Recurse -Filter xdelta3.exe | Select-Object -First 1).FullName "$P\bin\"
-Copy-Item -Recurse "$R\refs\Rhalekey_psprecomp-diva\include\psprecomp" "$P\sdk\include\"
+$Heads | ForEach-Object { Copy-Item "$Inc\$_" "$P\sdk\include\psprecomp\" }
 Copy-Item "$R\build\game\psprecomp\libpsprecomp.a" "$P\sdk\lib\"
 $hostObj = Get-ChildItem "$R\build\game\CMakeFiles\diva_extend.dir\src\host\*.obj"
 if ($hostObj.Count -lt 5) { "ERROR: faltan los objetos del host en build\game ($($hostObj.Count) de 5)"; exit 1 }   # sin ellos el juego no enlaza en ningún PC
@@ -96,10 +107,10 @@ if (-not (Select-String -Quiet "PSPRECOMP_HAS_VULKAN" "$R\build\linux\build.ninj
 
 $L = "$R\build\package\DivaExtendRecomp-linux"
 if (Test-Path $L) { Remove-Item -Recurse -Force $L }
-New-Item -ItemType Directory "$L\bin", "$L\sdk\include", "$L\sdk\lib", "$L\licencias" | Out-Null
+New-Item -ItemType Directory "$L\bin", "$L\sdk\include\psprecomp", "$L\sdk\lib", "$L\licencias" | Out-Null
 Copy-Item "$R\build\linux\divaex" "$L\"
 Copy-Item "$R\build\linux\psprecomp\tools\allegrexrecomp\allegrexrecomp" "$L\bin\"
-Copy-Item -Recurse "$R\refs\Rhalekey_psprecomp-diva\include\psprecomp" "$L\sdk\include\"
+$Heads | ForEach-Object { Copy-Item "$Inc\$_" "$L\sdk\include\psprecomp\" }
 Copy-Item "$R\build\linux\psprecomp\libpsprecomp.a" "$L\sdk\lib\"
 # el host en un solo libhost.a: un .o suelto de una versión anterior descomprimida debajo no se enlaza
 & "$env:LOCALAPPDATA\DivaExtendRecomp\toolchain\Scripts\zar.cmd" rcs "$L\sdk\lib\libhost.a" (Get-ChildItem "$R\build\linux\$o\*.o").FullName

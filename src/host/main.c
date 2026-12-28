@@ -191,13 +191,23 @@ static void audio_sink(int slot, const int16_t *samples, uint32_t frames, int st
     audio_out_submit(slot, samples, frames, stereo, vl, vr);
 }
 
-/* La PSP dibuja sus propias pantallas al guardar; aquí no se dibujan, así que un mensaje lo dice.
- * shortcut: en español fijo; pasará a los textos traducibles cuando existan. */
+/* La PSP dibuja sus propias pantallas al guardar; aquí no se dibujan, así que un mensaje lo dice, en el idioma del
+ * launcher (DIVAEX_UI) o, sin él, en el del juego. */
 static void on_savedata_event(int event) {
-    const char *msg = event == PSP_SAVEDATA_SAVED ? "Partida guardada"
-                    : event == PSP_SAVEDATA_DELETED ? "Partida borrada"
-                    : event == PSP_SAVEDATA_FAILED ? "No se pudo guardar la partida"
-                    : event == PSP_SAVEDATA_UNREADABLE ? "No se pudo leer la partida" : NULL;
+    static const struct { const char *lang, *saved, *deleted, *failed, *unreadable; } MSG[] = {
+        { "es", "Partida guardada", "Partida borrada", "No se pudo guardar la partida", "No se pudo leer la partida" },
+        { "pt", "Jogo salvo", "Jogo salvo apagado", "Não foi possível salvar o jogo", "Não foi possível ler o jogo salvo" },
+        { "ja", "セーブしました", "セーブデータを削除しました", "セーブできませんでした", "セーブデータを読み込めませんでした" },
+        { "en", "Game saved", "Saved game deleted", "The game could not be saved", "The saved game could not be read" },
+    };
+    const char *l = getenv("DIVAEX_UI");
+    if (!l) l = g_settings.lang[0] ? g_settings.lang : "ja";
+    int i = 0;
+    while (i < 3 && strncmp(l, MSG[i].lang, 2)) i++;   /* cualquier otro, en inglés */
+    const char *msg = event == PSP_SAVEDATA_SAVED ? MSG[i].saved
+                    : event == PSP_SAVEDATA_DELETED ? MSG[i].deleted
+                    : event == PSP_SAVEDATA_FAILED ? MSG[i].failed
+                    : event == PSP_SAVEDATA_UNREADABLE ? MSG[i].unreadable : NULL;
     if (msg) psp_render_gl_show_message(msg);
 }
 
@@ -770,17 +780,6 @@ static int divaex_main(int argc, char **argv) {
         psp_render_gl_set_overlay(g_settings.show_fps ? (g_60fps ? 60 : 30) : 0);
         /* DIVAEX_TEXDUMP=<carpeta>: guarda cada textura como <huella>.png (para encontrar las que hay que traducir) */
         if (getenv("DIVAEX_TEXDUMP")) psp_render_gl_set_dump_dir(getenv("DIVAEX_TEXDUMP"));
-        {   /* texturas traducidas del idioma: <carpeta del EBOOT>\texturas\<huella>.rgba (las arma el launcher) */
-            static char dir[1024];
-            snprintf(dir, sizeof dir, "%s", argv[1]);
-            char *slash = strrchr(dir, '\\');
-            if (!slash) slash = strrchr(dir, '/');
-            if (slash && (size_t)(slash - dir) + 10 < sizeof dir) {
-                strcpy(slash + 1, "texturas");
-                struct stat st;
-                if (stat(dir, &st) == 0) psp_render_gl_set_language_dir(dir);
-            }
-        }
         /* Medido: con VSync los flips siguen sin bloquear (~0,07 ms) y el ritmo no cambia. */
         psp_render_gl_set_vsync(getenv("DIVAEX_VSYNC") ? strcmp(getenv("DIVAEX_VSYNC"), "0") != 0 : g_settings.vsync);
 #ifdef PSPRECOMP_HAS_D3D11

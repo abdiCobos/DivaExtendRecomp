@@ -16,28 +16,23 @@
 
 #define MAX_EDAT_BYTES (64u << 20)   /* el más grande conocido ronda los 20 MB */
 
+const wchar_t *(*dlc_lib_text)(const wchar_t *es);
+#define T(es) (dlc_lib_text ? dlc_lib_text(es) : (es))
+
 static wchar_t g_lib[MAX_PATH], g_act[MAX_PATH];
 static dlc_item g_it[DLC_LIB_MAX];
 static int g_n;
 
 /* ---- archivos ----------------------------------------------------------------- */
 
-static size_t handle_read(void *ctx, uint64_t at, void *buf, size_t n) {
-    LARGE_INTEGER o;
-    DWORD got = 0;
-    o.QuadPart = (LONGLONG)at;
-    if (!SetFilePointerEx((HANDLE)ctx, o, NULL, FILE_BEGIN) || !ReadFile((HANDLE)ctx, buf, (DWORD)n, &got, NULL)) return 0;
-    return got;
-}
-
 static int read_info(const wchar_t *path, dlc_info *d, uint64_t *size) {
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) return -1;
-    LARGE_INTEGER s = { 0 };
-    GetFileSizeEx(f, &s);
-    if (size) *size = (uint64_t)s.QuadPart;
-    const int r = (uint64_t)s.QuadPart <= MAX_EDAT_BYTES ? dlc_read(handle_read, f, d) : -1;
-    CloseHandle(f);
+    FILE *f = _wfopen(path, L"rb");
+    if (!f) return -1;
+    _fseeki64(f, 0, SEEK_END);
+    const uint64_t s = (uint64_t)_ftelli64(f);
+    if (size) *size = s;
+    const int r = s <= MAX_EDAT_BYTES ? dlc_read(f, d) : -1;
+    fclose(f);
     return r;
 }
 
@@ -132,10 +127,16 @@ static void scan_library(void) {
     FindClose(h);
 }
 
-/* Un archivo de la carpeta activa que no es de la biblioteca: se mueve a «Instalado antes» y se
- * vuelve a enlazar donde estaba (si su número está dentro del cupo; si no, el juego no lo lee). */
+/* Un archivo de la carpeta activa que no es de la biblioteca: se enlaza en «Instalado antes» y sigue
+ * donde estaba (si su número no está dentro del cupo, el juego no lo lee: se mueve). */
 static void adopt(const wchar_t *path, void *ctx) {
     int *adopted = (int *)ctx;
+    for (int i = 0; i < g_n; i++) {   /* un enlace nuestro: ya se comprobó al leer la biblioteca */
+        wchar_t act[MAX_PATH];
+        if (!g_it[i].enabled) continue;
+        active_path(g_it[i].category, g_it[i].number, act);
+        if (!_wcsicmp(act, path)) return;
+    }
     for (int i = 0; i < g_n; i++)
         if (same_file(path, g_it[i].path)) return;
     dlc_info d;
@@ -145,8 +146,8 @@ static void adopt(const wchar_t *path, void *ctx) {
     SHCreateDirectoryExW(NULL, dir, NULL);
     _snwprintf(dest, MAX_PATH, L"%s\\%c%03d.EDAT", dir, d.category, d.number);
     for (int k = 2; file_exists_w(dest) && k < 100; k++) _snwprintf(dest, MAX_PATH, L"%s\\%c%03d_%d.EDAT", dir, d.category, d.number, k);
-    if (!MoveFileW(path, dest)) return;
-    if (d.number < dlc_capacity(d.category)) CreateHardLinkW(path, dest, NULL);
+    /* en un disco sin enlaces duros (exFAT, FAT32) se queda como está: el juego lo lee de ahí */
+    if (d.number < dlc_capacity(d.category) ? !CreateHardLinkW(dest, path, NULL) : !MoveFileW(path, dest)) return;
     (*adopted)++;
 }
 
@@ -225,7 +226,7 @@ int dlc_lib_enable(int i, int on, wchar_t *msg, size_t msg_len) {
     if (!slot_free(g, n, num))
         for (num = 0; num < dlc_capacity(g_it[i].category) && !slot_free(g, n, num); num++) {}
     if (num >= dlc_capacity(g_it[i].category)) {
-        _snwprintf(msg, msg_len, L"No hay números libres en la carpeta %c (el juego lee %d): desactiva otro primero.",
+        _snwprintf(msg, msg_len, T(L"No hay números libres en la carpeta %c (el juego lee %d): desactiva otro primero."),
                    g_it[i].category, dlc_capacity(g_it[i].category));
         return -1;
     }
@@ -233,14 +234,14 @@ int dlc_lib_enable(int i, int on, wchar_t *msg, size_t msg_len) {
         dlc_item *it = &g_it[g[k]];
         wchar_t dir[MAX_PATH], a[MAX_PATH];
         if (it->number != num && renumber(it, num)) {
-            _snwprintf(msg, msg_len, L"No se pudo cambiar el número de %s.", it->name);
+            _snwprintf(msg, msg_len, T(L"No se pudo cambiar el número de %s."), it->name);
             return -1;
         }
         _snwprintf(dir, MAX_PATH, L"%s\\%c", g_act, it->category);
         SHCreateDirectoryExW(NULL, dir, NULL);
         active_path(it->category, num, a);
         if (!CreateHardLinkW(a, it->path, NULL)) {
-            _snwprintf(msg, msg_len, L"No se pudo activar %s (error %lu).", it->name, GetLastError());
+            _snwprintf(msg, msg_len, T(L"No se pudo activar %s (error %lu). Hace falta un disco NTFS: exFAT y FAT32 no admiten enlaces."), it->name, GetLastError());
             return -1;
         }
         it->enabled = 1;
@@ -279,14 +280,22 @@ static void copy_one(const wchar_t *src, void *vctx) {
     else c->invalid++;
 }
 
-/* Un .zip se abre con el tar.exe de Windows 10/11 (libarchive: no escribe fuera de la carpeta). */
+/* Un .zip se abre con el tar.exe de Windows 10/11 (libarchive: no escribe fuera de la carpeta). Le llega por su
+ * entrada estándar: no entiende las rutas con letras de fuera de la página de códigos de Windows (初音ミク.zip). */
 static int unzip(const wchar_t *zip, const wchar_t *dest) {
-    wchar_t sys[MAX_PATH], cmd[3 * MAX_PATH];
-    GetSystemDirectoryW(sys, MAX_PATH);
-    _snwprintf(cmd, 3 * MAX_PATH, L"\"%s\\tar.exe\" -xf \"%s\" -C \"%s\"", sys, zip, dest);
+    wchar_t cmd[MAX_PATH + 32];
+    cmd[0] = L'"';
+    GetSystemDirectoryW(cmd + 1, MAX_PATH);
+    wcscat(cmd, L"\\tar.exe\" -xf -");
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     STARTUPINFOW si = { sizeof si };
     PROCESS_INFORMATION pi;
-    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return -1;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = CreateFileW(zip, GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, NULL);
+    if (si.hStdInput == INVALID_HANDLE_VALUE) return -1;
+    const BOOL started = CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, dest, &si, &pi);
+    CloseHandle(si.hStdInput);
+    if (!started) return -1;
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
@@ -302,6 +311,7 @@ static void copy_zip(const wchar_t *zip, void *vctx) {
     del_tree(tmp, 0);
     SHCreateDirectoryExW(NULL, tmp, NULL);
     if (!unzip(zip, tmp)) walk(tmp, L".EDAT", copy_one, vctx);
+    else ((add_ctx *)vctx)->invalid++;
     del_tree(tmp, 0);
 }
 
@@ -310,7 +320,7 @@ int dlc_lib_add(const wchar_t *source, wchar_t *msg, size_t msg_len) {
     const size_t sl = wcslen(source);
     const int is_zip = sl > 4 && !_wcsicmp(source + sl - 4, L".zip");
     if (attr == INVALID_FILE_ATTRIBUTES || (!(attr & FILE_ATTRIBUTE_DIRECTORY) && !is_zip)) {
-        _snwprintf(msg, msg_len, L"Arrastra una carpeta o un .zip con archivos .EDAT.");
+        _snwprintf(msg, msg_len, T(L"Arrastra una carpeta o un .zip con archivos .EDAT."));
         return -1;
     }
     dlc_lib_scan();
@@ -336,7 +346,7 @@ int dlc_lib_add(const wchar_t *source, wchar_t *msg, size_t msg_len) {
         SHCreateDirectoryExW(NULL, tmp, NULL);
         if (unzip(source, tmp)) {
             del_tree(tmp, 0);
-            _snwprintf(msg, msg_len, L"No se pudo abrir el zip.");
+            _snwprintf(msg, msg_len, T(L"No se pudo abrir el zip. Descomprímelo tú y arrastra la carpeta."));
             return -1;
         }
         from = tmp;
@@ -348,15 +358,15 @@ int dlc_lib_add(const wchar_t *source, wchar_t *msg, size_t msg_len) {
     /* Activar lo nuevo que quepa. Una canción arrastra su audio (D) consigo, así que la pareja
      * llega ya activada y se cuenta una vez. */
     dlc_lib_scan();
-    int on = 0, full = 0;
-    wchar_t why[256] = L"";
+    int on = 0;
+    wchar_t why[256] = L" ";   /* tras el espacio, por qué no se activó algo */
     for (int i = 0; i < g_n; i++) {
         if (wcscmp(g_it[i].pack, pack_name) || g_it[i].enabled) continue;
-        if (dlc_lib_enable(i, 1, why, 256) == 0) on++;
-        else full++;
+        if (dlc_lib_enable(i, 1, why + 1, 254) == 0) on++;
     }
-    _snwprintf(msg, msg_len, L"«%s»: %d archivos nuevos, %d activados%s%s. Omitidos: %d repetidos, %d no válidos.",
-               pack_name, c.added, on, full ? L", " : L"", full ? L"algunos sin número libre" : L"", c.duplicates, c.invalid);
+    _snwprintf(msg, msg_len, T(L"«%s»: %d archivos nuevos, %d activados. Omitidos: %d repetidos, %d no válidos.%s"),
+               pack_name, c.added, on, c.duplicates, c.invalid, why);
+    msg[msg_len - 1] = 0;
     if (!c.added) del_tree(c.pack_dir, 0);
     return c.added;
 }

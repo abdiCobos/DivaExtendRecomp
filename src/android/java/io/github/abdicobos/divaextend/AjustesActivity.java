@@ -5,7 +5,6 @@ import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Insets;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Process;
@@ -39,12 +38,12 @@ public class AjustesActivity extends Activity {
         super.onCreate(state);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         setContentView(R.layout.ajustes);
-        if (Build.VERSION.SDK_INT >= 30)   /* desde Android 15 la pantalla llega bajo las barras y la cámara */
-            findViewById(R.id.raiz).setOnApplyWindowInsetsListener((v, all) -> {
-                Insets i = all.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                v.setPadding(i.left, i.top, i.right, i.bottom);
-                return WindowInsets.CONSUMED;
-            });
+        /* desde Android 15 la pantalla llega bajo las barras y la cámara */
+        findViewById(R.id.raiz).setOnApplyWindowInsetsListener((v, all) -> {
+            Insets i = all.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
 
         /* la misma carpeta que elige main.c */
         File root = new File(getFilesDir(), "game/jp").exists() ? getFilesDir()

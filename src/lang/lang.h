@@ -31,7 +31,7 @@ enum lang_problem {
     LANG_BAD_ADDRESS,    /* fuera de la imagen, o no es el comienzo de una frase (tras un cero o un byte < 0x20) */
     LANG_REPEATED,       /* la misma dirección dos veces */
     LANG_BAD_CHAR,       /* una letra sin byte: falta en letras.txt o en Shift-JIS */
-    LANG_TOO_LONG,       /* no cabe en el hueco de la original */
+    LANG_TOO_LONG,       /* no cabe en el hueco de la original, o pisaría un dato que el juego usa */
 };
 
 /* Un problema en la línea `line` (desde 1). `a` y `b` dependen del tipo: la letra en LANG_BAD_CHAR,

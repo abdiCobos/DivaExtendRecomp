@@ -1,8 +1,21 @@
 /* Prueba de src/dlc: CPK mínimos hechos aquí (cabecera + TOC + 00_attest + 01_name), con la
- * TOC al principio y al final del archivo. Con una carpeta como argumento, además lee cada
+ * TOC al principio y al final del archivo. En Windows, también la biblioteca del launcher
+ * (src/launcher/dlc_lib.c). Con una carpeta como argumento, además lee cada
  * .EDAT que haya debajo (datos locales, fuera de git) y cuenta cuántos son válidos.
  *
  *   test_dlc [carpeta]   -> código 0 si todo pasa */
+#ifdef _WIN32
+#define UNICODE
+#include <windows.h>
+static int g_no_links;   /* 1: como un disco exFAT o FAT32 */
+static BOOL link_file(const wchar_t *to, const wchar_t *from, SECURITY_ATTRIBUTES *sa) {
+    if (!g_no_links) return CreateHardLinkW(to, from, sa);
+    SetLastError(ERROR_INVALID_FUNCTION);
+    return FALSE;
+}
+#define CreateHardLinkW link_file
+#include "../launcher/dlc_lib.c"
+#endif
 #include "dlc.h"
 
 #include <stdio.h>
@@ -78,18 +91,22 @@ static void make_cpk(uint64_t toc, const char *attest, const char *name) {
     g_cpk_len = toc > 0x1800 ? toc + toc_size : 0x1800 + strlen(name);
 }
 
-static size_t mem_read(void *ctx, uint64_t at, void *buf, size_t n) {
-    (void)ctx;
-    if (at >= g_cpk_len) return 0;
-    if (n > g_cpk_len - at) n = (size_t)(g_cpk_len - at);
-    memcpy(buf, g_cpk + at, n);
-    return n;
+#define TMP "test_dlc.EDAT"
+static int read_cpk(dlc_info *d) {
+    FILE *f = fopen(TMP, "wb");
+    fwrite(g_cpk, 1, g_cpk_len, f);
+    fclose(f);
+    f = fopen(TMP, "rb");
+    const int r = dlc_read(f, d);
+    fclose(f);
+    remove(TMP);
+    return r;
 }
 
 static void synthetic(void) {
     dlc_info d;
     make_cpk(0x800, "C\r\n019", "Miku Cyber Nation  \r\n");
-    CHECK(dlc_read(mem_read, NULL, &d) == 0, "un CPK válido no se lee");
+    CHECK(read_cpk(&d) == 0, "un CPK válido no se lee");
     CHECK(d.category == 'C' && d.number == 19, "leído %c/%03d en vez de C/019", d.category, d.number);
     CHECK(!strcmp(d.name, "Miku Cyber Nation"), "nombre «%s»", d.name);
     CHECK(d.number_at == 0x1003, "dígitos en 0x%llX", (unsigned long long)d.number_at);
@@ -97,31 +114,53 @@ static void synthetic(void) {
     char digits[3];
     CHECK(dlc_digits('C', 40, digits) == 0, "C/040 no cabe");
     memcpy(g_cpk + d.number_at, digits, 3);
-    CHECK(dlc_read(mem_read, NULL, &d) == 0 && d.number == 40, "tras renumerar se lee %d", d.number);
+    CHECK(read_cpk(&d) == 0 && d.number == 40, "tras renumerar se lee %d", d.number);
     CHECK(dlc_digits('C', 51, digits) == -1, "C solo tiene 51 números (000–050)");
     CHECK(dlc_capacity('B') == 25 && dlc_capacity('E') == 26 && dlc_capacity('M') == 0, "cupos");
 
     /* La TOC al final del archivo (así viene un .EDAT de 13 MB del paquete de la comunidad). */
     make_cpk(0x3000, "D\r\n011", "Edit song");
-    CHECK(dlc_read(mem_read, NULL, &d) == 0 && d.category == 'D' && d.number == 11, "TOC al final no se lee");
+    CHECK(read_cpk(&d) == 0 && d.category == 'D' && d.number == 11, "TOC al final no se lee");
 
     make_cpk(0x800, "X\r\n001", "x");
-    CHECK(dlc_read(mem_read, NULL, &d) == -1, "categoría X aceptada");
+    CHECK(read_cpk(&d) == -1, "categoría X aceptada");
     make_cpk(0x800, "B\r\n0a1", "x");
-    CHECK(dlc_read(mem_read, NULL, &d) == -1, "número no decimal aceptado");
+    CHECK(read_cpk(&d) == -1, "número no decimal aceptado");
     make_cpk(0x800, "B\r\n001", "x");
     g_cpk_len = 0x900;
-    CHECK(dlc_read(mem_read, NULL, &d) == -1, "archivo cortado aceptado");
+    CHECK(read_cpk(&d) == -1, "archivo cortado aceptado");
     make_cpk(0x800, "B\r\n001", "x");
     memcpy(g_cpk, "NPD\0", 4);
-    CHECK(dlc_read(mem_read, NULL, &d) == -1, "un EDAT cifrado (NPD) no es un CPK");
+    CHECK(read_cpk(&d) == -1, "un EDAT cifrado (NPD) no es un CPK");
 }
 
 #ifdef _WIN32
-#include <windows.h>
-static size_t file_read(void *ctx, uint64_t at, void *buf, size_t n) {
-    FILE *f = (FILE *)ctx;
-    return _fseeki64(f, (long long)at, SEEK_SET) ? 0 : fread(buf, 1, n, f);
+/* El panel del launcher no puede sacar un DLC de donde el juego lo lee, tampoco en un disco sin enlaces duros. */
+static void library(void) {
+    wchar_t root[MAX_PATH], act[MAX_PATH], dir[MAX_PATH], msg[320] = L"";
+    GetFullPathNameW(L"test_dlc_lib", MAX_PATH, root, NULL);
+    del_tree(root, 0);
+    dlc_lib_init(root);
+    active_path('C', 19, act);
+    wcscpy(dir, act);
+    *wcsrchr(dir, L'\\') = 0;
+    SHCreateDirectoryExW(NULL, dir, NULL);
+    make_cpk(0x800, "C\r\n019", "Miku Cyber Nation");
+    FILE *f = _wfopen(act, L"wb");
+    fwrite(g_cpk, 1, g_cpk_len, f);
+    fclose(f);
+
+    g_no_links = 1;
+    CHECK(dlc_lib_scan() == 0 && file_exists_w(act), "sin enlaces, abrir el panel se lleva el DLC");
+    g_no_links = 0;
+    CHECK(dlc_lib_scan() == 1 && g_it[0].enabled && file_exists_w(act), "no se adopta");
+    CHECK(dlc_lib_scan() == 1, "se adopta dos veces");
+    CHECK(dlc_lib_enable(0, 0, msg, 320) == 0 && !file_exists_w(act), "no se desactiva");
+    g_no_links = 1;
+    CHECK(dlc_lib_enable(0, 1, msg, 320) == -1 && wcsstr(msg, L"NTFS"), "sin enlaces no dice qué hace falta");
+    g_no_links = 0;
+    CHECK(dlc_lib_enable(0, 1, msg, 320) == 0 && file_exists_w(act), "no se activa");
+    del_tree(root, 0);
 }
 
 static int g_valid, g_total;
@@ -142,7 +181,7 @@ static void scan(const char *dir) {
         if (!f) continue;
         dlc_info d;
         g_total++;
-        if (dlc_read(file_read, f, &d) == 0) g_valid++;
+        if (dlc_read(f, &d) == 0) g_valid++;
         else printf("  no válido: %s\n", p);
         fclose(f);
     } while (FindNextFileA(h, &fd));
@@ -153,6 +192,7 @@ static void scan(const char *dir) {
 int main(int argc, char **argv) {
     synthetic();
 #ifdef _WIN32
+    library();
     if (argc > 1) { scan(argv[1]); printf("%d de %d .EDAT válidos en %s\n", g_valid, g_total, argv[1]); }
 #endif
     printf(failures ? "dlc: %d fallo(s)\n" : "dlc: todo bien\n", failures);

@@ -8,11 +8,8 @@
 #ifndef DIVAEX_DLC_H
 #define DIVAEX_DLC_H
 
-#include <stddef.h>
 #include <stdint.h>
-
-/* Lee n bytes desde la posición at del archivo; devuelve cuántos leyó. */
-typedef size_t (*dlc_reader)(void *ctx, uint64_t at, void *buf, size_t n);
+#include <stdio.h>
 
 typedef struct {
     char category;        /* 'A'..'L' (B canciones, C módulos, D audio de canciones, E–H cuarto) */
@@ -21,9 +18,8 @@ typedef struct {
     uint64_t number_at;   /* posición de sus 3 dígitos en el archivo, para renumerarlo */
 } dlc_info;
 
-/* Lee la información de un .EDAT. Devuelve 0 si es un CPK con un 00_attest válido; -1 si no.
- * La tabla del CPK puede estar al final del archivo: por eso lee con `read`, no de un búfer. */
-int dlc_read(dlc_reader read, void *ctx, dlc_info *out);
+/* Lee la información de un .EDAT. Devuelve 0 si es un CPK con un 00_attest válido; -1 si no. */
+int dlc_read(FILE *f, dlc_info *out);
 
 /* Cuántos números revisa el juego en esa carpeta (tabla del EBOOT en 0x08C03F46); 0 si no existe. */
 int dlc_capacity(char category);

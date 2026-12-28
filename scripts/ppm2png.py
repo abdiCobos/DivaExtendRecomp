@@ -13,7 +13,8 @@ def ppm_to_png(path: str) -> str:
     parts = data.split(maxsplit=4)
     if parts[0] != b"P6":
         raise ValueError(f"{path}: no es P6")
-    w, h, pixels = int(parts[1]), int(parts[2]), parts[4]
+    w, h = int(parts[1]), int(parts[2])
+    pixels = data[-w * h * 3:]   # parts[4] pierde los primeros bytes si parecen espacios (0x20, 0x0A...)
     raw = b"".join(b"\0" + pixels[y * w * 3:(y + 1) * w * 3] for y in range(h))
 
     def chunk(tag: bytes, body: bytes) -> bytes:

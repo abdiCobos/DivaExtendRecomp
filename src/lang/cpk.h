@@ -21,7 +21,7 @@ typedef struct {
 typedef struct {
     uint64_t offset;      /* en el archivo */
     uint32_t size, extract;
-    uint32_t at[3];       /* dónde están FileOffset, FileSize y ExtractSize dentro de la tabla */
+    uint32_t at[3];       /* dónde están FileOffset, FileSize y ExtractSize en su fila; 0: es constante y no se puede cambiar */
     uint8_t type[3];
 } cpk_entry;
 

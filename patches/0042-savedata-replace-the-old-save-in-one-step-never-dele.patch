@@ -1,0 +1,78 @@
+From 75f9dde5d1c8179e675084323a2f0b8da23126e4 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 01:17:54 -0700
+Subject: [PATCH] savedata: replace the old save in one step, never deleting it
+ first
+
+write_file removed the old file and then renamed the new one over it. If the
+rename failed (an antivirus, a backup program or the search indexer holding
+the .tmp open), the save was gone. MoveFileExA with MOVEFILE_REPLACE_EXISTING
+does both in one step, and leaves the old file alone when it cannot; elsewhere
+port.h maps it to rename, which already replaces.
+
+Test: a list save with its .tmp held open must fail and keep the old data.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/hle/savedata.c |  7 ++++---
+ tests/test_hle.c   | 12 ++++++++++++
+ 2 files changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/src/hle/savedata.c b/src/hle/savedata.c
+index 680df3a..086ffdb 100644
+--- a/src/hle/savedata.c
++++ b/src/hle/savedata.c
+@@ -12,6 +12,7 @@
+  */
+ 
+ #include "psprecomp/hle.h"
++#include "psprecomp/port.h"
+ #include "savedata.h"
+ 
+ #include <stdio.h>
+@@ -105,7 +106,8 @@ static void make_dirs(const char *path) {
+     make_dir(partial);
+ }
+ 
+-/* Written to the side and moved over, so a crash mid-save keeps the old file. */
++/* Written to the side and moved over in one step, never deleting the old file first: a crash
++ * mid-save, or another program holding the new file open, keeps the old one. */
+ static int write_file(const char *dir, const char *name, uint32_t addr, uint32_t size) {
+     char path[1200], tmp[1210];
+     snprintf(path, sizeof path, "%s/%s", dir, name);
+@@ -117,8 +119,7 @@ static int write_file(const char *dir, const char *name, uint32_t addr, uint32_t
+     if (!f) return -1;
+     const int ok = (!size || fwrite(src, 1, size, f) == size);
+     if (fclose(f) != 0 || !ok) { remove(tmp); return -1; }
+-    remove(path);
+-    return rename(tmp, path) == 0 ? 0 : -1;
++    return MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+ }
+ 
+ /* Returns the bytes read into guest memory, or -1 if there is no such file. */
+diff --git a/tests/test_hle.c b/tests/test_hle.c
+index 22f6788..69aaf9d 100644
+--- a/tests/test_hle.c
++++ b/tests/test_hle.c
+@@ -1055,6 +1055,18 @@ static void test_savedata(void) {
+     CHECK(savedata_request(PARAM, 4) == NO_DATA, "a list load with no saves reports no data");
+     CHECK(savedata_request(PARAM, 5) == 0, "a list save succeeds");
+ 
++#ifdef _WIN32
++    /* Another program with the new file open, as an antivirus or a backup may have it: the save
++     * fails, and the one before it is still there for the checks that follow. */
++    char held[1200];
++    psp_io_host_path("ms0:/PSP/SAVEDATA/TESTGAMESLOT0/DATA.BIN.tmp", held, sizeof held);
++    FILE *other = fopen(held, "wb");
++    CHECK(other != NULL, "%s opens", held);
++    psp_write32(DATA, 0xBAD0BAD0u);
++    CHECK(savedata_request(PARAM, 5) != 0, "a save that cannot take the old one's place fails");
++    if (other) fclose(other);
++#endif
++
+     psp_write32(DATA, 0);
+     psp_write32(DATA + 4, 0);
+     psp_write32(PARAM + 0x7C, 0);
+-- 
+2.53.0.windows.1
+

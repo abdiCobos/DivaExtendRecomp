@@ -131,7 +131,7 @@ typedef struct {
     const char *dir, *file;
     uint64_t offset;
     uint32_t size, extract, at[3];
-    uint8_t type[3], have;
+    uint8_t type[3];
 } row_ctx;
 
 static int row_col(void *ctx, const char *name, int type, uint32_t at, int in_row) {
@@ -140,7 +140,7 @@ static int row_col(void *ctx, const char *name, int type, uint32_t at, int in_ro
     if (type == T_STRING && !strcmp(name, "DirName")) r->dir = utf_str(r->u, be32(r->u->b + at));
     if (type == T_STRING && !strcmp(name, "FileName")) r->file = utf_str(r->u, be32(r->u->b + at));
     for (int i = 0; i < 3; i++)
-        if (!strcmp(name, want[i]) && in_row) { r->at[i] = at; r->type[i] = (uint8_t)type; r->have |= 1 << i; }
+        if (!strcmp(name, want[i]) && in_row) { r->at[i] = at; r->type[i] = (uint8_t)type; }
     if (!strcmp(name, "FileOffset")) r->offset = utf_num(r->u, type, at);
     if (!strcmp(name, "FileSize")) r->size = (uint32_t)utf_num(r->u, type, at);
     if (!strcmp(name, "ExtractSize")) r->extract = (uint32_t)utf_num(r->u, type, at);
@@ -151,12 +151,11 @@ int cpk_find(const cpk *c, const char *name, cpk_entry *e) {
     utf u;
     if (!c->toc || !utf_parse(c->toc, c->toc_len, &u)) return 0;
     for (uint32_t i = 0; i < u.nrows; i++) {
-        row_ctx r = { &u, "", "", 0, 0, 0, { 0 }, { 0 }, 0 };
+        row_ctx r = { &u, "", "", 0, 0, 0, { 0 }, { 0 } };
         utf_row(&u, i, row_col, &r);
         char full[512];
         snprintf(full, sizeof full, "%s%s%s", r.dir, *r.dir ? "/" : "", r.file);
         if (strcmp(full, name) && strcmp(r.file, name)) continue;
-        if (r.have != 7) return 0;   /* hace falta que los tres valores estén en la fila para poder cambiarlos */
         e->offset = c->base + r.offset;
         e->size = r.size;
         e->extract = r.extract ? r.extract : r.size;
@@ -188,7 +187,7 @@ int cpk_write_overlay(FILE *f, cpk *c, int n, const char *const name[], uint8_t 
         cpk_entry e;
         const uint64_t off = (end + c->align - 1) / c->align * c->align,
                        next = (off + len[i] + c->align - 1) / c->align * c->align;
-        uint8_t *t = cpk_find(c, name[i], &e) ? realloc(tail, (size_t)(next - size)) : NULL;
+        uint8_t *t = cpk_find(c, name[i], &e) && e.at[0] && e.at[1] && e.at[2] ? realloc(tail, (size_t)(next - size)) : NULL;
         if (!t) { free(tail); return 0; }
         tail = t;
         memset(tail + (end - size), 0, (size_t)(next - end));

@@ -1,0 +1,56 @@
+From 7641935a35e23da1d6f5cc73d72ef5beb9c6ccdf Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 01:29:50 -0700
+Subject: [PATCH] allegrexrecomp: take away the units a longer emission left
+
+Every .c in the output folder is compiled and linked, so a unit past the last
+one written, left by an earlier run that found more functions, would define its
+functions a second time.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ tests/test_emit.c           | 6 +++++-
+ tools/allegrexrecomp/emit.c | 6 ++++++
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/tests/test_emit.c b/tests/test_emit.c
+index ee4bc92..5963756 100644
+--- a/tests/test_emit.c
++++ b/tests/test_emit.c
+@@ -1130,11 +1130,15 @@ int main(void) {
+     CHECK(a_emit(&an, &o) == 0, "re-emitting unchanged output rewrites nothing");
+     set_writable("./t_emit_funcs_000.c");
+ 
+-    /* ...and it must still rewrite one whose contents drifted. */
++    /* ...and it must still rewrite one whose contents drifted, and take away
++     * the units a longer emission left: every .c in the folder is linked. */
+     {
+         FILE *f = fopen("./t_emit_funcs_000.c", "wb");
+         if (f) { fputs("/* clobbered */\n", f); fclose(f); }
++        f = fopen("./t_emit_funcs_001.c", "wb");
++        if (f) fclose(f);
+         CHECK(a_emit(&an, &o) == 0, "re-emitting over a changed file succeeds");
++        CHECK(remove("./t_emit_funcs_001.c") != 0, "a unit left from before is gone");
+         src = slurp("./t_emit_funcs_000.c", NULL);
+         CHECK(src && strstr(src, "void psp_func_08804000(void)") != NULL,
+               "a changed unit is written back");
+diff --git a/tools/allegrexrecomp/emit.c b/tools/allegrexrecomp/emit.c
+index 4ce2fdd..790df9b 100644
+--- a/tools/allegrexrecomp/emit.c
++++ b/tools/allegrexrecomp/emit.c
+@@ -1523,6 +1523,12 @@ int a_emit(const a_analysis *an, const emit_opts *o) {
+         COMMIT();
+     }
+ 
++    /* Units a longer emission left past the last one would be linked again. */
++    for (u = nunits; ; u++) {
++        snprintf(of.path, sizeof of.path, "%s/%s_funcs_%03d.c", o->outdir, o->prefix, u);
++        if (remove(of.path) != 0) break;
++    }
++
+     /* Registration, last: it registers the interior labels emission actually
+      * produced a thunk for (c.entries). The header already declares them; the
+      * repeat here keeps this file's dependency on its own list explicit. */
+-- 
+2.53.0.windows.1
+

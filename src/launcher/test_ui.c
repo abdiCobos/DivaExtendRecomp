@@ -1,6 +1,6 @@
 /* Cada traducción de la interfaz conserva los %s, %d... y los saltos de línea de su clave
  * (uno de más o de menos rompe el printf), y japonés y portugués traducen todas las claves.
- * Además, cada mensaje de divaex.c y de settings.c está en la tabla y pasa por T() o say().
+ * Además, cada mensaje de divaex.c, settings.c, launcher.c y dlc_lib.c está en la tabla y pasa por T(), say() o logf_().
  * Uso: test_ui <carpeta src> */
 #include "ui_textos.h"
 #include <ctype.h>
@@ -47,16 +47,13 @@ static char *leer(const char *src, const char *nombre) {
 }
 static void mensaje(const char *s, int traducido) {
     char clave[4200];
-    if (traducido) {
-        g_mensajes++;
-        snprintf(clave, sizeof clave, "{ L\"%s\",", s);
-        if (!strstr(g_tabla, clave)) { fprintf(stderr, "falta en ui_textos.h: «%s»\n", s); g_mal++; }
-        return;
-    }
+    snprintf(clave, sizeof clave, "{ L\"%s\",", s);
+    g_mensajes += traducido;
+    if (traducido && strstr(g_tabla, clave)) return;
     for (const char *c = s; *c; c++) {   /* sin traducir solo vale lo que no lleva palabras («%s (%u KB)\n») */
         if (*c == '%') { while (c[1] && !strchr("sdcuxX%", *++c)) ; }
         else if (*c == '\\' && c[1]) c++;
-        else if (islower((unsigned char)*c)) { fprintf(stderr, "sin T() ni say(): «%s»\n", s); g_mal++; return; }
+        else if (islower((unsigned char)*c)) { fprintf(stderr, traducido ? "falta en ui_textos.h: «%s»\n" : "sin T() ni say(): «%s»\n", s); g_mal++; return; }
     }
 }
 static int palabra(const char *ini, const char *p, const char *w) {   /* w en p, y no como final de otro nombre */
@@ -78,7 +75,7 @@ static const char *llamada(const char *p, int traducido) {
             if (!*p) break;
             continue;
         }
-        if (isspace((unsigned char)*p)) continue;
+        if (isspace((unsigned char)*p) || (*p == 'L' && p[1] == '"')) continue;
         if (hay) { s[n] = 0; mensaje(s, traducido); n = 0; hay = 0; }
         if (*p == ')') return p;
         if (*p == ',') traducido = 0;   /* say() traduce el formato, no lo que va dentro */
@@ -95,6 +92,7 @@ static void revisar(const char *src, const char *nombre) {
     for (const char *p = b; *p; p++) {
         if (palabra(b, p, "say(")) p = llamada(p + 4, 1);
         else if (palabra(b, p, "T(")) p = llamada(p + 2, 1);
+        else if (palabra(b, p, "logf_(")) p = llamada(p + 6, 1);
         else if (palabra(b, p, "printf(")) p = llamada(p + 7, 0);
         else if (palabra(b, p, "fprintf(stderr")) p = llamada(p + 14, 0);
         if (!*p) break;
@@ -108,9 +106,11 @@ int main(int argc, char **argv) {
     g_tabla = leer(argv[1], "launcher/ui_textos.h");
     revisar(argv[1], "launcher/divaex.c");
     revisar(argv[1], "host/settings.c");
+    revisar(argv[1], "launcher/launcher.c");
+    revisar(argv[1], "launcher/dlc_lib.c");
     const int mal = g_mal + check("en", UI_EN, sizeof UI_EN / sizeof UI_EN[0])
                   + check("ja", UI_JA, sizeof UI_JA / sizeof UI_JA[0])
                   + check("pt", UI_PT, sizeof UI_PT / sizeof UI_PT[0]);
-    if (!mal) printf("ui: %zu textos en 3 idiomas, formatos OK; %d mensajes de divaex, todos traducidos\n", sizeof UI_EN / sizeof UI_EN[0], g_mensajes);
+    if (!mal) printf("ui: %zu textos en 3 idiomas, formatos OK; %d mensajes en el código, todos traducidos\n", sizeof UI_EN / sizeof UI_EN[0], g_mensajes);
     return mal != 0;
 }

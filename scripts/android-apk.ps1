@@ -30,7 +30,7 @@ Copy-Item "$R\assets\icono.png" "$out\res\mipmap-xxxhdpi\ic_launcher.png"
 & "$bt\aapt2.exe" compile --dir "$out\res" -o "$out\res.zip"
 if ($LASTEXITCODE) { throw "aapt2 compile" }
 & "$bt\aapt2.exe" link -o "$out\base.apk" "$out\res.zip" --manifest "$R\src\android\AndroidManifest.xml" -I $jar --java "$out\gen" `
-    --min-sdk-version 29 --target-sdk-version 35 --version-code $code --version-name $Version $(if (-not $Keystore) { "--debug-mode" })
+    --min-sdk-version 30 --target-sdk-version 35 --version-code $code --version-name $Version $(if (-not $Keystore) { "--debug-mode" })
 if ($LASTEXITCODE) { throw "aapt2" }
 
 $java = @(Get-ChildItem -Recurse "$sdl\android-project\app\src\main\java", "$R\src\android\java", "$out\gen" -Filter *.java | ForEach-Object FullName)
@@ -41,7 +41,7 @@ if ($LASTEXITCODE) { throw "javac de la prueba" }
 & java -ea -classpath "$out\classes;$out\test" io.github.abdicobos.divaextend.PruebaAjustesIni
 if ($LASTEXITCODE) { throw "PruebaAjustesIni" }
 $classes = @(Get-ChildItem -Recurse "$out\classes" -Filter *.class | ForEach-Object FullName)
-& "$bt\d8.bat" --release --min-api 29 --lib $jar --output $out @classes
+& "$bt\d8.bat" --release --min-api 30 --lib $jar --output $out @classes
 if ($LASTEXITCODE) { throw "d8" }
 
 Copy-Item "$R\build\android-sdl3\libSDL3.so", "$R\build\android\libdivart.so" "$out\lib\arm64-v8a"

@@ -527,7 +527,7 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 
 **«POINT» → «PTS»:** no es una pieza propia, sino parte de la franja de la cabecera, y el marcador de puntos se dibuja justo a su derecha y tapaba la «S» de «PUNTOS».
 
-**Texturas por idioma:** `main.c` activa `psp_render_gl_set_language_dir(<carpeta del EBOOT>\texturas)` si existe. Así se podrán sustituir texturas que no salen de ningún archivo localizable (`<huella>.rgba`); de momento no hizo falta.
+**Texturas por idioma:** el motor puede sustituir texturas que no salen de ningún archivo localizable (`psp_render_gl_set_language_dir`, `<huella>.rgba`). No hizo falta: `main.c` lo activaba y ya no (2026-12-28).
 
 **Pendiente (duda del usuario, sin prioridad):** las canciones del contenido extra (DLC de 2nd) muestran la miniatura gris predeterminada. Falta ver si el `.EDAT` trae miniatura y si el port la carga.
 
@@ -1688,3 +1688,56 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **Ahora:** `lang.ini` guarda la fecha del programa que lo armó y se rehace si no es la misma, sin mirar cuál es mayor. Un `lang.ini` de la 0.10.10, sin esa línea, también se rehace.
 - **`divaex export-android`** rehace los idiomas antes de copiarlos; antes solo lo hacía al jugar.
 - **Probado** en Windows (`--lang-update`) y en WSL (`divaex play` con un juego simulado): se rehacen con un programa más viejo que los idiomas y no se rehacen al repetir. Sin probar: la exportación para Android en Linux y la actualización completa desde la 0.10.10.
+
+## 2026-12-28: arreglos para la 0.11.1
+
+- **Botones de los resultados:** el resaltado lleva su texto aparte, en azul oscuro (`rslt_head_*` de `menu_result.png`), y seguía en inglés encima del traducido. Ahora se redibuja en español y portugués, justo sobre el blanco de `result_win_nm.png`. «OBJ. AYUDA» e «ITEM AJUDA» no cabían y se estrechaban hasta no leerse: ahora dicen «OBJETO» e «ITEM», como en la lista de canciones.
+- **Resultados con pantalla ancha** (parche `0041`): los números, las estrellas y la dificultad salían a los lados del panel hasta que aparecía la calificación (unos 8 s con la cuenta entera). El renderizador solo tomaba el panel por una ventana al ver esa palabra; ahora le basta el panel (512×256, de casi toda la pantalla).
+- **Chispas de los menús con un cuadro negro** (parche `0041`), vistas en el Redmi y no en el PC. Son lo único del menú que se dibuja con dos factores fijos (`FIX` y `FIX`, los dos `FFFFFF`), y en el teléfono el fondo desaparecía, como si el segundo fuera 0. Con `FFFFFF` se pide ahora `GL_ONE`, que es lo mismo sin el color constante. `DIVAEX_TRACE_MS` escribe también esos factores.
+- **Frases que pisan datos del juego:** `lang_apply` contaba como hueco libre todos los ceros tras la frase, y algunos son datos que valen 0. Ahora mira antes qué direcciones usa el juego (punteros y `lui` + `addiu`/`lw`/`sw`), corta ahí el hueco y avisa con el mismo «no cabe». Tarda unos 8 ms. Encontró una frase en español y otra en portugués que cambiaban un poco una constante (`08BF601C`); están acortadas.
+- **Probado en Windows:** los resultados de una canción acabada y de una perdida, en español con OpenGL y pantalla ancha y en portugués con Vulkan y pantalla normal, con los tres botones resaltados; las chispas, iguales con OpenGL, Vulkan y Direct3D 11. Las 10 pruebas en Windows y las de idiomas en Linux (WSL). Los 41 parches, aplicados desde cero, dan el motor en uso.
+- **Sin probar:** el teléfono. La causa de las chispas sale de comparar los dibujos, no de medirla en el Redmi, así que falta ver ahí si se fue el cuadro negro.
+
+### Auditoría del código (también en la 0.11.1)
+
+Revisión de todo el repositorio: 20 fallos, todos arreglados.
+
+**Datos del usuario**
+- **Guardar podía perder la partida** (parche `0042`): se borraba la vieja y después se ponía la nueva. Si un antivirus o una copia de seguridad tenía abierto el archivo, se perdían las dos. Ahora se cambia en un solo paso, y si no se puede, queda la vieja.
+- **DLC en discos sin enlaces duros** (exFAT, FAT32): el panel movía los `.EDAT` instalados a mano a la biblioteca y no podía devolverlos. Ahora se quedan donde están y el aviso dice que hace falta NTFS.
+- **La exportación para Android decía «Listo» con archivos cortados o viejos:** si el archivo ya existía, no se miraba. Ahora se compara tamaño y fecha, y un archivo que no se puede copiar es un error. Igual en `divaex`.
+
+**Instalar y actualizar**
+- **Carpetas con letras de otro idioma** (`C:\初音ミク`): ni el launcher ni el juego funcionaban ahí. `src/recursos/utf8.manifest` pone sus rutas en UTF-8 (Windows 10 1903 y después), y a `allegrexrecomp`, `pspdecrypt` y `tar`, que no lo llevan, se les pasan rutas relativas.
+- **Actualizar compilaba el juego entero sin hacer falta:** el paquete llevaba las 13 cabeceras del runtime y contaba el cambio de cualquiera. `package.ps1` mete solo las 7 que incluye el C generado, y el launcher las compara una a una.
+- **Una actualización que cambiara `hooks.txt` o `allegrexrecomp` no llegaba al juego:** pedía pulsar «Preparar juego», sin decirlo. Ahora JUGAR genera el C otra vez (7 s) y compila solo lo que cambia. `allegrexrecomp` quita los archivos que sobran de una pasada anterior más larga (parche `0043`).
+- **Una ISO soltada en la ventana sin haber preparado el juego** se tomaba por una traducción. Ahora es la ISO del juego.
+- **Sobre una ISO ya traducida**, el launcher ofrecía los idiomas incluidos y luego los quitaba. Ya no los ofrece.
+- **Acentos como kana sin arreglo:** si fallaba la fuente al armar un idioma, se daba por hecho y no se volvía a intentar.
+- **`setup.ps1`** avisa si el motor descargado no lleva los parches del repo, y `build.ps1` pide el mismo Zig que descarga el launcher.
+
+**Android:** la APK pide **Android 11**. En el 10 se cerraba al abrirla: el permiso «Acceso a todos los archivos» no existe ahí.
+
+**Más ligero**
+- **Launcher en reposo:** pintaba la ventana entera 30 veces por segundo (5,8 % de un núcleo). Ahora solo si algo cambia (0,2 %).
+- **Panel de DLC:** abría cada archivo dos veces; con 397 elementos, de 1,8 s a 0,3 s.
+- **Al abrir** ya no recorre `tools` (los miles de archivos de Zig) buscando restos de una actualización.
+
+**Textos y código**
+- Los avisos del guardado salen en el idioma del launcher (`DIVAEX_UI`), no siempre en español.
+- Tres errores del launcher sin traducir. `test_ui` revisa ahora también `launcher.c` y `dlc_lib.c`.
+- Los README decían que Android y Linux vendrían después; ahora llevan los pasos para Android.
+- `ppm2png.py` perdía píxeles si la imagen empezaba con bytes que parecen espacios.
+- Fuera código repetido: `dlc.c` lee los `.EDAT` con `cpk.c`, un solo lector de archivos por programa y un solo inicio para los trabajos largos del launcher.
+- Pruebas nuevas: guardado con el archivo ocupado, restos de `allegrexrecomp`, biblioteca de DLC sin enlaces duros y copia para Android (`test_divaex`).
+
+**Probado** (paquete 0.11.1 de prueba, sin publicar)
+- Pruebas automáticas: 10 en Windows, 21 del motor y 11 en Linux (WSL). Los 43 parches, sobre un clon limpio, dan el motor en uso.
+- **Actualizar desde la 0.11.0 preparada:** 7,6 s y ningún archivo recompilado; la segunda vez no hace nada. Con un hook más se recompila un archivo (8,7 s). Con una cabecera distinta se compila todo, y si se corta sigue donde iba.
+- **En una carpeta `初音ミク`:** preparar desde cero, idioma de fans (`.xdelta`), DLC con un zip de nombre japonés, exportar para Android, y jugar con partida nueva, vídeo de apertura y guardado.
+- **Exportar encima de una copia dañada:** repone un archivo cortado y otro viejo (0,9 s), y da error si no puede escribir uno.
+- **Linux (WSL):** preparar desde cero con el paquete (3 min), jugar con sonido, y una actualización simulada que cambia los hooks recompila un solo archivo (2 s). Con otra cabecera, igual que en Windows.
+- **Los cuatro motores gráficos** abren el juego: OpenGL en japonés, Vulkan y Direct3D 11 en español y software en inglés (este deja líneas finas entre piezas; no viene de estos cambios).
+- **La APK** se arma y declara Android 11.
+
+**Sin probar:** el teléfono, un Android 10 (debe rechazar la APK), un disco exFAT real (se simuló el fallo de los enlaces) y la actualización desde GitHub, que solo se puede ver con la versión publicada.

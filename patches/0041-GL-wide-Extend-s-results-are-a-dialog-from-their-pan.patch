@@ -1,0 +1,62 @@
+From 0b51ccddff981db0086f520eefe1a6668532000e Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:34:02 -0700
+Subject: [PATCH] GL wide: Extend's results are a dialog from their panel on,
+ so that their numbers do not come in at the window's sides; a fixed blend
+ factor of all ones is GL_ONE (a phone drew a menu's sparks on black squares);
+ the draw trace tells the fixed factors
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/render_gl.c | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 28226fe..2882311 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -72,6 +72,7 @@
+ #define THIN_BAND_HEIGHT 40.0f
+ #define DIALOG_WIDTH    150.0f
+ #define DIALOG_OFF_MIDDLE 30.0f
++#define PANEL_HEIGHT    200.0f
+ #define BAND_WIDTH      470.0f
+ #define BAND_TOP        68.0f
+ #define BAND_BOTTOM     204.0f
+@@ -2462,6 +2463,9 @@ static void setup_blend(const psp_draw_state *st) {
+     case 4: case 8:  dst = GL_DST_ALPHA; break;
+     case 5: case 9:  dst = GL_ONE_MINUS_DST_ALPHA; break;
+     default:
++        /* All of it, the usual case, needs no constant. On a phone (Mali) a menu's sparks, which ask for
++         * this with a source of GL_ONE, came out on black squares, as if the constant were 0. */
++        if ((st->blend_dfix & 0xFFFFFF) == 0xFFFFFF) { dst = GL_ONE; break; }
+         dst = GL_CONSTANT_COLOR;
+         p_glBlendColor((float)(st->blend_dfix & 0xFF) / 255.0f, (float)((st->blend_dfix >> 8) & 0xFF) / 255.0f,
+                        (float)((st->blend_dfix >> 16) & 0xFF) / 255.0f, 1.0f);
+@@ -2836,7 +2840,10 @@ static int place_flat_piece(int prim, int n, const psp_draw_state *st) {
+     const float across_middle = (left + right) / 2.0f;
+     /* In a song a wide piece in the middle is a dialog only over the pause menu's veil: the song's title
+      * card at its start is one too, and the HUD stays at the edges under it. */
+-    if (!band && right - left >= DIALOG_WIDTH && fabsf(across_middle - (float)PSP_W / 2.0f) <= DIALOG_OFF_MIDDLE &&
++    /* Extend's results are one too, on a panel as wide as the screen: told only from the rank's name on it,
++     * which comes when all is counted, its numbers and stars came in at the window's sides. */
++    const int panel = quad && band && bottom - top >= PANEL_HEIGHT && st->tex_w == 512 && st->tex_h == 256;
++    if ((panel || (!band && right - left >= DIALOG_WIDTH && fabsf(across_middle - (float)PSP_W / 2.0f) <= DIALOG_OFF_MIDDLE)) &&
+         (g_song_frames <= 0 || g_veil_now))
+         g_dialog_now = 1;
+     const int in_dialog = (g_dialog_now || g_dialog_last) && bottom > PIN_TOP && top < PIN_BOTTOM;
+@@ -2953,9 +2960,9 @@ static void trace_draw(int prim, const psp_vertex *v, int count, const psp_draw_
+         if (v[i].v > v_high) v_high = v[i].v;
+     }
+     fprintf(stderr, "gl: draw uv %.0f,%.0f %.0f,%.0f ", u_low, v_low, u_high, v_high);
+-    fprintf(stderr, "gl: draw prim %d n %d through %d w %.5f box %.0f,%.0f %.0f,%.0f scissor %d,%d %d,%d target %08X tex %d %08X %dx%d blend %d %d %d ztest %d zwrite %d func %d alpha %d shown %d colour %08X\n",
++    fprintf(stderr, "gl: draw prim %d n %d through %d w %.5f box %.0f,%.0f %.0f,%.0f scissor %d,%d %d,%d target %08X tex %d %08X %dx%d blend %d %d %d fix %06X %06X op %d ztest %d zwrite %d func %d alpha %d shown %d colour %08X\n",
+             prim, count, st->through, v[0].pw, left, top, right, bottom, st->sc_x0, st->sc_y0, st->sc_x1, st->sc_y1, g_target_addr,
+-            st->tex_enable, st->tex_addr, st->tex_w, st->tex_h, st->blend, st->blend_src, st->blend_dst,
++            st->tex_enable, st->tex_addr, st->tex_w, st->tex_h, st->blend, st->blend_src, st->blend_dst, st->blend_sfix, st->blend_dfix, st->blend_op,
+             st->ztest, st->zwrite, st->tex_func, st->atest, g_bound && g_bound->shown, v[0].rgba);
+ }
+ 
+-- 
+2.53.0.windows.1
+

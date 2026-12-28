@@ -45,7 +45,7 @@ if(ANDROID)
     return()
 endif()
 
-# Ícono del launcher y del juego (assets/icono.ico, de scripts/icono.py) como recurso de Windows.
+# Ícono del launcher y del juego (assets/icono.ico, de scripts/icono.py) y su manifiesto, como recursos de Windows.
 # Lo compila «zig rc»; el Python del toolchain está junto a zcc.cmd.
 if(WIN32)
     get_filename_component(DIVAEX_TC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
@@ -53,7 +53,7 @@ if(WIN32)
     add_custom_command(OUTPUT ${DIVAEX_ICON_RES}
         COMMAND "${DIVAEX_TC_DIR}/python.exe" -m ziglang rc /fo "${DIVAEX_ICON_RES}" icono.rc
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/src/recursos"
-        DEPENDS "${CMAKE_SOURCE_DIR}/src/recursos/icono.rc" "${CMAKE_SOURCE_DIR}/assets/icono.ico"
+        DEPENDS "${CMAKE_SOURCE_DIR}/src/recursos/icono.rc" "${CMAKE_SOURCE_DIR}/src/recursos/utf8.manifest" "${CMAKE_SOURCE_DIR}/assets/icono.ico"
         VERBATIM)
     set_source_files_properties(${DIVAEX_ICON_RES} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 endif()
@@ -71,14 +71,18 @@ endif()
 
 # divaex (Linux): preparar y jugar desde la terminal, el mismo flujo que el launcher de Windows.
 if(NOT WIN32)
-    add_executable(divaex src/launcher/divaex.c src/launcher/prxreloc.c src/launcher/extend_iso.c src/host/settings.c
-                          src/lang/png.c src/lang/lang.c src/lang/cpk.c src/lang/font.c src/lang/image.c src/lang/ttf.c)
+    set(DIVAEX_SRC src/launcher/prxreloc.c src/launcher/extend_iso.c src/host/settings.c
+                   src/lang/png.c src/lang/lang.c src/lang/cpk.c src/lang/font.c src/lang/image.c src/lang/ttf.c)
+    add_executable(divaex src/launcher/divaex.c ${DIVAEX_SRC})
     target_link_libraries(divaex PRIVATE m)
 endif()
 
 # Prueba de src/dlc (ctest, o test_dlc <carpeta> para revisar .EDAT reales).
 enable_testing()
-add_executable(test_dlc src/dlc/test_dlc.c src/dlc/dlc.c)
+add_executable(test_dlc src/dlc/test_dlc.c src/dlc/dlc.c src/lang/cpk.c)
+if(WIN32)   # incluye src/launcher/dlc_lib.c
+    target_link_libraries(test_dlc PRIVATE shell32)
+endif()
 add_test(NAME dlc COMMAND test_dlc)
 add_executable(test_lang src/lang/test_lang.c src/lang/lang.c)
 add_test(NAME lang COMMAND test_lang)
@@ -100,6 +104,9 @@ add_test(NAME ui COMMAND test_ui "${CMAKE_SOURCE_DIR}/src")
 if(NOT WIN32)   # sin sdk/ al lado, divaex solo da ese error: aquí, en japonés
     add_test(NAME divaex_idioma COMMAND divaex)
     set_tests_properties(divaex_idioma PROPERTIES ENVIRONMENT "LC_ALL=ja_JP.UTF-8" PASS_REGULAR_EXPRESSION "プログラムと同じ場所にsdk/がありません")
+    add_executable(test_divaex src/launcher/test_divaex.c ${DIVAEX_SRC})   # incluye divaex.c
+    target_link_libraries(test_divaex PRIVATE m)
+    add_test(NAME divaex COMMAND test_divaex)
 endif()
 add_executable(test_settings src/host/test_settings.c src/host/settings.c)
 add_test(NAME settings COMMAND test_settings "${CMAKE_CURRENT_BINARY_DIR}")

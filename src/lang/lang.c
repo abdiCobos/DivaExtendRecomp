@@ -84,6 +84,29 @@ size_t lang_slot(const uint8_t *img, size_t size, size_t off) {
     return k - off - 1;
 }
 
+/* Marca en un mapa de `size` bytes lo que el juego usa por su dirección: los punteros de sus datos y las
+ * direcciones que su código forma con lui + addiu/lw/sw…. Un cero tras una frase que esté marcado es un dato
+ * que vale 0 (o una cadena vacía), no relleno. NULL si no hay memoria: solo se pierde la comprobación.
+ * shortcut: no ve lo que se lee como base + desplazamiento calculado; ampliarlo si aparece un caso. */
+static uint8_t *used_addresses(const uint8_t *img, size_t size, uint32_t base) {
+    uint8_t *used = calloc(size, 1);
+    uint32_t hi[32] = {0};   /* lo que dejó lui en cada registro */
+    size_t from[32] = {0};   /* dónde está ese lui + 1; 0: el registro ya no lo tiene */
+    for (size_t o = 0; used && o + 4 <= size; o += 4) {
+        const uint32_t w = (uint32_t)img[o] | (uint32_t)img[o + 1] << 8 | (uint32_t)img[o + 2] << 16 | (uint32_t)img[o + 3] << 24;
+        if (w - base < size) used[w - base] = 1;
+        const uint32_t op = w >> 26, rs = w >> 21 & 31, rt = w >> 16 & 31;
+        if ((op == 9 || op >= 32) && from[rs] && o - from[rs] < 160) {   /* 40 instrucciones */
+            const uint32_t at = hi[rs] + (uint32_t)(int32_t)(int16_t)w;
+            if (at - base < size) used[at - base] = 1;
+        }
+        if (op == 0) from[w >> 11 & 31] = 0;
+        else if (op >= 8 && op < 39) from[rt] = 0;
+        if (op == 15) { hi[rt] = w << 16; from[rt] = o + 1; }
+    }
+    return used;
+}
+
 int lang_apply(const char *table, const lang_letters *letters, uint8_t *img, size_t size, uint32_t base,
                char *name, size_t name_cap, lang_report report, void *ctx) {
     enum { MAX_DONE = 8192 };
@@ -92,6 +115,7 @@ int lang_apply(const char *table, const lang_letters *letters, uint8_t *img, siz
     uint8_t buf[1024];
     char text[1024];
     if (name && name_cap) name[0] = 0;
+    uint8_t *used = used_addresses(img, size, base);
     for (const char *s = table; *s;) {
         const char *eol = strchr(s, '\n');
         const char *end = eol ? eol : s + strlen(s);
@@ -130,20 +154,22 @@ int lang_apply(const char *table, const lang_letters *letters, uint8_t *img, siz
 
         uint32_t bad = 0;
         const int n = lang_encode(text, letters, buf, sizeof buf, &bad);
-        const size_t slot = lang_slot(img, size, off);
+        size_t slot = lang_slot(img, size, off), old = 0;
+        while (off + old < size && img[off + old]) old++;
+        for (size_t k = old + 1; used && k < slot; k++)
+            if (used[off + k]) slot = k;
         if (n == -1) { report(ctx, line, addr, LANG_BAD_CHAR, bad, 0); s = next; continue; }
         if (n < 0 || (size_t)n > slot) {
             report(ctx, line, addr, LANG_TOO_LONG, n < 0 ? (uint32_t)sizeof buf : (uint32_t)n, (uint32_t)slot);
             s = next; continue;
         }
         /* la frase nueva, y ceros hasta donde acababa la original */
-        size_t old = 0;
-        while (img[off + old]) old++;
         memcpy(img + off, buf, (size_t)n);
         if ((size_t)n < old) memset(img + off + n, 0, old - (size_t)n);
         if (ndone < MAX_DONE) done[ndone++] = addr;
         applied++;
         s = next;
     }
+    free(used);
     return applied;
 }
