@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ajustes">設定</string>
+    <string name="escala">解像度</string>
+    <string name="fps">FPS</string>
+    <string name="volumen">音量：%d</string>
+    <string name="idioma">ゲームの言語</string>
+    <string name="japones">日本語（オリジナル）</string>
+    <string name="ancha">ワイド画面（試験的）：左右の黒帯がなくなり、曲中のステージが広く見えます</string>
+    <string name="guardar">保存して再起動</string>
+    <string name="volver">ゲームに戻る</string>
+    <string name="salir">終了</string>
+    <string name="error_leer">設定を読み込めませんでした：%s</string>
+    <string name="error_guardar">設定を保存できませんでした：%s</string>
+    <string-array name="escalas">
+        <item>1×（PSPと同じ）</item>
+        <item>2×</item>
+        <item>3×</item>
+    </string-array>
+    <string-array name="fps">
+        <item>30（PSPと同じ）</item>
+        <item>60</item>
+        <item>60（曲中は画面のリフレッシュレート）</item>
+    </string-array>
+</resources>

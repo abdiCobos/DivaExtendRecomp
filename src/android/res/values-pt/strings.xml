@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ajustes">Configurações</string>
+    <string name="escala">Resolução</string>
+    <string name="fps">FPS</string>
+    <string name="volumen">Volume: %d</string>
+    <string name="idioma">Idioma do jogo</string>
+    <string name="japones">Japonês (original)</string>
+    <string name="ancha">Tela larga (experimental): sem barras pretas, e as músicas mostram mais do palco</string>
+    <string name="guardar">Salvar e reiniciar</string>
+    <string name="volver">Voltar ao jogo</string>
+    <string name="salir">Sair</string>
+    <string name="error_leer">Não foi possível ler as configurações: %s</string>
+    <string name="error_guardar">Não foi possível salvar as configurações: %s</string>
+    <string-array name="escalas">
+        <item>1× (a do PSP)</item>
+        <item>2×</item>
+        <item>3×</item>
+    </string-array>
+    <string-array name="fps">
+        <item>30 (como no PSP)</item>
+        <item>60</item>
+        <item>60, e os da tela nas músicas</item>
+    </string-array>
+</resources>

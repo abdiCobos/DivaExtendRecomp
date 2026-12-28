@@ -100,7 +100,7 @@ diva_launcher.exe --export-android <carpeta>
 | **An7** | Preparar en el teléfono: Zig y nuestras herramientas dentro de la APK, cola de compilación con pausa por temperatura y reanudación | An1 |
 | **An6** | ✅ La canción a 60 FPS en un Helio G96 (2026-12-14, ver abajo). Falta medir partidas largas (temperatura) y otros teléfonos | — |
 
-**Pantalla ancha:** ya funciona (fase G) y le viene bien a los teléfonos (19,5:9 y más).
+**Pantalla ancha:** ya funciona (fase G) y se enciende en los ajustes (ver «Ajustes en el teléfono», al final).
 
 ## SDK, NDK y emulador en esta PC (revisado el 2026-12-14)
 
@@ -178,7 +178,7 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 - **Salir y volver:** Android quita la superficie de la ventana mientras la app está en segundo plano y da otra al volver. El hilo del GE suelta el contexto GL y espera en su siguiente presentación (`psp_window_hold`, parche `0035`); con él se para el juego, que espera al GE. SDL pausa el sonido. Al volver, el contexto toma la superficie nueva en la primera presentación, aunque no se haya parado. Probado varias veces seguidas: la imagen, el sonido y los controles vuelven.
 - **Falta:**
   - ~~Los videos se veían negros~~: resuelto con FFmpeg para Android (ver abajo).
-  - ~~El botón «atrás» cerraba la app sin preguntar~~: desde el 2026-12-27 no hace nada (`SDL_HINT_ANDROID_TRAP_BACK_BUTTON`); se sale con el botón de inicio. Compilado, sin probar aún en el teléfono.
+  - ~~El botón «atrás» cerraba la app sin preguntar~~: desde el 2026-12-27 abre los ajustes (ver abajo).
   - Una copia vieja de 2,2 GB que dejó `adb` en `Android/data/<paquete>/files` y la app no puede leer: se puede borrar del teléfono.
 
 ## Control, FPS y videos (2026-12-14)
@@ -224,3 +224,16 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 
 - **Resultado:** `user_main` baja un 7 %, pero `host GE` también baja un 4 % sin haber cambiado: la ganancia real sería de ~3 %, menos que la variación entre partidas, y los FPS no cambian. No se añadió.
 - **No se midió** el momento pesado (140–145 s): los toques por adb fallan la canción a los pocos segundos.
+
+## Ajustes en el teléfono y pantalla ancha (2026-12-27)
+
+- **«Atrás» abre los ajustes** (`AjustesActivity.java`): resolución (1× a 3×), FPS (30, 60 o los de la pantalla en las canciones), volumen, idioma y pantalla ancha. El juego se para como al salir de la app. Los botones son «Guardar y reiniciar», «Volver al juego» y «Salir»; «atrás» desde ahí también vuelve, sin guardar.
+  - **La tecla:** SDL se queda «atrás» en su vista y `onBackPressed` no se llama nunca. `DivaActivity.dispatchKeyEvent` la recoge antes (salvo la de un control, que es del juego). Sobra `SDL_HINT_ANDROID_TRAP_BACK_BUTTON`, que se quitó de `main.c`.
+  - **Otro proceso:** la pantalla corre en `:ajustes`. El juego solo puede arrancar una vez por proceso, así que «Guardar y reiniciar» cierra el suyo y lo abre de nuevo, y «Salir» lo cierra.
+  - **`settings.ini`:** `AjustesIni.java` cambia solo las líneas de esas cinco claves. Comentarios, orden y demás claves quedan igual, byte a byte. Escribe en `settings.ini.tmp` y luego lo cambia de nombre. `android-apk.ps1` corre su prueba (`src/android/test/PruebaAjustesIni.java`) cada vez que arma la APK.
+  - **Idiomas:** el japonés y las carpetas de `game/lang` que tengan `eboot.reloc.elf`, con el nombre de su `lang.ini`.
+  - **Textos** en `src/android/res/values*/strings.xml`: español, inglés, portugués y japonés; con otro idioma en el teléfono, inglés.
+- **Pantalla ancha y botones táctiles** (parche `0039`): con ella encendida, los botones que no se tocan se dibujan a la mitad de opacidad, porque caen sobre los menús y no sobre las franjas. El que se toca se ilumina como siempre. La zona de toque no cambia, y con ella apagada la imagen de los botones es idéntica byte a byte.
+- **Probado en el emulador** (Android 16 x86_64, que traduce la APK arm64; a 17–19 FPS, solo sirve para esto): abrir con «atrás», volver, guardar y reiniciar (escala, volumen, idioma y pantalla ancha llegan al registro del juego), salir, abrir otra vez y los cuatro idiomas.
+- **Sin probar todavía en un teléfono.**
+- **El emulador sin Android Studio:** basta un `config.ini` con `image.sysdir.1=system-images\android-36\google_apis_playstore\x86_64\`, y `emulator -avd <nombre> -no-window` con `ANDROID_AVD_HOME` en una carpeta temporal. El permiso de archivos se da con `adb shell appops set <paquete> MANAGE_EXTERNAL_STORAGE allow`.

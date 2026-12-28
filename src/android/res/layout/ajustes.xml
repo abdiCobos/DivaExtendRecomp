@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La pantalla de ajustes (AjustesActivity.java). Los botones quedan siempre a la vista, debajo de las opciones. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/raiz"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingHorizontal="24dp" android:paddingVertical="8dp">
+
+            <LinearLayout style="@style/Fila">
+                <TextView style="@style/Etiqueta" android:labelFor="@id/escala" android:text="@string/escala" />
+                <Spinner android:id="@+id/escala" style="@style/Lista" android:entries="@array/escalas" />
+            </LinearLayout>
+            <LinearLayout style="@style/Fila">
+                <TextView style="@style/Etiqueta" android:labelFor="@id/fps" android:text="@string/fps" />
+                <Spinner android:id="@+id/fps" style="@style/Lista" android:entries="@array/fps" />
+            </LinearLayout>
+            <LinearLayout style="@style/Fila">
+                <TextView android:id="@+id/volumen_texto" style="@style/Etiqueta" android:labelFor="@id/volumen" />
+                <SeekBar android:id="@+id/volumen" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="3" android:max="100" />
+            </LinearLayout>
+            <LinearLayout style="@style/Fila">
+                <TextView style="@style/Etiqueta" android:labelFor="@id/idioma" android:text="@string/idioma" />
+                <Spinner android:id="@+id/idioma" style="@style/Lista" />
+            </LinearLayout>
+            <CheckBox android:id="@+id/ancha" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="48dp" android:text="@string/ancha" android:textSize="16sp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:paddingHorizontal="24dp" android:paddingBottom="8dp">
+        <Button android:id="@+id/guardar" style="@style/Boton" android:text="@string/guardar" />
+        <Button android:id="@+id/volver" style="@style/Boton" android:text="@string/volver" />
+        <Button android:id="@+id/salir" style="@style/Boton" android:text="@string/salir" />
+    </LinearLayout>
+</LinearLayout>

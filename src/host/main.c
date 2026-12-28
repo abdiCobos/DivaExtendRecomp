@@ -865,7 +865,6 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[host] carpeta del juego: %s\n", root);
     /* Siempre apaisado: con una ventana redimensionable SDL deja girar a vertical. */
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   /* «atrás» (o su gesto) cerraba el juego a media canción */
     snprintf(eboot, sizeof eboot, "%s/game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf", root);
     snprintf(disc, sizeof disc, "%s/game/jp", root);
     snprintf(data, sizeof data, "%s/game/data", root);

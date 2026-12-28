@@ -28,5 +28,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".AjustesActivity"
+            android:exported="false"
+            android:process=":ajustes"
+            android:label="@string/ajustes"
+            android:theme="@android:style/Theme.DeviceDefault"
+            android:screenOrientation="sensorLandscape"
+            android:launchMode="singleTop"
+            android:configChanges="layoutDirection|orientation|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
     </application>
 </manifest>

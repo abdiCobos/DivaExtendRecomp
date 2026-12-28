@@ -1,5 +1,5 @@
 # Arma la APK mínima de Android (An1) sin Gradle, con las herramientas del SDK:
-#   javac (SDLActivity de SDL3 y DivaActivity) -> d8 -> aapt2 -> zip con las .so -> zipalign -> apksigner
+#   aapt2 (textos y pantallas) -> javac (SDLActivity de SDL3 y lo nuestro) -> d8 -> zip con las .so -> zipalign -> apksigner
 # Necesita build\android-sdl3 (SDL3 compilado con el NDK) y build\android (libdivart.so); ver docs/android.md.
 # Sin -Keystore: APK de pruebas, firmada con la clave de depuración de ~/.android y depurable. Lo depurable deja
 # copiar los datos con «adb shell run-as» (bench-android.ps1): lo que copia adb a la carpeta de la app es de «shell».
@@ -22,20 +22,27 @@ $out = "$R\build\android-apk"
 Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory "$out\classes", "$out\lib\arm64-v8a" | Out-Null
 
-$java = @(Get-ChildItem -Recurse "$sdl\android-project\app\src\main\java", "$R\src\android\java" -Filter *.java | ForEach-Object FullName)
-& javac -nowarn -Xlint:-options --release 11 -encoding UTF-8 -classpath $jar -d "$out\classes" @java
-if ($LASTEXITCODE) { throw "javac" }
-$classes = @(Get-ChildItem -Recurse "$out\classes" -Filter *.class | ForEach-Object FullName)
-& "$bt\d8.bat" --release --min-api 29 --lib $jar --output $out @classes
-if ($LASTEXITCODE) { throw "d8" }
-# El ícono es el del launcher (assets/icono.png, 256 px): Android lo escala a cada densidad
+# Los textos y la pantalla de ajustes, y el ícono, que es el del launcher (assets/icono.png, 256 px): Android lo escala a
+# cada densidad. aapt2 escribe R.java, que usa AjustesActivity.
+Copy-Item -Recurse "$R\src\android\res" "$out\res"
 New-Item -ItemType Directory "$out\res\mipmap-xxxhdpi" | Out-Null
 Copy-Item "$R\assets\icono.png" "$out\res\mipmap-xxxhdpi\ic_launcher.png"
 & "$bt\aapt2.exe" compile --dir "$out\res" -o "$out\res.zip"
 if ($LASTEXITCODE) { throw "aapt2 compile" }
-& "$bt\aapt2.exe" link -o "$out\base.apk" "$out\res.zip" --manifest "$R\src\android\AndroidManifest.xml" -I $jar `
+& "$bt\aapt2.exe" link -o "$out\base.apk" "$out\res.zip" --manifest "$R\src\android\AndroidManifest.xml" -I $jar --java "$out\gen" `
     --min-sdk-version 29 --target-sdk-version 35 --version-code $code --version-name $Version $(if (-not $Keystore) { "--debug-mode" })
 if ($LASTEXITCODE) { throw "aapt2" }
+
+$java = @(Get-ChildItem -Recurse "$sdl\android-project\app\src\main\java", "$R\src\android\java", "$out\gen" -Filter *.java | ForEach-Object FullName)
+& javac -nowarn -Xlint:-options --release 11 -encoding UTF-8 -classpath $jar -d "$out\classes" @java
+if ($LASTEXITCODE) { throw "javac" }
+& javac --release 11 -Xlint:-options -encoding UTF-8 -classpath "$out\classes" -d "$out\test" "$R\src\android\test\PruebaAjustesIni.java"
+if ($LASTEXITCODE) { throw "javac de la prueba" }
+& java -ea -classpath "$out\classes;$out\test" io.github.abdicobos.divaextend.PruebaAjustesIni
+if ($LASTEXITCODE) { throw "PruebaAjustesIni" }
+$classes = @(Get-ChildItem -Recurse "$out\classes" -Filter *.class | ForEach-Object FullName)
+& "$bt\d8.bat" --release --min-api 29 --lib $jar --output $out @classes
+if ($LASTEXITCODE) { throw "d8" }
 
 Copy-Item "$R\build\android-sdl3\libSDL3.so", "$R\build\android\libdivart.so" "$out\lib\arm64-v8a"
 # FFmpeg para los videos (scripts/ffmpeg-android.sh); sin él, el juego corre sin videos

@@ -1629,3 +1629,9 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **Microcortes:** en las canciones, la cola de una voz se vaciaba 0,4–0,7 veces por segundo y cada vez callaba 10–25 ms. Pasaba desde antes, a 30 y a 60 FPS. Ahora la cola espera a tener 1536 muestras (antes 1024) y, si a un búfer le falta menos de la mitad, se estira lo que hay en vez de callar (`audio_out.c`).
 - **Medido:** unos 70 s de canción, de ~30 huecos a 3. En una partida real en Windows 11 (Direct3D 11, 144 FPS, con sonido), 2 huecos en 265 s, los dos al arrancar, y sin cortes al oído. **Sin comprobar** si resuelve el issue 6.
 - **Android:** «atrás» ya no cierra el juego (`SDL_HINT_ANDROID_TRAP_BACK_BUTTON`), y el registro de la partida anterior se conserva en `log-prev.txt`.
+
+## 2026-12-27: ajustes en la app de Android y pantalla ancha
+
+- **Pantalla de ajustes** (issue 6): «atrás» la abre y para el juego. Resolución, FPS, volumen, idioma y pantalla ancha, con «Guardar y reiniciar», «Volver al juego» y «Salir». Cambia solo sus claves de `settings.ini`. Detalles en `docs/android.md`.
+- **Pantalla ancha:** los botones táctiles, que caen encima de los menús, se dibujan a la mitad de opacidad mientras no se tocan (parche `0039`). Sigue apagada por defecto.
+- Probado en el emulador de Android 16. **Sin probar en el teléfono.**

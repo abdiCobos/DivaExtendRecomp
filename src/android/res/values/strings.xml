@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ajustes">Settings</string>
+    <string name="escala">Resolution</string>
+    <string name="fps">FPS</string>
+    <string name="volumen">Volume: %d</string>
+    <string name="idioma">Game language</string>
+    <string name="japones">Japanese (original)</string>
+    <string name="ancha">Widescreen (experimental): no black bars, and songs show more of the stage</string>
+    <string name="guardar">Save and restart</string>
+    <string name="volver">Back to the game</string>
+    <string name="salir">Quit</string>
+    <string name="error_leer">The settings could not be read: %s</string>
+    <string name="error_guardar">The settings could not be saved: %s</string>
+    <string-array name="escalas">
+        <item>1× (that of the PSP)</item>
+        <item>2×</item>
+        <item>3×</item>
+    </string-array>
+    <string-array name="fps">
+        <item>30 (like the PSP)</item>
+        <item>60</item>
+        <item>60, and the screen’s own in songs</item>
+    </string-array>
+</resources>
