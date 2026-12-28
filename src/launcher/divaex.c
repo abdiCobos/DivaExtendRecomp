@@ -11,6 +11,7 @@
 #include <dirent.h>
 #include <limits.h>
 #include <spawn.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +31,7 @@
 #include "../lang/png.h"        /* también raw_inflate, para el .zip de pspdecrypt */
 #include "../lang/ttf.h"        /* el texto de las imágenes (en Windows lo dibuja GDI) */
 #include "prxreloc.h"
+#include "ui_textos.h"        /* los mensajes en cada idioma, los mismos del launcher */
 #include "extend_iso.h"
 #include "extend_iso.h"
 #include "extend_iso.h"
@@ -62,6 +64,55 @@ static const char *const FFMPEG_LIBS[][2] = {
 #define TARGET "x86_64-linux-gnu.2.31"
 
 static char g_root[PATH_MAX];
+
+/* ---- mensajes en el idioma del sistema --------------------------------------------------------- */
+
+/* El idioma del sistema, entre los que hay: el de los mensajes y, la primera vez, el del juego. */
+static const char *sys_lang(void) {
+    const char *l = getenv("LC_ALL");
+    if (!l || !*l) l = getenv("LC_MESSAGES");
+    if (!l || !*l) l = getenv("LANG");
+    return !l ? "en" : !strncmp(l, "es", 2) ? "es-MX" : !strncmp(l, "pt", 2) ? "pt-BR" : !strncmp(l, "ja", 2) ? "ja" : "en";
+}
+
+/* Un texto de ui_textos.h en UTF-8 (en Linux, cada wchar_t es un carácter entero). */
+static void to_utf8(const wchar_t *s, char *out, size_t n) {
+    static const unsigned LEAD[] = { 0, 0xC0, 0xE0, 0xF0 };
+    for (; *s && n > 4; s++) {
+        const uint32_t c = (uint32_t)*s;
+        const int more = c < 0x80 ? 0 : c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+        *out++ = (char)(LEAD[more] | c >> 6 * more);
+        for (int i = more - 1; i >= 0; i--) *out++ = (char)(0x80 | (c >> 6 * i & 0x3F));
+        n -= (size_t)more + 1;
+    }
+    *out = 0;
+}
+
+/* Como T() en launcher.c: la clave es el texto en español. test_ui (ctest) falla si a un mensaje de aquí o de
+ * settings.c le falta la traducción. */
+__attribute__((format_arg(1))) static const char *T(const char *es) {
+    static char buf[4][4096];   /* varios en un mismo printf */
+    static int k;
+    const char *l = sys_lang();
+    if (!strcmp(l, "es-MX")) return es;
+    const wchar_t *const (*t)[2] = !strcmp(l, "ja") ? UI_JA : !strcmp(l, "pt-BR") ? UI_PT : UI_EN;
+    const size_t n = t == UI_JA ? sizeof UI_JA / sizeof *UI_JA : t == UI_PT ? sizeof UI_PT / sizeof *UI_PT : sizeof UI_EN / sizeof *UI_EN;
+    char *b = buf[k++ % 4];
+    for (size_t i = 0; i < n; i++) {
+        to_utf8(t[i][0], b, sizeof buf[0]);
+        if (!strcmp(b, es)) { to_utf8(t[i][1], b, sizeof buf[0]); return b; }
+    }
+    return es;
+}
+
+/* Un mensaje, traducido y con su salto de línea. */
+__attribute__((format(printf, 1, 2))) static void say(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(T(fmt), ap);
+    va_end(ap);
+    putchar('\n');
+}
 
 /* ---- utilidades ------------------------------------------------------------------------------ */
 
@@ -206,16 +257,16 @@ static int fetch_tool(const char *const *urls, int nurls, const char *sha256, co
         int ok = 0;
         for (int i = 0; i < nurls && !ok; i++) {
             const int last = i == nurls - 1;
-            printf("  descargando %s ...\n", urls[i]);
+            say("  descargando %s ...", urls[i]);
             fflush(stdout);
             if (!download(urls[i], file, !last)) {
-                printf(last ? "ERROR: no se pudo descargar (¿hay internet? ¿curl o wget?).\n" : "  ese servidor falló o iba lento; se prueba con otro.\n");
+                say(last ? "ERROR: no se pudo descargar (¿hay internet? ¿curl o wget?)." : "  ese servidor falló o iba lento; se prueba con otro.");
                 continue;
             }
             ok = hash_file("sha256sum", file, hex, sizeof hex) && !strcmp(hex, sha256);
             if (!ok) {
                 unlink(file);
-                printf(last ? "ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa.\n" : "  ese servidor falló o iba lento; se prueba con otro.\n");
+                say(last ? "ERROR: el archivo descargado no es el esperado (SHA256 distinto); no se usa." : "  ese servidor falló o iba lento; se prueba con otro.");
             }
         }
         if (!ok) return 0;
@@ -259,7 +310,7 @@ static int iso_walk(uint32_t lba, uint32_t size, const char *dir, int depth) {
     char child[PATH_MAX];
     for (uint32_t pos = 0, next; pos < size; pos = next) {
         const int k = iso_record(d, size, pos, &next, &r);   /* validado: sin «..» ni «/» */
-        if (k < 0) { printf("ERROR: la ISO trae un nombre de archivo no válido; no se usa.\n"); free(d); return 0; }
+        if (k < 0) { say("ERROR: la ISO trae un nombre de archivo no válido; no se usa."); free(d); return 0; }
         if (k == 0) continue;
         join(child, dir, r.name);
         if (r.dir) { if (!iso_walk(r.lba, r.size, child, depth + 1)) { free(d); return 0; } }
@@ -338,10 +389,10 @@ static int relocate(const char *in, const char *out, int quiet) {
     uint8_t *d = read_all(in, &n), *o = d ? prx_relocate(d, (uint32_t)n, &total, &nrel, &image) : NULL;
     free(d);
     if (o && total >= 0x100 + CODE_SIZE && extend_undo_60fps(o + 0x100) && !quiet)
-        printf("  sin el parche de 60 FPS de la traducción (el port tiene el suyo)\n");
+        say("  sin el parche de 60 FPS de la traducción (el port tiene el suyo)");
     const int ok = o && write_all(out, o, total);
     free(o);
-    if (ok && !quiet) printf("  %u reubicaciones aplicadas, imagen de %u bytes\n", nrel, image);
+    if (ok && !quiet) say("  %u reubicaciones aplicadas, imagen de %u bytes", nrel, image);
     return ok;
 }
 
@@ -400,10 +451,10 @@ static int emit_c(const char *elf) {
     join(out, g_root, "build/generated");
     /* vacía: otra ISO puede dar menos archivos, y los que sobraran del EBOOT anterior se enlazarían duplicados */
     char *rm[] = { "rm", "-rf", out, NULL };
-    if (run(rm)) { printf("ERROR: no se pudo vaciar build/generated.\n"); return 0; }
+    if (run(rm)) { say("ERROR: no se pudo vaciar build/generated."); return 0; }
     mkdirs(out);
     FILE *f = fopen(hooks, "r");
-    if (!f) { printf("ERROR: falta sdk/hooks.txt.\n"); return 0; }
+    if (!f) { say("ERROR: falta sdk/hooks.txt."); return 0; }
     static char addr[1024][16];
     static char *argv[2 * 1024 + 8];
     int n = 0, h = 0;
@@ -497,7 +548,7 @@ static int compile_dir(const char *gen, const char *obj, const char *inc, const 
                              "-fwrapv", "-fno-strict-aliasing", "-DNDEBUG", "-DPSPRECOMP_REAL_THREADS=1", "-DPSPRECOMP_FAST_MEMORY",
                              "-I", (char *)gen, "-I", (char *)inc, "-c", src, "-o", o, NULL };
             pid_t pid;
-            if (posix_spawn(&pid, zig, NULL, NULL, argv, environ)) { printf("ERROR: no se pudo ejecutar Zig.\n"); failed = i; break; }
+            if (posix_spawn(&pid, zig, NULL, NULL, argv, environ)) { say("ERROR: no se pudo ejecutar Zig."); failed = i; break; }
             run_pid[nrun] = pid; run_idx[nrun] = i; nrun++;
         }
         if (!nrun) break;
@@ -510,10 +561,10 @@ static int compile_dir(const char *gen, const char *obj, const char *inc, const 
         run_pid[k] = run_pid[nrun - 1]; run_idx[k] = run_idx[nrun - 1]; nrun--;
         done++;
         const int pct = done * 100 / total;
-        if (pct / 10 != last_pct / 10) { last_pct = pct; printf("  compilando... %d%% (%d de %d)\n", pct, done, total); fflush(stdout); }
+        if (pct / 10 != last_pct / 10) { last_pct = pct; say("  compilando... %d%% (%d de %d)", pct, done, total); fflush(stdout); }
     }
     for (int st; nrun > 0; nrun--) wait(&st);
-    if (failed >= 0) { printf("ERROR: falló la compilación de %s.\n", names[failed]); return 0; }
+    if (failed >= 0) { say("ERROR: falló la compilación de %s.", names[failed]); return 0; }
     return 1;
 }
 
@@ -538,7 +589,7 @@ static int compile_game(void) {
     FILE *fi = fopen(inc_path, "rb");
     if (fi) { inc_was[fread(inc_was, 1, sizeof inc_was - 1, fi)] = 0; fclose(fi); }
     if (fi && strcmp(inc_now, inc_was)) {
-        printf("  las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).\n");
+        say("  las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).");
         DIR *od = opendir(obj);
         for (struct dirent *e; od && (e = readdir(od));) {
             const size_t l = strlen(e->d_name);
@@ -556,17 +607,17 @@ static int compile_game(void) {
         size_t n;
         uint8_t *b;
         join(sdl, g_root, "sdk/lib/libSDL3.so.0");
-        if (!(b = read_all(sdl, &n)) || !write_all(own_sdl, b, n)) { free(b); printf("ERROR: falta SDL3 (libSDL3.so.0) en el sistema y en el paquete (sdk/lib).\n"); return 0; }
+        if (!(b = read_all(sdl, &n)) || !write_all(own_sdl, b, n)) { free(b); say("ERROR: falta SDL3 (libSDL3.so.0) en el sistema y en el paquete (sdk/lib)."); return 0; }
         free(b);
-        printf("  SDL3: el sistema no la trae; se usa la del paquete.\n");
+        say("  SDL3: el sistema no la trae; se usa la del paquete.");
         snprintf(sdl, PATH_MAX, "%s", own_sdl);
     }
-    if (!find_lib("libGL.so.1", gl)) { printf("ERROR: falta OpenGL (libGL.so.1). Instala los controladores de Mesa o los de tu tarjeta.\n"); return 0; }
+    if (!find_lib("libGL.so.1", gl)) { say("ERROR: falta OpenGL (libGL.so.1). Instala los controladores de Mesa o los de tu tarjeta."); return 0; }
 
     static char *names[1024];
     int total = 0;
     DIR *d = opendir(gen);
-    if (!d) { printf("ERROR: no hay C generado en build/generated.\n"); return 0; }
+    if (!d) { say("ERROR: no hay C generado en build/generated."); return 0; }
     for (struct dirent *e; (e = readdir(d)) && total < 1024;) {
         const size_t l = strlen(e->d_name);
         if (l > 2 && !strcmp(e->d_name + l - 2, ".c")) names[total++] = strdup(e->d_name);
@@ -596,7 +647,7 @@ static int compile_game(void) {
     /* la SDL3 del paquete pide glibc 2.34 y Zig enlaza contra la 2.31: lo resuelve el sistema al arrancar */
     argv[n++] = "-Wl,--allow-shlib-undefined";
     argv[n++] = "-o"; argv[n++] = exe; argv[n] = NULL;
-    printf("  enlazando...\n");
+    say("  enlazando...");
     fflush(stdout);
     pid_t pid;
     int st = 1;
@@ -648,7 +699,7 @@ static int fetch_zig(void) {
     join(zdir, g_root, "tools/zig");
     join(zexe, g_root, ZIG_DIR "/zig");
     if (file_exists(zexe)) return 1;
-    printf("  primera vez: el compilador Zig (57 MB) se descarga de un espejo de ziglang.org.\n");
+    say("  primera vez: el compilador Zig (57 MB) se descarga de un espejo de ziglang.org.");
     mkdirs(zdir);
     const int nz = zig_urls(zdir, zurls);
     for (int i = 0; i < nz; i++) zp[i] = zurls[i];
@@ -687,7 +738,7 @@ static int fetch_ffmpeg(void) {
     snprintf(members[FFMPEG_NLIBS], sizeof members[FFMPEG_NLIBS], FFMPEG_NAME "/LICENSE.txt");
     list[FFMPEG_NLIBS] = members[FFMPEG_NLIBS];
     list[FFMPEG_NLIBS + 1] = NULL;
-    printf("  FFmpeg 8.1 para los vídeos (63 MB, LGPL) se descarga de github.com/BtbN/FFmpeg-Builds.\n");
+    say("  FFmpeg 8.1 para los vídeos (63 MB, LGPL) se descarga de github.com/BtbN/FFmpeg-Builds.");
     int ok = fetch_tool((const char *[]){ FFMPEG_URL }, 1, FFMPEG_SHA256, dir, FFMPEG_NAME ".tar.xz", list);
     for (size_t i = 0; ok && i < FFMPEG_NLIBS; i++) {
         snprintf(a, sizeof a, "%s/" FFMPEG_NAME "/lib/%s", dir, FFMPEG_LIBS[i][1]);
@@ -699,7 +750,7 @@ static int fetch_ffmpeg(void) {
     if (ok) rename(a, b);
     char *rm[] = { "rm", "-rf", dir, NULL };   /* el .tar.xz y lo extraído: ya no hacen falta */
     run(rm);
-    if (!ok || !ffmpeg_ready()) { printf("  AVISO: sin FFmpeg el juego funciona, pero los vídeos se verán en negro.\n"); return 0; }
+    if (!ok || !ffmpeg_ready()) { say("  AVISO: sin FFmpeg el juego funciona, pero los vídeos se verán en negro."); return 0; }
     return 1;
 }
 
@@ -720,11 +771,11 @@ static int build_prxdec(char *out) {
         snprintf(c[i], PATH_MAX, "%s/libkirk/%s", src, KIRK[i]);
         snprintf(o[i], PATH_MAX, "%s/%s.o", dir, KIRK[i]);
         char *argv[] = { zig, "cc", "-target", TARGET, "-O2", "-w", "-c", c[i], "-o", o[i], NULL };
-        if (run(argv) != 0) { printf("ERROR: no se pudo compilar pspdecrypt (%s).\n", KIRK[i]); return 0; }
+        if (run(argv) != 0) { say("ERROR: no se pudo compilar pspdecrypt (%s).", KIRK[i]); return 0; }
     }
     char *argv[] = { zig, "c++", "-target", TARGET, "-O2", "-w", "-I", src, main_cpp, prx,
                      o[0], o[1], o[2], o[3], o[4], o[5], "-o", out, NULL };
-    if (run(argv) != 0 || !file_exists(out)) { printf("ERROR: no se pudo compilar pspdecrypt.\n"); return 0; }
+    if (run(argv) != 0 || !file_exists(out)) { say("ERROR: no se pudo compilar pspdecrypt."); return 0; }
     return 1;
 }
 
@@ -746,15 +797,15 @@ static char *slurp(const char *p, size_t *n) {
 static void lang_problem(void *ctx, int line, uint32_t addr, enum lang_problem p, uint32_t a, uint32_t b) {
     (void)ctx;
     switch (p) {
-    case LANG_BAD_LINE:    printf("  línea %d: no es «dirección = texto».\n", line); break;
-    case LANG_BAD_ADDRESS: printf("  línea %d: %08X no es el comienzo de una frase del EBOOT.\n", line, addr); break;
-    case LANG_REPEATED:    printf("  línea %d: %08X repetida.\n", line, addr); break;
-    case LANG_BAD_CHAR:    printf("  línea %d: la letra U+%04X no está en letras.txt ni en Shift-JIS.\n", line, a); break;
-    case LANG_TOO_LONG:    printf("  línea %d: %08X no cabe (%u bytes en un hueco de %u).\n", line, addr, a, b); break;
+    case LANG_BAD_LINE:    say("  línea %d: no es «dirección = texto».", line); break;
+    case LANG_BAD_ADDRESS: say("  línea %d: %08X no es el comienzo de una frase del EBOOT.", line, addr); break;
+    case LANG_REPEATED:    say("  línea %d: %08X repetida.", line, addr); break;
+    case LANG_BAD_CHAR:    say("  línea %d: la letra U+%04X no está en letras.txt ni en Shift-JIS.", line, a); break;
+    case LANG_TOO_LONG:    say("  línea %d: %08X no cabe (%u bytes en un hueco de %u).", line, addr, a, b); break;
     }
 }
 
-static void image_bad_line(void *ctx, int line) { printf("  %s_imagenes.txt, línea %d: no es «archivo | x,y,ancho,alto | x,base | estilo | texto».\n", (const char *)ctx, line); }
+static void image_bad_line(void *ctx, int line) { say("  %s_imagenes.txt, línea %d: no es «archivo | x,y,ancho,alto | x,base | estilo | texto».", (const char *)ctx, line); }
 
 /* El texto con la fuente del estilo (fonts/): cobertura 0-255, *cw × *ch, línea base en *base. */
 static uint8_t *ttf_style_text(const lang_image_style *s, const char *utf8, int *cw, int *ch, int *base) {
@@ -768,7 +819,7 @@ static uint8_t *ttf_style_text(const lang_image_style *s, const char *utf8, int 
         free(data);
         data = read_all(p, &n);
         loaded[0] = 0;
-        if (!data || !ttf_open(&font, data, n)) { printf("ERROR: no se pudo leer %s.\n", p); return NULL; }
+        if (!data || !ttf_open(&font, data, n)) { say("ERROR: no se pudo leer %s.", p); return NULL; }
         snprintf(loaded, sizeof loaded, "%s", s->font);
     }
     return ttf_text(&font, utf8, s->px, s->sharp, cw, ch, base);
@@ -781,7 +832,7 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
     int w, h;
     uint8_t *rgba = orig ? png_read_rgba(orig, e.size, &w, &h) : NULL;
     free(orig);
-    if (!rgba) { printf("  línea %d: no se pudo leer %s del CPK.\n", items[0].line, items[0].file); return NULL; }
+    if (!rgba) { say("  línea %d: no se pudo leer %s del CPK.", items[0].line, items[0].file); return NULL; }
     for (int i = 0; i < n; i++) {
         const lang_image_style *s = lang_image_style_find(items[i].style);
         int cw, ch, base;
@@ -820,14 +871,14 @@ static int build_lang_cpk(const char *jp_cpk, const char *out, const lang_letter
 
     FILE *f = fopen(jp_cpk, "rb");
     cpk c = { 0 };
-    if (!f || !cpk_open(f, &c)) { printf("ERROR: no se pudo leer %s.\n", jp_cpk); goto done; }
+    if (!f || !cpk_open(f, &c)) { say("ERROR: no se pudo leer %s.", jp_cpk); goto done; }
     for (int i = 0; i < NF; i++) {
         cpk_entry e;
         png_indexed p;
         uint8_t *orig = cpk_find(&c, FONTS[i].name, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL;
-        if (!orig || !png_read(orig, e.size, &p)) { free(orig); printf("ERROR: no se pudo leer %s del CPK.\n", FONTS[i].name); goto done; }
+        if (!orig || !png_read(orig, e.size, &p)) { free(orig); say("ERROR: no se pudo leer %s del CPK.", FONTS[i].name); goto done; }
         const int n = lang_font_compose(p.px, p.w, p.h, FONTS[i].cw, FONTS[i].ch, p.alpha, p.gray, letters);
-        if (n < 0) printf("ERROR: no sé dibujar la letra U+%04X de letras.txt.\n", letters->cp[-n - 1]);
+        if (n < 0) say("ERROR: no sé dibujar la letra U+%04X de letras.txt.", letters->cp[-n - 1]);
         if (n > 0) png_n[nrep] = png_rewrite(orig, e.size, &p, &png[nrep]);
         name[nrep++] = FONTS[i].name;
         png_free(&p);
@@ -857,12 +908,12 @@ static int build_lang_cpk(const char *jp_cpk, const char *out, const lang_letter
         }
         i = j;
     }
-    if (nitems) printf("  imágenes: %d archivos con texto redibujado.\n", nrep - NF);
+    if (nitems) say("  imágenes: %d archivos con texto redibujado.", nrep - NF);
     unlink(out);   /* un enlace o una copia de versiones anteriores: el original no se toca */
     FILE *of = fopen(ov, "wb");
     ok = of && cpk_write_overlay(f, &c, nrep, name, png, png_n, of);
     if (of && fclose(of)) ok = 0;
-    if (!ok) printf("ERROR: no se pudo escribir %s.\n", ov);
+    if (!ok) say("ERROR: no se pudo escribir %s.", ov);
 done:
     cpk_close(&c);
     if (f) fclose(f);
@@ -919,7 +970,7 @@ static void prune_langs(void) {
         unsigned long long freed = 0;
         snprintf(disc, sizeof disc, "%s/%s/disc", langs, e->d_name);
         const int n = prune_tree(jp, disc, &freed);
-        if (n) printf("  idioma %s: %d archivos del juego ya no se duplican (%llu MB liberados).\n", e->d_name, n, freed >> 20);
+        if (n) say("  idioma %s: %d archivos del juego ya no se duplican (%llu MB liberados).", e->d_name, n, freed >> 20);
     }
     if (d) closedir(d);
 }
@@ -964,9 +1015,9 @@ static int build_lang(const char *code) {
     char *table = slurp(table_path, NULL), *letters_text = slurp(letters_path, NULL);
     uint8_t *img = (uint8_t *)slurp(jp_elf, &elf_size);
     lang_letters letters;
-    if (!table || !letters_text) { printf("ERROR: falta %s o lang/letras.txt.\n", table_path); goto done; }
-    if (!img) { printf("ERROR: falta el EBOOT japonés reubicado: prepara el juego primero.\n"); goto done; }
-    if (lang_letters_parse(letters_text, &letters) < 0) { printf("ERROR: lang/letras.txt está mal escrito.\n"); goto done; }
+    if (!table || !letters_text) { say("ERROR: falta %s o lang/letras.txt.", table_path); goto done; }
+    if (!img) { say("ERROR: falta el EBOOT japonés reubicado: prepara el juego primero."); goto done; }
+    if (lang_letters_parse(letters_text, &letters) < 0) { say("ERROR: lang/letras.txt está mal escrito."); goto done; }
 
     uint32_t seg_off = 0, seg_size = 0, seg_addr = 0;   /* el segmento cargable: ahí están las frases */
     if (elf_size >= 52 && !memcmp(img, "\x7f" "ELF", 4)) {
@@ -980,27 +1031,27 @@ static int build_lang(const char *code) {
             if (ph[0] == 1) { seg_off = ph[1]; seg_addr = ph[2]; seg_size = ph[4]; break; }
         }
     }
-    if (!seg_size || seg_off + (size_t)seg_size > elf_size) { printf("ERROR: el EBOOT reubicado no es válido.\n"); goto done; }
+    if (!seg_size || seg_off + (size_t)seg_size > elf_size) { say("ERROR: el EBOOT reubicado no es válido."); goto done; }
 
     char name_u8[128];
     const int n = lang_apply(table, &letters, img + seg_off, seg_size, seg_addr, name_u8, sizeof name_u8, lang_problem, NULL);
     mkdirs(dir);
-    if (!write_all(elf, img, elf_size)) { printf("ERROR: no se pudo escribir %s.\n", elf); goto done; }
+    if (!write_all(elf, img, elf_size)) { say("ERROR: no se pudo escribir %s.", elf); goto done; }
     {
         char jp_cpk[PATH_MAX], afs[PATH_MAX], out_cpk[PATH_MAX];
         join(jp_cpk, jp, "PSP_GAME/USRDIR/media/afs/Diva2ExData.cpk");
         join(afs, disc, "PSP_GAME/USRDIR/media/afs");
         join(out_cpk, afs, "Diva2ExData.cpk");
         mkdirs(afs);
-        printf("  fuente: %d letras nuevas en Diva2ExData.cpk...\n", letters.n);
-        if (!build_lang_cpk(jp_cpk, out_cpk, &letters, code)) printf("  Aviso: sin la fuente nueva, los acentos se verán como kana.\n");
+        say("  fuente: %d letras nuevas en Diva2ExData.cpk...", letters.n);
+        if (!build_lang_cpk(jp_cpk, out_cpk, &letters, code)) say("  Aviso: sin la fuente nueva, los acentos se verán como kana.");
     }
     FILE *f = fopen(ini, "wb");
     if (f) {
         fprintf(f, "# Generado por divaex desde lang/%s.txt. Se rehace al cambiar la traducción.\nnombre = %s\n", code, name_u8[0] ? name_u8 : "?");
         fclose(f);
     }
-    printf("Idioma %s: %d frases traducidas.\n", code, n);
+    say("Idioma %s: %d frases traducidas.", code, n);
     ok = 1;
 done:
     free(table); free(letters_text); free(img);
@@ -1048,7 +1099,7 @@ static int build_builtin_langs(int only_stale) {
             continue;
         }
         if (only_stale && !lang_stale(code)) continue;
-        printf("  idioma %s...\n", code);
+        say("  idioma %s...", code);
         n += build_lang(code);
     }
     if (d) closedir(d);
@@ -1065,22 +1116,21 @@ static int prepare(const char *iso) {
     join(dec, sysdir, "NPJH50465_EBOOT.BIN");
     join(rel, sysdir, "NPJH50465_EBOOT.reloc.elf");
 
-    printf("[1/6] Verificando la ISO (SHA1)...\n");
+    say("[1/6] Verificando la ISO (SHA1)...");
     fflush(stdout);
-    if (!hash_file("sha1sum", iso, hex, sizeof hex)) { printf("ERROR: no se pudo leer la ISO.\n"); return 0; }
+    if (!hash_file("sha1sum", iso, hex, sizeof hex)) { say("ERROR: no se pudo leer la ISO."); return 0; }
     const int known = extend_known_sha1(hex);
     const int modded = known ? 0 : modded_iso(iso);
     if (!known && modded <= 0) {
-        printf("ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.\n", hex);
+        say("ERROR: esta ISO no es NPJH50465 v1.01 (SHA1 %s). El port solo admite esa versión.", hex);
         if (modded < 0)
-            printf("  Es una ISO modificada que cambia el código del juego: prepara con la japonesa original.\n"
-                   "  This modified ISO changes the game's code: prepare with the original Japanese one.\n");
+            say("  Es una ISO modificada que cambia el código del juego: prepara con la japonesa original.");
         return 0;
     }
-    printf(modded ? "  ISO traducida o modificada: se prepara con ella.\n" : "  ISO correcta (NPJH50465 v1.01).\n");
+    say(modded ? "  ISO traducida o modificada: se prepara con ella." : "  ISO correcta (NPJH50465 v1.01).");
 
-    printf("[2/6] Extrayendo la ISO en game/jp...\n");
-    if (!extract_iso(iso, jp)) { printf("ERROR: falló la extracción.\n"); return 0; }
+    say("[2/6] Extrayendo la ISO en game/jp...");
+    if (!extract_iso(iso, jp)) { say("ERROR: falló la extracción."); return 0; }
     {
         char data[PATH_MAX], base[PATH_MAX];
         join(data, g_root, "game/data");
@@ -1097,36 +1147,37 @@ static int prepare(const char *iso) {
         }
     }
 
-    printf("[3/6] Descifrando el EBOOT...\n");
+    say("[3/6] Descifrando el EBOOT...");
     if (is_elf(eboot)) {   /* las traducciones de fans lo traen ya descifrado */
         size_t n;
         uint8_t *d = read_all(eboot, &n);
         const int ok = d && write_all(dec, d, n);
         free(d);
-        if (!ok) { printf("ERROR: no se pudo descifrar el EBOOT.\n"); return 0; }
+        if (!ok) { say("ERROR: no se pudo descifrar el EBOOT."); return 0; }
     } else {
         if (!fetch_zig() || !build_prxdec(tool)) return 0;
         char *dargv[] = { tool, eboot, dec, NULL };
-        if (run(dargv) != 0 || !file_exists(dec)) { printf("ERROR: no se pudo descifrar el EBOOT.\n"); return 0; }
+        if (run(dargv) != 0 || !file_exists(dec)) { say("ERROR: no se pudo descifrar el EBOOT."); return 0; }
     }
 
-    printf("[4/6] Reubicando el EBOOT en 0x08804000...\n");
-    if (!relocate(dec, rel, 0)) { printf("ERROR: falló la reubicación.\n"); return 0; }
+    say("[4/6] Reubicando el EBOOT en 0x08804000...");
+    if (!relocate(dec, rel, 0)) { say("ERROR: falló la reubicación."); return 0; }
     if (modded && !code_is_extend(rel)) {
         unlink(rel);   /* game/jp ya es el de esta ISO: sin su EBOOT reubicado, play no arranca el juego anterior con él */
-        printf("ERROR: esta ISO cambia el código del juego. Vuelve a preparar con la ISO japonesa original.\n");
+        say("ERROR: esta ISO cambia el código del juego.");
+        say("  Vuelve a preparar con la ISO japonesa original.");
         return 0;
     }
 
-    printf("[5/6] Generando el C del juego...\n");
+    say("[5/6] Generando el C del juego...");
     fflush(stdout);
-    if (!emit_c(rel)) { printf("ERROR: falló la generación de C.\n"); return 0; }
+    if (!emit_c(rel)) { say("ERROR: falló la generación de C."); return 0; }
 
-    printf("[6/6] Compilando el port (varios minutos la primera vez)...\n");
-    if (!fetch_zig() || !compile_game()) { printf("ERROR: falló la compilación.\n"); return 0; }   /* con un EBOOT ya descifrado, Zig no se bajó en el paso 3 */
+    say("[6/6] Compilando el port (varios minutos la primera vez)...");
+    if (!fetch_zig() || !compile_game()) { say("ERROR: falló la compilación."); return 0; }   /* con un EBOOT ya descifrado, Zig no se bajó en el paso 3 */
     fetch_ffmpeg();
 
-    printf("Idiomas incluidos (español, inglés y portugués)...\n");
+    say("Idiomas incluidos (español, inglés y portugués)...");
     build_builtin_langs(0);
     char data[PATH_MAX];
     join(data, g_root, "game/data");
@@ -1134,15 +1185,13 @@ static int prepare(const char *iso) {
     settings_load(data);
     if (modded) { if (g_settings.lang[0]) { g_settings.lang[0] = 0; settings_save(data); } }   /* el de la ISO */
     else if (!g_settings.lang[0]) {   /* la primera vez, el idioma del sistema (el japonés sigue con «divaex lang ja») */
-        const char *l = getenv("LC_ALL");
-        if (!l || !*l) l = getenv("LC_MESSAGES");
-        if (!l || !*l) l = getenv("LANG");
-        if (!l || strncmp(l, "ja", 2)) {
-            snprintf(g_settings.lang, sizeof g_settings.lang, "%s", l && !strncmp(l, "es", 2) ? "es-MX" : l && !strncmp(l, "pt", 2) ? "pt-BR" : "en");
+        const char *l = sys_lang();
+        if (strcmp(l, "ja")) {
+            snprintf(g_settings.lang, sizeof g_settings.lang, "%s", l);
             settings_save(data);
         }
     }
-    printf("Listo: el juego está preparado. Ábrelo con «divaex play» (idioma: «divaex lang es-MX|en|pt-BR|ja»).\n");
+    say("Listo: el juego está preparado. Ábrelo con «divaex play» (idioma: «divaex lang es-MX|en|pt-BR|ja»).");
     return 1;
 }
 
@@ -1156,12 +1205,12 @@ static int play(void) {
     join(elf, g_root, "game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf");
     join(disc, g_root, "game/jp");
     join(data, g_root, "game/data");
-    if (!file_exists(exe) || !file_exists(elf)) { printf("El juego no está preparado: «divaex prepare <iso>».\n"); return 1; }
+    if (!file_exists(exe) || !file_exists(elf)) { say("El juego no está preparado: «divaex prepare <iso>»."); return 1; }
     mkdirs(data);
     settings_load(data);
     if (sdk_changed()) {   /* una actualización trajo otro runtime u otra receta de enlace: solo se enlaza */
-        printf("Actualizando el juego al runtime nuevo (unos segundos)...\n");
-        if (!fetch_zig() || !compile_game()) { printf("ERROR: no se pudo volver a enlazar; prueba «divaex prepare <iso>».\n"); return 1; }
+        say("Actualizando el juego al runtime nuevo (unos segundos)...");
+        if (!fetch_zig() || !compile_game()) { say("ERROR: no se pudo volver a enlazar; prueba «divaex prepare <iso>»."); return 1; }
     }
     /* preparado con una versión que aún no lo bajaba.
      * shortcut: sin internet lo reintenta en cada arranque (unos segundos); recordar el fallo si molesta. */
@@ -1189,10 +1238,10 @@ static int play(void) {
         execl(exe, exe, elf, disc, data, (char *)NULL);
         _exit(127);
     }
-    printf("¡A cantar! El juego está en marcha (su registro: build/game/run.txt).\n"
-           "La versión de Linux sigue en desarrollo: si algo falla (o todo va bien), abre un issue en\n"
-           "https://github.com/abdiCobos/DivaExtendRecomp/issues con ese registro, tu distribución y\n"
-           "tu gráfica. Detalles en LEEME.txt.\n");
+    say("¡A cantar! El juego está en marcha (su registro: build/game/run.txt).\n"
+        "La versión de Linux sigue en desarrollo: si algo falla (o todo va bien), abre un issue en\n"
+        "https://github.com/abdiCobos/DivaExtendRecomp/issues con ese registro, tu distribución y\n"
+        "tu gráfica. Detalles en LEEME.txt.");
     int st;
     waitpid(pid, &st, 0);
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
@@ -1216,7 +1265,7 @@ static int export_android(const char *dest) {
     join(inc, g_root, "sdk/include");
     join(p, g_root, "build/game/diva_extend");
     join(q, g_root, "game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf");
-    if (!file_exists(p) || !file_exists(q)) { printf("ERROR: primero prepara el juego (divaex prepare <ISO>).\n"); return 0; }
+    if (!file_exists(p) || !file_exists(q)) { say("ERROR: primero prepara el juego (divaex prepare <ISO>)."); return 0; }
     mkdirs(obj);
 
     /* otras cabeceras del runtime: se compila todo de nuevo */
@@ -1237,7 +1286,7 @@ static int export_android(const char *dest) {
     static char *names[1024];
     int total = 0;
     DIR *d = opendir(gen);
-    if (!d) { printf("ERROR: no hay C generado en build/generated.\n"); return 0; }
+    if (!d) { say("ERROR: no hay C generado en build/generated."); return 0; }
     for (struct dirent *e; (e = readdir(d)) && total < 1024;) {
         const size_t l = strlen(e->d_name);
         if (l > 2 && !strcmp(e->d_name + l - 2, ".c")) names[total++] = strdup(e->d_name);
@@ -1245,7 +1294,7 @@ static int export_android(const char *dest) {
     closedir(d);
     qsort(names, (size_t)total, sizeof *names, by_name);
 
-    printf("Compilando el juego para Android (arm64): unos minutos la primera vez...\n");
+    say("Compilando el juego para Android (arm64): unos minutos la primera vez...");
     /* glibc o bionic da igual: el C del juego no llama a la biblioteca de C */
     if (!compile_dir(gen, obj, inc, "aarch64-linux-gnu.2.31", 1, names, total)) return 0;
     if ((fi = fopen(inc_path, "wb"))) { fputs(inc_now, fi); fclose(fi); }
@@ -1257,7 +1306,7 @@ static int export_android(const char *dest) {
     static const char stub_src[] = "/* vacío: ver export_android */\n";
     if (!write_all(stub_c, stub_src, strlen(stub_src))) return 0;
     char *sv[] = { zig, "cc", "-target", "aarch64-linux-android", "-shared", "-nostdlib", "-Wl,-soname,libdivart.so", stub_c, "-o", stub, NULL };
-    if (run(sv)) { printf("ERROR: no se pudo crear libdivart.so.\n"); return 0; }
+    if (run(sv)) { say("ERROR: no se pudo crear libdivart.so."); return 0; }
 
     join(lib_dir, dest, "lib");
     mkdirs(lib_dir);
@@ -1274,10 +1323,10 @@ static int export_android(const char *dest) {
     }
     argv[n++] = "-Wl,--no-as-needed"; argv[n++] = stub;
     argv[n++] = "-o"; argv[n++] = so; argv[n] = NULL;
-    printf("  enlazando libdivagame.so...\n");
-    if (run(argv) || !file_exists(so)) { printf("ERROR: falló el enlace de libdivagame.so.\n"); return 0; }
+    say("  enlazando libdivagame.so...");
+    if (run(argv) || !file_exists(so)) { say("ERROR: falló el enlace de libdivagame.so."); return 0; }
 
-    printf("  copiando los datos del juego (1,7 GB si es otro disco)...\n");
+    say("  copiando los datos del juego (1,7 GB si es otro disco)...");
     char to[PATH_MAX];
     join(p, g_root, "game/jp"); join(to, dest, "game/jp"); link_tree(p, to);
     /* los idiomas incluidos (lang/<código>.txt, ~20 MB) y, de los de fans (~500 MB), solo el elegido */
@@ -1289,7 +1338,7 @@ static int export_android(const char *dest) {
         char txt[PATH_MAX], from[PATH_MAX];
         if (e->d_name[0] == '.') continue;
         snprintf(txt, sizeof txt, "%s/lang/%s.txt", g_root, e->d_name);
-        if (!file_exists(txt) && strcmp(e->d_name, g_settings.lang)) { printf("  sin el idioma de fans %s\n", e->d_name); continue; }
+        if (!file_exists(txt) && strcmp(e->d_name, g_settings.lang)) { say("  sin el idioma de fans %s", e->d_name); continue; }
         snprintf(from, sizeof from, "%s/game/lang/%s", g_root, e->d_name);
         snprintf(to, sizeof to, "%s/game/lang/%s", dest, e->d_name);
         link_tree(from, to);
@@ -1299,28 +1348,29 @@ static int export_android(const char *dest) {
     join(p, g_root, "game/data"); join(to, dest, "game/data");
     char *cp[] = { "cp", "-r", "-T", p, to, NULL };
     mkdirs(to);
-    if (run(cp)) printf("  (no se pudieron copiar las partidas)\n");
+    if (run(cp)) say("  (no se pudieron copiar las partidas)");
 
     join(p, dest, "android.txt");
     FILE *t = fopen(p, "wb");
     if (t) {
-        fprintf(t, "DivaExtendRecomp %s para Android (arm64)\n"
-                   "Copia esta carpeta entera al teléfono y elígela en la app.\n"
-                   "Contiene tu copia del juego: no la compartas.\n", DIVAEX_VERSION);
+        fprintf(t, T("DivaExtendRecomp %s para Android (arm64)\n"
+                     "Copia esta carpeta entera al teléfono y elígela en la app.\n"
+                     "Contiene tu copia del juego: no la compartas.\n"), DIVAEX_VERSION);
         fclose(t);
     }
-    printf("Listo: %s\n", dest);
+    say("Listo: %s", dest);
     return 1;
 }
 
 int main(int argc, char **argv) {
+    settings_text = T;
     const ssize_t l = readlink("/proc/self/exe", g_root, sizeof g_root - 1);
     if (l <= 0) return 1;
     g_root[l] = 0;
     *strrchr(g_root, '/') = 0;
     char lib[PATH_MAX];
     join(lib, g_root, "sdk/lib/libpsprecomp.a");
-    if (!file_exists(lib)) { fprintf(stderr, "divaex: falta sdk/ junto al programa (¿paquete incompleto?).\n"); return 1; }
+    if (!file_exists(lib)) { fprintf(stderr, "%s\n", T("divaex: falta sdk/ junto al programa (¿paquete incompleto?).")); return 1; }
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc == 3 && !strcmp(argv[1], "prepare")) return prepare(argv[2]) ? 0 : 1;
     if (argc == 1 || (argc == 2 && !strcmp(argv[1], "play"))) return play();
@@ -1330,14 +1380,14 @@ int main(int argc, char **argv) {
         join(data, g_root, "game/data");
         snprintf(tab, sizeof tab, "%s/lang/%s.txt", g_root, argv[2]);
         const int ja = !strcmp(argv[2], "ja");
-        if (!ja && (strchr(argv[2], '/') || strchr(argv[2], '_') || !file_exists(tab))) { fprintf(stderr, "divaex: no hay lang/%s.txt.\n", argv[2]); return 1; }
+        if (!ja && (strchr(argv[2], '/') || strchr(argv[2], '_') || !file_exists(tab))) { fprintf(stderr, T("divaex: no hay lang/%s.txt.\n"), argv[2]); return 1; }
         mkdirs(data);
         settings_load(data);
         snprintf(g_settings.lang, sizeof g_settings.lang, "%s", ja ? "" : argv[2]);
         settings_save(data);
-        printf("Idioma: %s.\n", ja ? "japonés (original)" : argv[2]);
+        say("Idioma: %s.", ja ? T("japonés (original)") : argv[2]);
         return 0;
     }
-    fprintf(stderr, "Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <carpeta>\n", argv[0], argv[0], argv[0], argv[0]);
+    fprintf(stderr, T("Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <carpeta>\n"), argv[0], argv[0], argv[0], argv[0]);
     return 2;
 }
