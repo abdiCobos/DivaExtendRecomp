@@ -1632,7 +1632,7 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 
 ## 2026-12-27: ajustes en la app de Android y pantalla ancha
 
-- **Pantalla de ajustes** (issue 6): «atrás» la abre y para el juego. Resolución, FPS, volumen, idioma y pantalla ancha, con «Guardar y reiniciar», «Volver al juego» y «Salir». Cambia solo sus claves de `settings.ini`. Detalles en `docs/android.md`.
+- **Pantalla de ajustes** (issue 6): «atrás» la abre y para el juego. Gráficos (OpenGL ES o Vulkan), resolución, FPS, volumen, idioma y pantalla ancha, con «Guardar y reiniciar», «Volver al juego» y «Salir». Cambia solo sus claves de `settings.ini`. Detalles en `docs/android.md`.
 - **Pantalla ancha:** los botones táctiles, que caen encima de los menús, se dibujan a la mitad de opacidad mientras no se tocan (parche `0039`). Sigue apagada por defecto.
 - Probado en el emulador de Android 16. **Sin probar en el teléfono.**
 
@@ -1678,5 +1678,5 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **Capa de validación**, con sincronización, en Windows con la RTX 3050 y la Iris Xe, de los avisos a la canción: ningún aviso. Se comprobó que avisa si se rompe una barrera a propósito.
 - **Los ~85 MB de más en Windows** son casi todos de los controladores de Vulkan; no crecen durante la partida.
 - **Repasado:** Windows y Linux (WSL) dibujan igual que OpenGL con este código.
-- **Pendiente:** ofrecer Vulkan en los ajustes de la app de Android; probar otros teléfonos, gráficas AMD y un Linux real con GPU.
+- **Pendiente:** probar otros teléfonos, gráficas AMD y un Linux real con GPU.
 - **Detalle:** `docs/render_d3d_vulkan.md`, sección 4.

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ajustes">設定</string>
+    <string name="graficos">グラフィック</string>
     <string name="escala">解像度</string>
     <string name="fps">FPS</string>
     <string name="volumen">音量：%d</string>

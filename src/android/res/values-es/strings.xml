@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ajustes">Ajustes</string>
+    <string name="graficos">Gráficos</string>
     <string name="escala">Resolución</string>
     <string name="fps">FPS</string>
     <string name="volumen">Volumen: %d</string>

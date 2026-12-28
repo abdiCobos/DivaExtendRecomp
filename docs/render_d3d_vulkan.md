@@ -82,7 +82,7 @@ Con `c3.ps1` (autoplay, pantalla ancha en una ventana de 21:9, escala 2, RTX 305
 
 **Para qué sirve:** un motor moderno en Windows, Linux y Android, y una alternativa en teléfonos con mal OpenGL ES. **No arregla los tirones de Android:** en el momento pesado que se analizó se saturaba el hilo principal del juego, no el gráfico.
 
-**Estado (2026-12-27):** funciona en Windows, Linux y Android (parche `0038`) y se elige en el launcher («Gráficos: Vulkan (beta)»), con `renderizador = vulkan` en `settings.ini` o con `DIVAEX_RENDERER=vulkan`; en `divaex`, con `./divaex graphics vulkan`. Si no arranca, el juego dibuja con OpenGL, que sigue siendo el normal. En Android se elige con la misma línea de `settings.ini`; la pantalla de ajustes de la app aún no lo ofrece.
+**Estado (2026-12-27):** funciona en Windows, Linux y Android (parche `0038`) y se elige en el launcher («Gráficos: Vulkan (beta)»), con `renderizador = vulkan` en `settings.ini` o con `DIVAEX_RENDERER=vulkan`; en `divaex`, con `./divaex graphics vulkan`. Si no arranca, el juego dibuja con OpenGL, que sigue siendo el normal. En Android se elige con la misma línea de `settings.ini` o en la pantalla de ajustes de la app.
 
 ### Cómo está hecho
 
@@ -218,4 +218,4 @@ Ciclos de CPU de `/proc/<pid>/task/<tid>/time_in_state`, en millones por segundo
 
 1. Publicarlo como beta y recoger resultados de otros PC (sobre todo gráficas AMD e Intel).
 2. Si hiciera falta menos CPU en el hilo del GE: convertir las primitivas al agruparlas en `render_gl.c` (ya pasan tiras y abanicos a listas) en lugar de en `gpu_d3d11.c`.
-3. Vulkan: ofrecerlo en la pantalla de ajustes de Android, y recoger resultados de otros teléfonos y de Linux con GPU.
+3. Vulkan: recoger resultados de otros teléfonos y de Linux con GPU.

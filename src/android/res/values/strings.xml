@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ajustes">Settings</string>
+    <string name="graficos">Graphics</string>
     <string name="escala">Resolution</string>
     <string name="fps">FPS</string>
     <string name="volumen">Volume: %d</string>
@@ -12,6 +13,10 @@
     <string name="salir">Quit</string>
     <string name="error_leer">The settings could not be read: %s</string>
     <string name="error_guardar">The settings could not be saved: %s</string>
+    <string-array name="graficos" translatable="false">
+        <item>OpenGL ES</item>
+        <item>Vulkan (beta)</item>
+    </string-array>
     <string-array name="escalas">
         <item>1× (that of the PSP)</item>
         <item>2×</item>

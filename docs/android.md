@@ -227,10 +227,10 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 
 ## Ajustes en el teléfono y pantalla ancha (2026-12-27)
 
-- **«Atrás» abre los ajustes** (`AjustesActivity.java`): resolución (1× a 3×), FPS (30, 60 o los de la pantalla en las canciones), volumen, idioma y pantalla ancha. El juego se para como al salir de la app. Los botones son «Guardar y reiniciar», «Volver al juego» y «Salir»; «atrás» desde ahí también vuelve, sin guardar.
+- **«Atrás» abre los ajustes** (`AjustesActivity.java`): gráficos (OpenGL ES o Vulkan), resolución (1× a 3×), FPS (30, 60 o los de la pantalla en las canciones), volumen, idioma y pantalla ancha. El juego se para como al salir de la app. Los botones son «Guardar y reiniciar», «Volver al juego» y «Salir»; «atrás» desde ahí también vuelve, sin guardar.
   - **La tecla:** SDL se queda «atrás» en su vista y `onBackPressed` no se llama nunca. `DivaActivity.dispatchKeyEvent` la recoge antes (salvo la de un control, que es del juego). Sobra `SDL_HINT_ANDROID_TRAP_BACK_BUTTON`, que se quitó de `main.c`.
   - **Otro proceso:** la pantalla corre en `:ajustes`. El juego solo puede arrancar una vez por proceso, así que «Guardar y reiniciar» cierra el suyo y lo abre de nuevo, y «Salir» lo cierra.
-  - **`settings.ini`:** `AjustesIni.java` cambia solo las líneas de esas cinco claves. Comentarios, orden y demás claves quedan igual, byte a byte. Escribe en `settings.ini.tmp` y luego lo cambia de nombre. `android-apk.ps1` corre su prueba (`src/android/test/PruebaAjustesIni.java`) cada vez que arma la APK.
+  - **`settings.ini`:** `AjustesIni.java` cambia solo las líneas de esas seis claves. Comentarios, orden y demás claves quedan igual, byte a byte. Escribe en `settings.ini.tmp` y luego lo cambia de nombre. `android-apk.ps1` corre su prueba (`src/android/test/PruebaAjustesIni.java`) cada vez que arma la APK.
   - **Idiomas:** el japonés y las carpetas de `game/lang` que tengan `eboot.reloc.elf`, con el nombre de su `lang.ini`.
   - **Textos** en `src/android/res/values*/strings.xml`: español, inglés, portugués y japonés; con otro idioma en el teléfono, inglés.
 - **Pantalla ancha y botones táctiles** (parche `0039`): con ella encendida, los botones que no se tocan se dibujan a la mitad de opacidad, porque caen sobre los menús y no sobre las franjas. El que se toca se ilumina como siempre. La zona de toque no cambia, y con ella apagada la imagen de los botones es idéntica byte a byte.

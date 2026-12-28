@@ -30,7 +30,7 @@ import java.util.List;
 public class AjustesActivity extends Activity {
     private AjustesIni ini;
     private final List<String> langs = new ArrayList<>();   /* carpetas de game/lang; "" = japonés */
-    private Spinner scale, fps, lang;
+    private Spinner graphics, scale, fps, lang;
     private SeekBar volume;
     private CheckBox wide;
 
@@ -57,6 +57,8 @@ public class AjustesActivity extends Activity {
             return;
         }
 
+        graphics = findViewById(R.id.graficos);
+        graphics.setSelection(ini.get("renderizador").equals("vulkan") ? 1 : 0);
         scale = findViewById(R.id.escala);
         scale.setSelection(ini.get("escala", 2, 1, 3) - 1);
         fps = findViewById(R.id.fps);
@@ -111,6 +113,7 @@ public class AjustesActivity extends Activity {
     }
 
     private void saveAndRestart(View button) {
+        ini.set("renderizador", graphics.getSelectedItemPosition() == 1 ? "vulkan" : "gl");
         ini.set("escala", scale.getSelectedItemPosition() + 1);
         ini.set("60fps", fps.getSelectedItemPosition());
         ini.set("volumen", volume.getProgress());

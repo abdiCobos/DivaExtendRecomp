@@ -10,6 +10,10 @@
             android:orientation="vertical" android:paddingHorizontal="24dp" android:paddingVertical="8dp">
 
             <LinearLayout style="@style/Fila">
+                <TextView style="@style/Etiqueta" android:labelFor="@id/graficos" android:text="@string/graficos" />
+                <Spinner android:id="@+id/graficos" style="@style/Lista" android:entries="@array/graficos" />
+            </LinearLayout>
+            <LinearLayout style="@style/Fila">
                 <TextView style="@style/Etiqueta" android:labelFor="@id/escala" android:text="@string/escala" />
                 <Spinner android:id="@+id/escala" style="@style/Lista" android:entries="@array/escalas" />
             </LinearLayout>
