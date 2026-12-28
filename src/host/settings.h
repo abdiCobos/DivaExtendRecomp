@@ -32,6 +32,9 @@ void settings_reset_controls(void);
 
 extern divaex_settings g_settings;
 
+/* Si no es NULL, traduce los avisos de stderr (lo pone divaex). El juego los deja en español en su registro. */
+extern const char *(*settings_text)(const char *es);
+
 /* Lee el archivo (y lo crea con los valores por defecto si no existe). */
 void settings_load(const char *data_dir);
 /* Escribe g_settings en el archivo, con los comentarios. Lo usa el launcher. */

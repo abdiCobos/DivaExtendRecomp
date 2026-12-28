@@ -92,7 +92,11 @@ add_test(NAME ttf COMMAND test_ttf "${CMAKE_SOURCE_DIR}/fonts/MPLUSRounded1c-Bol
 add_executable(test_version src/launcher/test_version.c)
 add_test(NAME version COMMAND test_version)
 add_executable(test_ui src/launcher/test_ui.c)
-add_test(NAME ui COMMAND test_ui)
+add_test(NAME ui COMMAND test_ui "${CMAKE_SOURCE_DIR}/src")
+if(NOT WIN32)   # sin sdk/ al lado, divaex solo da ese error: aquí, en japonés
+    add_test(NAME divaex_idioma COMMAND divaex)
+    set_tests_properties(divaex_idioma PROPERTIES ENVIRONMENT "LC_ALL=ja_JP.UTF-8" PASS_REGULAR_EXPRESSION "プログラムと同じ場所にsdk/がありません")
+endif()
 add_executable(test_settings src/host/test_settings.c src/host/settings.c)
 add_test(NAME settings COMMAND test_settings "${CMAKE_CURRENT_BINARY_DIR}")
 add_executable(test_reloc src/launcher/test_reloc.c src/launcher/prxreloc.c src/launcher/extend_iso.c src/lang/cpk.c)

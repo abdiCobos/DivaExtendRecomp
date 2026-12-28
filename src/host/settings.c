@@ -20,6 +20,9 @@ static const unsigned DEFAULT_PADS[DIVAEX_BUTTONS] = {
  * (una instalación nueva salía con Direct3D 11, escala 0, volumen 1 % y sin VSync) */
 divaex_settings g_settings = { .scale = 2, .smooth = 1, .volume = 100, .vsync = 1 };   /* los controles, en settings_load */
 
+const char *(*settings_text)(const char *es);
+#define T(es) (settings_text ? settings_text(es) : (es))
+
 void settings_reset_controls(void) {
     memcpy(g_settings.keys, DEFAULT_KEYS, sizeof DEFAULT_KEYS);
     memcpy(g_settings.pads, DEFAULT_PADS, sizeof DEFAULT_PADS);
@@ -42,7 +45,7 @@ void settings_save(const char *data_dir) {
     char tmp[1110];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
-    if (!f) { fprintf(stderr, "[ajustes] no se pudo escribir %s\n", tmp); return; }
+    if (!f) { fprintf(stderr, T("[ajustes] no se pudo escribir %s\n"), tmp); return; }
     fprintf(f,
         "# DivaExtendRecomp: opciones (las usa el juego al arrancar; el launcher las edita).\n"
         "\n"
@@ -88,7 +91,7 @@ void settings_save(const char *data_dir) {
 #else
     if (!ok || rename(tmp, path)) {
 #endif
-        fprintf(stderr, "[ajustes] no se pudo guardar %s\n", path);
+        fprintf(stderr, T("[ajustes] no se pudo guardar %s\n"), path);
         remove(tmp);
     }
 }
@@ -121,7 +124,7 @@ static int repair_0104(void) {
 static int num(const char *key, const char *val, int *v) {
     char *end;
     const long n = strtol(val, &end, 10);
-    if (end == val || *end) { fprintf(stderr, "[ajustes] %s: «%s» no es un número; se ignora\n", key, val); return 0; }
+    if (end == val || *end) { fprintf(stderr, T("[ajustes] %s: «%s» no es un número; se ignora\n"), key, val); return 0; }
     *v = n < -1000000 ? -1000000 : n > 1000000 ? 1000000 : (int)n;
     return 1;
 }
@@ -157,7 +160,7 @@ static void apply(const char *key, const char *val) {
             if (*end != ',') break;
             end++;
         }
-        if (n != DIVAEX_BUTTONS || *end) { fprintf(stderr, "[ajustes] %s: se esperaban %d números\n", key, DIVAEX_BUTTONS); return; }
+        if (n != DIVAEX_BUTTONS || *end) { fprintf(stderr, T("[ajustes] %s: se esperaban %d números\n"), key, DIVAEX_BUTTONS); return; }
         for (int i = 0; i < DIVAEX_BUTTONS; i++)
             if (key[0] == 't') g_settings.keys[i] = (int)(v[i] & 0xFF);
             else g_settings.pads[i] = v[i] & 0x7FFFFFu;   /* 23 bits: los 21 botones de SDL y los gatillos */
@@ -165,9 +168,9 @@ static void apply(const char *key, const char *val) {
     else if (!strcmp(key, "fondo")) { if (num(key, val, &v)) g_settings.background = clampi(v, -1, 32); }
     else if (!strcmp(key, "idioma")) {   /* cortado no se encontraría: mejor el japonés */
         if (strlen(val) < sizeof g_settings.lang) snprintf(g_settings.lang, sizeof g_settings.lang, "%s", val);
-        else fprintf(stderr, "[ajustes] idioma: «%s» es demasiado largo; se ignora\n", val);
+        else fprintf(stderr, T("[ajustes] idioma: «%s» es demasiado largo; se ignora\n"), val);
     }
-    else fprintf(stderr, "[ajustes] clave desconocida: %s\n", key);
+    else fprintf(stderr, T("[ajustes] clave desconocida: %s\n"), key);
 }
 
 void settings_load(const char *data_dir) {
@@ -177,7 +180,7 @@ void settings_load(const char *data_dir) {
     FILE *f = fopen(path, "r");
     if (!f) {
         settings_save(data_dir);
-        fprintf(stderr, "[ajustes] creado %s con los valores por defecto\n", path);
+        fprintf(stderr, T("[ajustes] creado %s con los valores por defecto\n"), path);
         return;
     }
     char line[256];
@@ -193,9 +196,9 @@ void settings_load(const char *data_dir) {
     fclose(f);
     if (repair_0104()) {
         settings_save(data_dir);
-        fprintf(stderr, "[ajustes] %s venía de la 0.10.4 con los valores corridos: reparado\n", path);
+        fprintf(stderr, T("[ajustes] %s venía de la 0.10.4 con los valores corridos: reparado\n"), path);
     }
-    fprintf(stderr, "[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d, texturas %d, anisotropico %d\n",
+    fprintf(stderr, T("[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d, texturas %d, anisotropico %d\n"),
             path, RENDERER_NAME, g_settings.scale, g_settings.window_mode,
             g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60, g_settings.tex_filter, g_settings.aniso);
 }

@@ -1,4 +1,4 @@
-/* Textos de la interfaz del launcher. La clave es el texto en español (lo que el código pasa a T()).
+/* Textos del launcher y de divaex (que los pasa a UTF-8). La clave es el texto en español (lo que el código pasa a T()).
  * test_ui (ctest) comprueba que cada traducción conserva los %s, %d... y los \n de su clave. */
 #ifndef DIVAEX_UI_TEXTOS_H
 #define DIVAEX_UI_TEXTOS_H
@@ -215,6 +215,56 @@ static const wchar_t *const UI_EN[][2] = {
     { L"Cruceta arriba", L"D-pad up" }, { L"Cruceta derecha", L"D-pad right" }, { L"Cruceta abajo", L"D-pad down" }, { L"Cruceta izquierda", L"D-pad left" },
     { L"L1 o L2 / LB o LT", L"L1 or L2 / LB or LT" }, { L"R1 o R2 / RB o RT", L"R1 or R2 / RB or RT" },
     { L"Panel táctil", L"Touchpad" }, { L"Ninguno", L"None" }, { L"Personalizado", L"Custom" },
+    /* divaex (Linux): solo lo que no comparte con el launcher */
+    { L"ERROR: no se pudo descargar (¿hay internet? ¿curl o wget?).", L"ERROR: the download failed (is there an internet connection? curl or wget?)." },
+    { L"  sin el parche de 60 FPS de la traducción (el port tiene el suyo)", L"  without the translation's 60 FPS patch (the port has its own)" },
+    { L"ERROR: no se pudo vaciar build/generated.", L"ERROR: build/generated could not be emptied." },
+    { L"ERROR: falta sdk/hooks.txt.", L"ERROR: sdk/hooks.txt is missing." },
+    { L"  las cabeceras del runtime cambiaron: se compila todo de nuevo (unos minutos).", L"  the runtime headers changed: everything is compiled again (a few minutes)." },
+    { L"ERROR: falta SDL3 (libSDL3.so.0) en el sistema y en el paquete (sdk/lib).", L"ERROR: SDL3 (libSDL3.so.0) is missing from both the system and the package (sdk/lib)." },
+    { L"  SDL3: el sistema no la trae; se usa la del paquete.", L"  SDL3: not found on the system; using the one in the package." },
+    { L"ERROR: falta OpenGL (libGL.so.1). Instala los controladores de Mesa o los de tu tarjeta.", L"ERROR: OpenGL (libGL.so.1) is missing. Install the Mesa drivers or the ones for your graphics card." },
+    { L"ERROR: no hay C generado en build/generated.", L"ERROR: there is no generated C in build/generated." },
+    { L"  primera vez: el compilador Zig (57 MB) se descarga de un espejo de ziglang.org.", L"  first time: the Zig compiler (57 MB) is downloaded from a ziglang.org mirror." },
+    { L"  FFmpeg 8.1 para los vídeos (63 MB, LGPL) se descarga de github.com/BtbN/FFmpeg-Builds.", L"  FFmpeg 8.1 for the movies (63 MB, LGPL) is downloaded from github.com/BtbN/FFmpeg-Builds." },
+    { L"  AVISO: sin FFmpeg el juego funciona, pero los vídeos se verán en negro.", L"  WARNING: without FFmpeg the game works, but its movies will be black." },
+    { L"ERROR: no se pudo compilar pspdecrypt (%s).", L"ERROR: pspdecrypt could not be compiled (%s)." },
+    { L"ERROR: no se pudo compilar pspdecrypt.", L"ERROR: pspdecrypt could not be compiled." },
+    { L"  línea %d: no se pudo leer %s del CPK.", L"  line %d: %s could not be read from the CPK." },
+    { L"ERROR: no se pudo leer %s del CPK.", L"ERROR: %s could not be read from the CPK." },
+    { L"ERROR: falta %s o lang/letras.txt.", L"ERROR: %s or lang/letras.txt is missing." },
+    { L"ERROR: lang/letras.txt está mal escrito.", L"ERROR: lang/letras.txt is malformed." },
+    { L"  Es una ISO modificada que cambia el código del juego: prepara con la japonesa original.", L"  This modified ISO changes the game's code: prepare with the original Japanese one." },
+    { L"[2/6] Extrayendo la ISO en game/jp...", L"[2/6] Extracting the ISO into game/jp..." },
+    { L"Listo: el juego está preparado. Ábrelo con «divaex play» (idioma: «divaex lang es-MX|en|pt-BR|ja»).", L"Done: the game is ready. Open it with \"divaex play\" (language: \"divaex lang es-MX|en|pt-BR|ja\")." },
+    { L"El juego no está preparado: «divaex prepare <iso>».", L"The game is not prepared yet: \"divaex prepare <iso>\"." },
+    { L"ERROR: no se pudo volver a enlazar; prueba «divaex prepare <iso>».", L"ERROR: relinking failed; try \"divaex prepare <iso>\"." },
+    { L"¡A cantar! El juego está en marcha (su registro: build/game/run.txt).\nLa versión de Linux sigue en desarrollo: si algo falla (o todo va bien), abre un issue en\nhttps://github.com/abdiCobos/DivaExtendRecomp/issues con ese registro, tu distribución y\ntu gráfica. Detalles en LEEME.txt.", L"Let's sing! The game is running (its log: build/game/run.txt).\nThe Linux version is still in development: if something fails (or all goes well), open an issue at\nhttps://github.com/abdiCobos/DivaExtendRecomp/issues with that log, your distribution and\nyour graphics card. Details in LEEME.txt." },
+    { L"ERROR: primero prepara el juego (divaex prepare <ISO>).", L"ERROR: prepare the game first (divaex prepare <ISO>)." },
+    { L"Compilando el juego para Android (arm64): unos minutos la primera vez...", L"Compiling the game for Android (arm64): a few minutes the first time..." },
+    { L"ERROR: no se pudo crear libdivart.so.", L"ERROR: libdivart.so could not be created." },
+    { L"  enlazando libdivagame.so...", L"  linking libdivagame.so..." },
+    { L"ERROR: falló el enlace de libdivagame.so.", L"ERROR: linking libdivagame.so failed." },
+    { L"  copiando los datos del juego (1,7 GB si es otro disco)...", L"  copying the game data (1.7 GB if it is another drive)..." },
+    { L"  sin el idioma de fans %s", L"  without the fan translation %s" },
+    { L"  (no se pudieron copiar las partidas)", L"  (the saves could not be copied)" },
+    { L"DivaExtendRecomp %s para Android (arm64)\nCopia esta carpeta entera al teléfono y elígela en la app.\nContiene tu copia del juego: no la compartas.\n", L"DivaExtendRecomp %s for Android (arm64)\nCopy this whole folder to the phone and choose it in the app.\nIt holds your copy of the game: do not share it.\n" },
+    { L"Listo: %s", L"Done: %s" },
+    { L"divaex: falta sdk/ junto al programa (¿paquete incompleto?).", L"divaex: sdk/ is missing next to the program (incomplete package?)." },
+    { L"divaex: no hay lang/%s.txt.\n", L"divaex: there is no lang/%s.txt.\n" },
+    { L"Idioma: %s.", L"Language: %s." },
+    { L"japonés (original)", L"Japanese (original)" },
+    { L"Uso:\n  %s prepare <ISO de NPJH50465 v1.01>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <carpeta>\n", L"Usage:\n  %s prepare <NPJH50465 v1.01 ISO>\n  %s play\n  %s lang es-MX|en|pt-BR|ja\n  %s export-android <folder>\n" },
+    /* avisos de settings.c, que divaex traduce */
+    { L"[ajustes] no se pudo escribir %s\n", L"[settings] could not write %s\n" },
+    { L"[ajustes] no se pudo guardar %s\n", L"[settings] could not save %s\n" },
+    { L"[ajustes] %s: «%s» no es un número; se ignora\n", L"[settings] %s: \"%s\" is not a number; ignored\n" },
+    { L"[ajustes] %s: se esperaban %d números\n", L"[settings] %s: %d numbers were expected\n" },
+    { L"[ajustes] idioma: «%s» es demasiado largo; se ignora\n", L"[settings] idioma: \"%s\" is too long; ignored\n" },
+    { L"[ajustes] clave desconocida: %s\n", L"[settings] unknown key: %s\n" },
+    { L"[ajustes] creado %s con los valores por defecto\n", L"[settings] created %s with the default values\n" },
+    { L"[ajustes] %s venía de la 0.10.4 con los valores corridos: reparado\n", L"[settings] %s came from 0.10.4 with its values shifted: repaired\n" },
+    { L"[ajustes] %s: renderizador %s, escala %d, ventana %d, suavizado %d, fps %d, volumen %d, vsync %d, 60fps %d, texturas %d, anisotropico %d\n", L"[settings] %s: renderer %s, scale %d, window %d, smoothing %d, fps %d, volume %d, vsync %d, 60fps %d, textures %d, anisotropic %d\n" },
 };
 
 /* Japonés. */

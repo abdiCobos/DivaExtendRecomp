@@ -1629,3 +1629,14 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **Microcortes:** en las canciones, la cola de una voz se vaciaba 0,4–0,7 veces por segundo y cada vez callaba 10–25 ms. Pasaba desde antes, a 30 y a 60 FPS. Ahora la cola espera a tener 1536 muestras (antes 1024) y, si a un búfer le falta menos de la mitad, se estira lo que hay en vez de callar (`audio_out.c`).
 - **Medido:** unos 70 s de canción, de ~30 huecos a 3. En una partida real en Windows 11 (Direct3D 11, 144 FPS, con sonido), 2 huecos en 265 s, los dos al arrancar, y sin cortes al oído. **Sin comprobar** si resuelve el issue 6.
 - **Android:** «atrás» ya no cierra el juego (`SDL_HINT_ANDROID_TRAP_BACK_BUTTON`), y el registro de la partida anterior se conserva en `log-prev.txt`.
+
+## 2026-12-27: divaex en el idioma del sistema
+
+- **Aviso de un jugador:** `divaex` (Linux) escribía todo en español aunque jugara en inglés. Ahora sus mensajes, errores y ayuda salen en español, inglés, portugués o japonés, según `LC_ALL`, `LC_MESSAGES` y `LANG`; con otro idioma o sin ninguno, en inglés. Las órdenes, las opciones y los códigos de salida no cambian.
+- **Las mismas tablas del launcher** (`ui_textos.h`, `ui_pt.inc`, `ui_ja.inc`): `T()` en `divaex.c` busca la clave en español y pasa la traducción a UTF-8. Los textos solo de Linux están al final de cada tabla. Nueve de ellos (exportar para Android y el aviso del parche de 60 FPS) los usa también el launcher de Windows, que hasta ahora los dejaba en español en su registro.
+- **`settings.c`:** sus avisos se traducen solo en `divaex` (`settings_text`). El registro del juego (`run.txt`) sigue en español.
+- **`prxdec`** (se compila en el PC del jugador) ya no escribe frases: el error lo da `divaex` en su idioma.
+- **Prueba:** `test_ui` lee `divaex.c` y `settings.c` y falla si un mensaje no pasa por `say()` o `T()`, o si le falta la traducción. `divaex_idioma` (solo Linux) ejecuta `divaex` en japonés.
+- **Nada leía esa salida:** en `scripts/` no hay nada que la use, y `recomplauncher.json` señala el final con el archivo `build/game/diva_extend`.
+- **Probado** en WSL con el paquete 0.10.10 y este `divaex`, con `LANG` en inglés, español, portugués, japonés y vacío: ayuda, orden desconocida, ISO que no existe, sin preparar, `lang` y un `settings.ini` con errores. Dos `prepare` completos de la ISO japonesa, en inglés (369 s, con un espejo de Zig caído) y en japonés, y `export-android` en portugués, los tres con código 0. Con una ISO de fans, solo hasta la mitad de la compilación. `play` se probó con un programa vacío en lugar del juego.
+- **Siguen en español:** los comentarios de `settings.ini` y de `lang.ini`. Al juntar la rama de Vulkan hay que traducir `divaex graphics`; hasta entonces `test_ui` fallará.
