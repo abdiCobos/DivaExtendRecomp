@@ -260,25 +260,85 @@ static uint8_t *zlib_stored(const uint8_t *raw, size_t raw_n, size_t *zn) {
     return z;
 }
 
+/* Un color de la imagen: sus píxeles, el color vivo más parecido y con cuál se fundió (él mismo: vivo). */
+typedef struct { uint8_t c[4]; int64_t dist, count; int near, to, index; } color;
+
+static int cmp_color(const void *a, const void *b) { return memcmp(a, b, 4); }
+
+/* Distancia al cuadrado con el color multiplicado por su alfa: lo transparente se parece entre sí. */
+static int64_t color_dist(const color *a, const color *b) {
+    int64_t d = (int64_t)(a->c[3] - b->c[3]) * 255;
+    d *= d;
+    for (int k = 0; k < 3; k++) { const int64_t v = a->c[k] * a->c[3] - b->c[k] * b->c[3]; d += v * v; }
+    return d + 650;   /* un empate a 0 lo decide el número de píxeles */
+}
+
+static void find_near(color *t, int n, int i) {
+    t[i].dist = INT64_MAX;
+    for (int j = 0; j < n; j++) {
+        if (j == i || t[j].to != j) continue;
+        const int64_t d = color_dist(&t[i], &t[j]);
+        if (d < t[i].dist) { t[i].dist = d; t[i].near = j; }
+    }
+}
+
+/* Deja 256 colores vivos: funde cada vez el que menos se nota (píxeles × distancia) con su vecino.
+ * shortcut: cuadrático en colores (las imágenes del juego tienen < 3000); con decenas de miles, otro método. */
+static void merge_colors(color *t, int n) {
+    if (n <= 256) return;
+    for (int i = 0; i < n; i++) find_near(t, n, i);
+    for (int left = n; left > 256; left--) {
+        int k = -1;
+        for (int i = 0; i < n; i++)
+            if (t[i].to == i && (k < 0 || t[i].count * t[i].dist < t[k].count * t[k].dist)) k = i;
+        t[k].to = t[k].near;
+        t[t[k].near].count += t[k].count;
+        for (int i = 0; i < n; i++) if (t[i].to == i && t[i].near == k) find_near(t, n, i);
+    }
+}
+
 size_t png_write_rgba(const uint8_t *rgba, int w, int h, uint8_t **out) {
-    const size_t stride = (size_t)w * 4, raw_n = (stride + 1) * h;
-    uint8_t *raw = calloc(1, raw_n);
+    const size_t npx = (size_t)w * h, raw_n = npx + h;
+    uint8_t *sorted = malloc(npx * 4), *raw = calloc(1, raw_n), *z = NULL, *o = NULL, *p = NULL;
+    color *t = NULL;
     size_t zn = 0;
+    int n = 0;
     *out = NULL;
-    if (!raw) return 0;
-    for (int y = 0; y < h; y++) memcpy(raw + y * (stride + 1) + 1, rgba + y * stride, stride);   /* filtro 0 */
-    uint8_t *z = zlib_stored(raw, raw_n, &zn), *o = z ? malloc(zn + 64) : NULL;
-    free(raw);
-    if (!o) { free(z); return 0; }
+    if (!sorted || !raw) goto done;
+    memcpy(sorted, rgba, npx * 4);
+    qsort(sorted, npx, 4, cmp_color);
+    for (size_t i = 0; i < npx; i++) n += !i || cmp_color(sorted + i * 4, sorted + i * 4 - 4);
+    if (!(t = calloc((size_t)n, sizeof *t))) goto done;
+    n = 0;
+    for (size_t i = 0; i < npx; i++) {
+        if (!i || cmp_color(sorted + i * 4, sorted + i * 4 - 4)) { memcpy(t[n].c, sorted + i * 4, 4); t[n].to = n; n++; }
+        t[n - 1].count++;
+    }
+    merge_colors(t, n);
+    uint8_t pal[256 * 3], alpha[256];
+    int np = 0;
+    for (int i = 0; i < n; i++)
+        if (t[i].to == i) { memcpy(pal + np * 3, t[i].c, 3); alpha[np] = t[i].c[3]; t[i].index = np++; }
+    for (size_t i = 0; i < npx; i++) {   /* filtro 0 en todas las filas */
+        const color *c = bsearch(rgba + i * 4, t, (size_t)n, sizeof *t, cmp_color);
+        while (c->to != c - t) c = t + c->to;
+        raw[i + i / w + 1] = (uint8_t)c->index;
+    }
+    z = zlib_stored(raw, raw_n, &zn);
+    p = o = z ? malloc(zn + 128 + sizeof pal + sizeof alpha) : NULL;
+    if (!o) goto done;
     uint8_t ihdr[13] = { 0 };
     put32(ihdr, (uint32_t)w); put32(ihdr + 4, (uint32_t)h);
-    ihdr[8] = 8; ihdr[9] = 6;   /* 8 bits, RGBA */
+    ihdr[8] = 8; ihdr[9] = 3;   /* 8 bits, con paleta */
     memcpy(o, "\x89PNG\r\n\x1a\n", 8);
-    uint8_t *p = chunk(o + 8, "IHDR", ihdr, 13);
+    p = chunk(o + 8, "IHDR", ihdr, 13);
+    p = chunk(p, "PLTE", pal, (uint32_t)np * 3);
+    p = chunk(p, "tRNS", alpha, (uint32_t)np);
     p = chunk(p, "IDAT", z, (uint32_t)zn);
     p = chunk(p, "IEND", NULL, 0);
-    free(z);
     *out = o;
+done:
+    free(sorted); free(raw); free(t); free(z);
     return (size_t)(p - o);
 }
 

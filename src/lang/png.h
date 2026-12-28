@@ -22,8 +22,9 @@ size_t png_rewrite(const uint8_t *orig, size_t n, const png_indexed *p, uint8_t 
 
 /* Cualquier PNG de 8 bits por canal (o indexado) sin entrelazar, como RGBA (w × h × 4 bytes; libera con free). */
 uint8_t *png_read_rgba(const uint8_t *png, size_t n, int *w, int *h);
-/* Un PNG RGBA de 8 bits sin comprimir. Devuelve el tamaño, o 0. Libera con free. El juego lo acepta
- * en lugar de los indexados (probado con menu_title_home.png). */
+/* Píxeles RGBA como un PNG de 8 bits con paleta, sin comprimir; si tienen más de 256 colores, funde los
+ * que menos se notan. Con paleta, como los del juego: en RGBA ocupan 4 veces más, su memoria se llena y
+ * la pantalla de resultados sale sin números. Devuelve el tamaño, o 0. Libera con free. */
 size_t png_write_rgba(const uint8_t *rgba, int w, int h, uint8_t **out);
 
 /* inflate de zlib (RFC 1950/1951). Devuelve los bytes escritos o -1. */

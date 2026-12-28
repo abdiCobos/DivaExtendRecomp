@@ -144,6 +144,21 @@ int main(int argc, char **argv) {
     uint8_t *back = n2 ? png_read_rgba(png2, n2, &w2, &h2) : NULL;
     CHECK(back && w2 == 9 && h2 == 5 && !memcmp(back, rgba, 9 * 5 * 4));
 
+    /* con más de 256 colores: sigue con paleta, lo muy usado queda exacto y lo demás casi igual */
+    static uint8_t big[64 * 64 * 4];
+    for (int i = 0; i < 64 * 64; i++) {
+        uint8_t *c = big + i * 4;
+        if (i < 2048) { c[0] = 255; c[1] = 0; c[2] = 128; c[3] = 255; }
+        else { c[0] = (uint8_t)(i % 64); c[1] = (uint8_t)(i / 64); c[2] = 40; c[3] = i % 2 ? 255 : 200; }
+    }
+    const size_t n3 = png_write_rgba(big, 64, 64, &png2);
+    CHECK(n3 > 0 && png2[24] == 8 && png2[25] == 3);   /* IHDR: 8 bits, tipo 3 */
+    back = n3 ? png_read_rgba(png2, n3, &w2, &h2) : NULL;
+    CHECK(back && w2 == 64 && h2 == 64 && !memcmp(back, big, 2048 * 4));
+    int worst = 0;
+    for (int i = 0; back && i < 64 * 64 * 4; i++) { const int d = abs(back[i] - big[i]); if (d > worst) worst = d; }
+    CHECK(worst <= 8);
+
     /* el índice de una hoja: crece la pieza que contiene el texto, las demás líneas quedan igual */
     const char *log = "menu/menu_help_01.png\r\n512 * 128\r\n2\r\nhp01_a.png 0 0 40 11\r\nhp01_b.png 94 0 38 11\r\n";
     const int texts[2][3] = { { 2, 9, 71 }, { 96, 9, 120 } };   /* el segundo cabe: no cambia */
