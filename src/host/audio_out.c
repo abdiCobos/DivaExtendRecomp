@@ -38,10 +38,10 @@
 #define RATE          44100
 #define SLOTS         16
 #define QUEUE_FRAMES  44100
-#define QUEUE_TARGET  1024     /* past this a queue is played off a little faster */
+#define QUEUE_TARGET  1536     /* past this a queue is played off a little faster */
 #define QUEUE_TRIM    (QUEUE_TARGET * 3 / 2)   /* past this all the time, it is cut back at once */
 #define TRIM_LOOKS    43       /* buffers looked over for the shortest a queue has been: half a second */
-#define PREROLL       1024     /* hold a queue back until it has this much */
+#define PREROLL       1536     /* hold a queue back until it has this much */
 #define BUFFERS       4        /* to start with: one more each time the card keeps running dry */
 #define MAX_BUFFERS   16
 #define BUFFER_FRAMES 512
@@ -104,13 +104,15 @@ static void mix(int16_t *out, uint32_t frames) {
             q->looks = 0;
         }
         if (q->count > longest) longest = q->count;
-        const uint32_t take = q->count < frames ? q->count : frames;
+        /* A little short, as when a block comes a millisecond late: what there is, stretched over the
+         * whole buffer, instead of a silence until the preroll is back. */
+        const uint32_t take = q->count < frames / 2 ? q->count : frames;
         if (take < frames) {
             short_of_data = 1;
             q->primed = 0;
         }
         /* The `used` frames go smoothly into the `take` to play, and a frame more when it is long. */
-        const uint32_t used = take == frames && q->count > QUEUE_TARGET ? frames + 1 : take;
+        const uint32_t used = q->count > QUEUE_TARGET ? frames + 1 : q->count < frames ? q->count : frames;
         for (uint32_t i = 0; i < take; i++) {
             const uint32_t place = i * (used - 1) * 256 / (take > 1 ? take - 1 : 1);
             const uint32_t next = place >> 8, part = place & 255;

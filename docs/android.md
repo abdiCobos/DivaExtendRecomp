@@ -94,7 +94,7 @@ diva_launcher.exe --export-android <carpeta>
 |---|---|---|
 | **An1** | ✅ El juego arranca en un teléfono (2026-12-14, ver abajo) | — |
 | **An2** | ✅ Renderizador para ES 3 (parche `0029`, probado en PC con `PSPRECOMP_GL_DEPTH_EMU=1`) | An1 para probarlo en ES |
-| **An3** | ✅ El juego en la carpeta `DivaExtendRecomp` del teléfono, idioma y ajustes de `settings.ini`, pausa al salir de la app (2026-12-14, ver abajo). Falta el botón «atrás» | — |
+| **An3** | ✅ El juego en la carpeta `DivaExtendRecomp` del teléfono, idioma y ajustes de `settings.ini`, pausa al salir de la app (2026-12-14, ver abajo) | — |
 | **An4** | ✅ Controles táctiles (2026-12-14, ver abajo); se esconden con un control (probado con un Switch Pro por Bluetooth). Falta poder moverlos | — |
 | **An5** | ✅ `--export-android` en el launcher de Windows (probado) y `divaex export-android` en Linux (compila, sin probar). Falta el botón (con An1) | — |
 | **An7** | Preparar en el teléfono: Zig y nuestras herramientas dentro de la APK, cola de compilación con pausa por temperatura y reanudación | An1 |
@@ -170,7 +170,7 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 ## An3: la carpeta del juego, los ajustes y salir de la app (2026-12-14)
 
 - **El botón «Android» del launcher** (junto a «Elegir ISO» y «Partidas», activo con el juego preparado): explica los pasos, borra la exportación anterior y exporta a `Android\DivaExtendRecomp` junto al launcher. Usa el mismo disco, así que `game\jp` va con enlaces duros y no ocupa más. Al acabar abre la carpeta. Es lo mismo que `--export-android <carpeta>`.
-- **La carpeta:** el jugador copia la carpeta de «Exportar para Android» a la memoria interna con el nombre **`DivaExtendRecomp`** (`/sdcard/DivaExtendRecomp`, junto a Download). Para leerla, la app pide **«Acceso a todos los archivos»** (`MANAGE_EXTERNAL_STORAGE`): `DivaActivity.java` abre esa pantalla de Ajustes si no tiene el permiso. Sin el juego, el host muestra un aviso (español e inglés) y vuelve a mirar una vez. El registro queda en `DivaExtendRecomp/log.txt`. La carpeta privada de la app sigue teniendo prioridad, para las pruebas (`bench-android.ps1`).
+- **La carpeta:** el jugador copia la carpeta de «Exportar para Android» a la memoria interna con el nombre **`DivaExtendRecomp`** (`/sdcard/DivaExtendRecomp`, junto a Download). Para leerla, la app pide **«Acceso a todos los archivos»** (`MANAGE_EXTERNAL_STORAGE`): `DivaActivity.java` abre esa pantalla de Ajustes si no tiene el permiso. Sin el juego, el host muestra un aviso (español e inglés) y vuelve a mirar una vez. El registro queda en `DivaExtendRecomp/log.txt`, y el de la partida anterior en `log-prev.txt`. La carpeta privada de la app sigue teniendo prioridad, para las pruebas (`bench-android.ps1`).
   - Se eligió eso y no el selector de carpetas de Android (SAF) porque el runtime lee el disco con rutas y `fopen`; con SAF habría que copiar 1,8 GB a la carpeta privada. El permiso no vale para Google Play, pero la APK no va ahí.
 - **El idioma:** el host lee `idioma` de `game/data/settings.ini` (lo pone el launcher del PC) y, si se exportó, arranca `game/lang/<idioma>/eboot.reloc.elf` con su `disc`. Probado con es-MX.
   - **La exportación ocupaba 1,8 GB por idioma:** en el PC los archivos de `game/lang/*/disc` iguales a los de `game/jp` son enlaces duros, pero al copiarlos al teléfono son copias enteras. `--export-android` limpia antes los idiomas (`prune_langs`) y ahora son 19–22 MB cada uno. De los idiomas de fans (~500 MB cada uno) solo exporta el elegido.
@@ -178,7 +178,7 @@ Redmi Note 12 (Helio G96: 2 A76 a 2,05 GHz y 6 A55 a 2,0 GHz; Mali-G57 MC2), esc
 - **Salir y volver:** Android quita la superficie de la ventana mientras la app está en segundo plano y da otra al volver. El hilo del GE suelta el contexto GL y espera en su siguiente presentación (`psp_window_hold`, parche `0035`); con él se para el juego, que espera al GE. SDL pausa el sonido. Al volver, el contexto toma la superficie nueva en la primera presentación, aunque no se haya parado. Probado varias veces seguidas: la imagen, el sonido y los controles vuelven.
 - **Falta:**
   - ~~Los videos se veían negros~~: resuelto con FFmpeg para Android (ver abajo).
-  - **El botón «atrás»** cierra la app sin preguntar.
+  - ~~El botón «atrás» cerraba la app sin preguntar~~: desde el 2026-12-27 no hace nada (`SDL_HINT_ANDROID_TRAP_BACK_BUTTON`); se sale con el botón de inicio. Compilado, sin probar aún en el teléfono.
   - Una copia vieja de 2,2 GB que dejó `adb` en `Android/data/<paquete>/files` y la app no puede leer: se puede borrar del teléfono.
 
 ## Control, FPS y videos (2026-12-14)

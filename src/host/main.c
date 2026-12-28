@@ -555,7 +555,7 @@ static unsigned __stdcall watchdog(void *arg) {
                     (unsigned long long)psp_display_vblanks(), (unsigned long long)psp_display_flips(),
                     (unsigned long long)psp_ge_command_count());
             fprintf(stderr, "[audio] bloques %ld  pico %ld  volumen max 0x%lX  subidas sin datos %llu  cola %.0f ms  recortes %llu%s%c",
-                    g_aud_blocks, g_aud_peak, g_aud_vmax, (unsigned long long)audio_out_underruns(),
+                    (long)g_aud_blocks, (long)g_aud_peak, (unsigned long)g_aud_vmax, (unsigned long long)audio_out_underruns(),
                     audio_out_queued_now(), (unsigned long long)audio_out_trims(),
                     g_mute ? "  (silenciado)" : "", 10);
             g_aud_peak = 0; g_aud_vmax = 0;
@@ -858,10 +858,14 @@ int main(int argc, char **argv) {
     if (!root) return 1;
     snprintf(g_android_root, sizeof g_android_root, "%s", root);
     snprintf(log, sizeof log, "%s/log.txt", root == priv && ext ? ext : root);   /* donde el jugador lo encuentra */
+    char prev[1200];
+    snprintf(prev, sizeof prev, "%.*s-prev.txt", (int)strlen(log) - 4, log);   /* log-prev.txt: el de la partida anterior */
+    rename(log, prev);
     freopen(log, "w", stderr);
     fprintf(stderr, "[host] carpeta del juego: %s\n", root);
     /* Siempre apaisado: con una ventana redimensionable SDL deja girar a vertical. */
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   /* «atrás» (o su gesto) cerraba el juego a media canción */
     snprintf(eboot, sizeof eboot, "%s/game/jp/PSP_GAME/SYSDIR/NPJH50465_EBOOT.reloc.elf", root);
     snprintf(disc, sizeof disc, "%s/game/jp", root);
     snprintf(data, sizeof data, "%s/game/data", root);

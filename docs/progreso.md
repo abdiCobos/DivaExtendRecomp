@@ -1623,3 +1623,9 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **El tar.gz de Linux** lleva `recomplauncher.json` (`scripts/paquete/recomplauncher-linux.json`): Quiver pide la ISO al pulsar Play, ejecuta `divaex prepare` y abre el juego. En el repo no puede estar en la raíz con ese nombre: Quiver lo usaría también en Windows.
 - **Probado** en WSL imitando ese paso (sin terminal, carpeta con espacios, paquete 0.10.9 e ISO inglesa v2.0 rev3): 189 s, código 0. **Sin probar** en el propio Quiver.
 - **Límite:** tras cada versión nueva, Quiver repite `prepare` entero (unos 3 minutos) y necesita que la ISO siga en su sitio.
+
+## 2026-12-27: microcortes de audio, «atrás» y registro anterior en Android
+
+- **Microcortes:** en las canciones, la cola de una voz se vaciaba 0,4–0,7 veces por segundo y cada vez callaba 10–25 ms. Pasaba desde antes, a 30 y a 60 FPS. Ahora la cola espera a tener 1536 muestras (antes 1024) y, si a un búfer le falta menos de la mitad, se estira lo que hay en vez de callar (`audio_out.c`).
+- **Medido:** unos 70 s de canción, de ~30 huecos a 3. En una partida real en Windows 11 (Direct3D 11, 144 FPS, con sonido), 2 huecos en 265 s, los dos al arrancar, y sin cortes al oído. **Sin comprobar** si resuelve el issue 6.
+- **Android:** «atrás» ya no cierra el juego (`SDL_HINT_ANDROID_TRAP_BACK_BUTTON`), y el registro de la partida anterior se conserva en `log-prev.txt`.
