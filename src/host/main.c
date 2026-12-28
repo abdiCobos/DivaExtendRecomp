@@ -17,6 +17,7 @@
 #include <psprecomp/hle.h>
 #include <psprecomp/mem.h>
 #include <psprecomp/module.h>
+#include <psprecomp/touch.h>
 #include <psprecomp/window.h>
 
 #ifdef _WIN32
@@ -750,6 +751,9 @@ static int divaex_main(int argc, char **argv) {
     g_60fps = fps_mode != 0;
     g_song_hz_monitor = fps_mode == 2;
     if (getenv("DIVAEX_HZ") && g_60fps) g_song_hz = atof(getenv("DIVAEX_HZ"));   /* sin 60 FPS el juego espera dos vblanks */
+#ifdef __ANDROID__
+    psp_touch_set_opacity(g_settings.touch_opacity / 100.f);
+#endif
     if (g_settings.renderer != DIVAEX_SOFTWARE) {
         psp_render_gl_set_scale(g_settings.scale);
         psp_render_gl_set_present_filter(g_settings.smooth);

@@ -37,12 +37,12 @@ int main(int argc, char **argv) {
     settings_load(dir);
     assert(g_settings.renderer == DIVAEX_GL && g_settings.scale == 2 && g_settings.window_mode == 0);
     assert(g_settings.smooth && !g_settings.show_fps && g_settings.volume == 100 && g_settings.vsync);
-    assert(!g_settings.fps60 && !g_settings.wide && !g_settings.lang[0] && !g_settings.background);
+    assert(!g_settings.fps60 && !g_settings.wide && !g_settings.lang[0] && !g_settings.background && g_settings.touch_opacity == 50);
 
     /* guardar y leer devuelve cada campo */
     divaex_settings want = g_settings;
     want.renderer = DIVAEX_D3D11; want.scale = 5; want.window_mode = 2; want.smooth = 0; want.show_fps = 1; want.volume = 37;
-    want.vsync = 0; want.fps60 = 2; want.tex_filter = 2; want.aniso = 8; want.wide = 1; want.background = 7;
+    want.vsync = 0; want.fps60 = 2; want.tex_filter = 2; want.aniso = 8; want.wide = 1; want.touch_opacity = 80; want.background = 7;
     snprintf(want.lang, sizeof want.lang, "%s", "pt-BR");
     for (int i = 0; i < DIVAEX_BUTTONS; i++) { want.keys[i] = 10 + i; want.pads[i] = 1u << i; }
     g_settings = want;

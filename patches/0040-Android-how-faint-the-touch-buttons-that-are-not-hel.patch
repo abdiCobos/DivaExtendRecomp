@@ -1,0 +1,87 @@
+From 9c64e4a1e5df9e232f00f81931bd80e4f74fdc84 Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 22:12:45 -0700
+Subject: [PATCH] Android: how faint the touch buttons that are not held are
+ drawn is the host's to say (psp_touch_set_opacity), wide picture or not
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ include/psprecomp/touch.h |  8 +++++---
+ src/render_gl.c           |  3 +--
+ src/touch.c               | 11 ++++++-----
+ 3 files changed, 12 insertions(+), 10 deletions(-)
+
+diff --git a/include/psprecomp/touch.h b/include/psprecomp/touch.h
+index 210c8df..8848824 100644
+--- a/include/psprecomp/touch.h
++++ b/include/psprecomp/touch.h
+@@ -10,9 +10,11 @@ void psp_touch_event(const union SDL_Event *e, float aspect);
+ /* The PSP buttons the fingers hold now (the same bits as psp_ctrl_set). */
+ uint32_t psp_touch_buttons(void);
+ /* The buttons drawn into a w x h RGBA picture (straight alpha, top row first), those not held as faint
+- * as opacity (0..1) says. Returns 1 when it differs from the last call's: another size or opacity, or
+- * other buttons held. */
+-int psp_touch_image(int w, int h, float opacity, const uint32_t **rgba);
++ * as psp_touch_set_opacity says. Returns 1 when it differs from the last call's: another size, or other
++ * buttons held. */
++int psp_touch_image(int w, int h, const uint32_t **rgba);
++/* 0..1 (1 unless set); before the first picture. */
++void psp_touch_set_opacity(float opacity);
+ /* Hidden while a controller is played (psp_touch_hide from the window's thread); a finger on the
+  * screen shows them again. */
+ void psp_touch_hide(int hide);
+diff --git a/src/render_gl.c b/src/render_gl.c
+index 09fb8a5..28226fe 100644
+--- a/src/render_gl.c
++++ b/src/render_gl.c
+@@ -3564,8 +3564,7 @@ static void draw_touch(int cw, int ch) {
+     }
+     const int w = cw / 2, h = ch / 2;
+     const uint32_t *img;
+-    /* in a wide picture they lie over the game's menus, not over the bars beside it */
+-    const int changed = psp_touch_image(w, h, g_wide ? .5f : 1, &img);
++    const int changed = psp_touch_image(w, h, &img);
+     glBindTexture(GL_TEXTURE_2D, g_touch_tex);
+     if (changed) {
+         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+diff --git a/src/touch.c b/src/touch.c
+index 0b68806..3a68645 100644
+--- a/src/touch.c
++++ b/src/touch.c
+@@ -134,11 +134,13 @@ static void over(float *px, float r, float g, float b, float a) {
+ static uint32_t *g_image;
+ static int g_image_w, g_image_h;
+ static uint32_t g_image_held = (uint32_t)-1;
+-static float g_image_opacity;
++static float g_opacity = 1;
+ 
+-int psp_touch_image(int w, int h, float opacity, const uint32_t **rgba) {
++void psp_touch_set_opacity(float opacity) { g_opacity = opacity; }
++
++int psp_touch_image(int w, int h, const uint32_t **rgba) {
+     const uint32_t held = g_held;
+-    if (g_image && w == g_image_w && h == g_image_h && held == g_image_held && opacity == g_image_opacity) { *rgba = g_image; return 0; }
++    if (g_image && w == g_image_w && h == g_image_h && held == g_image_held) { *rgba = g_image; return 0; }
+     if (w != g_image_w || h != g_image_h) {
+         free(g_image);
+         g_image = (uint32_t *)malloc((size_t)w * h * 4);
+@@ -146,7 +148,6 @@ int psp_touch_image(int w, int h, float opacity, const uint32_t **rgba) {
+         g_image_h = h;
+     }
+     g_image_held = held;
+-    g_image_opacity = opacity;
+     *rgba = g_image;
+     if (!g_image) return 0;
+     memset(g_image, 0, (size_t)w * h * 4);
+@@ -182,7 +183,7 @@ int psp_touch_image(int w, int h, float opacity, const uint32_t **rgba) {
+                 o[0] = (uint8_t)(p[0] * 255 + .5f);
+                 o[1] = (uint8_t)(p[1] * 255 + .5f);
+                 o[2] = (uint8_t)(p[2] * 255 + .5f);
+-                o[3] = (uint8_t)(p[3] * (on ? 1 : opacity) * 255 + .5f);
++                o[3] = (uint8_t)(p[3] * (on ? 1 : g_opacity) * 255 + .5f);
+             }
+     }
+     return 1;
+-- 
+2.53.0.windows.1
+

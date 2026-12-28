@@ -8,6 +8,7 @@
     <string name="idioma">ゲームの言語</string>
     <string name="japones">日本語（オリジナル）</string>
     <string name="ancha">ワイド画面（試験的）：左右の黒帯がなくなり、曲中のステージが広く見えます</string>
+    <string name="opacidad">ボタンの不透明度：%d%%</string>
     <string name="guardar">保存して再起動</string>
     <string name="volver">ゲームに戻る</string>
     <string name="salir">終了</string>

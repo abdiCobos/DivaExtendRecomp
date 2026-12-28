@@ -1849,6 +1849,19 @@ done:
     return ok;
 }
 
+static uint64_t mtime(const wchar_t *p) {
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    return GetFileAttributesExW(p, GetFileExInfoStandard, &a) ? (uint64_t)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime : 0;
+}
+
+/* La línea de lang.ini que dice qué launcher armó el idioma: su fecha. Se mira que sea la misma y no cuál es
+ * mayor: al descomprimir una actualización conserva la del paquete, que puede ser anterior a la del idioma. */
+static void launcher_id(char *out, size_t n) {
+    wchar_t p[MAX_PATH];
+    GetModuleFileNameW(NULL, p, MAX_PATH);
+    snprintf(out, n, "# %llx\n", (unsigned long long)mtime(p));
+}
+
 /* Arma game\lang\<código>\ desde lang\<código>.txt: el EBOOT japonés con las frases traducidas,
  * el disco como enlaces duros y lang.ini. Devuelve 1 si salió bien. Las frases con problemas se
  * informan y se dejan en japonés. */
@@ -1904,7 +1917,9 @@ static int build_lang(const wchar_t *code) {
     }
     f = _wfopen(ini, L"wb");
     if (f) {
-        fprintf(f, "# Generado por el launcher desde lang\\%ls.txt. Se rehace al cambiar la traducción.\nnombre = %s\n", code, name_u8[0] ? name_u8 : "?");
+        char id[32];
+        launcher_id(id, sizeof id);
+        fprintf(f, "# Generado por el launcher desde lang\\%ls.txt. Se rehace al cambiar la traducción.\nnombre = %s\n%s", code, name_u8[0] ? name_u8 : "?", id);
         fclose(f);
     }
     logf_(L"Idioma %s: %d frases traducidas.", code, n);
@@ -1977,13 +1992,8 @@ static void set_status(const wchar_t *s) { wcsncpy(g_status_text, s, 255); g_sta
 
 /* ---- idiomas incluidos: lang\<código>.txt, armados en game\lang\<código>\ --------------- */
 
-static uint64_t mtime(const wchar_t *p) {
-    WIN32_FILE_ATTRIBUTE_DATA a;
-    return GetFileAttributesExW(p, GetFileExInfoStandard, &a) ? (uint64_t)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime : 0;
-}
-
-/* Si un idioma incluido no está armado, o algo de lo que sale es más nuevo: sus tablas, letras.txt, la
- * fuente o el propio launcher (que puede componer distinto tras una actualización). */
+/* Si un idioma incluido no está armado, algo de lo que sale es más nuevo (sus tablas, letras.txt o la
+ * fuente) o lo armó otro launcher (que puede componer distinto tras una actualización). */
 static int lang_stale(const wchar_t *code) {
     wchar_t p[MAX_PATH], lang[MAX_PATH];
     path_join(p, MAX_PATH, g_root, L"game\\lang");
@@ -2002,8 +2012,16 @@ static int lang_stale(const wchar_t *code) {
     if (mtime(p) > built) return 1;
     path_join(p, MAX_PATH, g_root, L"fonts\\MPLUSRounded1c-Bold.ttf");
     if (mtime(p) > built) return 1;
-    GetModuleFileNameW(NULL, p, MAX_PATH);
-    return mtime(p) > built;
+    char id[32], line[256];
+    launcher_id(id, sizeof id);
+    path_join(p, MAX_PATH, g_root, L"game\\lang");
+    path_join(p, MAX_PATH, p, code);
+    path_join(p, MAX_PATH, p, L"lang.ini");
+    FILE *f = _wfopen(p, L"rb");
+    int same = 0;
+    while (f && fgets(line, sizeof line, f)) same |= !strcmp(line, id);
+    if (f) fclose(f);
+    return !same;
 }
 
 /* Arma los idiomas incluidos (todos, o solo los desactualizados). Devuelve cuántos armó. */

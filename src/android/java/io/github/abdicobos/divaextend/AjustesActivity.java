@@ -31,7 +31,7 @@ public class AjustesActivity extends Activity {
     private AjustesIni ini;
     private final List<String> langs = new ArrayList<>();   /* carpetas de game/lang; "" = japonés */
     private Spinner graphics, scale, fps, lang;
-    private SeekBar volume;
+    private SeekBar volume, opacity;
     private CheckBox wide;
 
     @Override
@@ -66,17 +66,8 @@ public class AjustesActivity extends Activity {
         wide = findViewById(R.id.ancha);
         wide.setChecked(ini.get("pantalla_ancha", 0, 0, 1) != 0);
 
-        TextView volumeText = findViewById(R.id.volumen_texto);
-        volume = findViewById(R.id.volumen);
-        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
-                volumeText.setText(getString(R.string.volumen, value));
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-        volumeText.setText(getString(R.string.volumen, 0));
-        volume.setProgress(ini.get("volumen", 100, 0, 100));
+        volume = slider(R.id.volumen, R.id.volumen_texto, R.string.volumen, ini.get("volumen", 100, 0, 100));
+        opacity = slider(R.id.opacidad, R.id.opacidad_texto, R.string.opacidad, ini.get("opacidad_botones", 50, 10, 100));
 
         List<String> names = new ArrayList<>();
         langs.add("");
@@ -98,9 +89,24 @@ public class AjustesActivity extends Activity {
         findViewById(R.id.guardar).setOnClickListener(this::saveAndRestart);
         findViewById(R.id.volver).setOnClickListener(v -> finish());
         findViewById(R.id.salir).setOnClickListener(v -> {
+            /* La tarea entera y antes que el proceso: si queda el juego debajo, Android lo vuelve a abrir */
+            for (ActivityManager.AppTask t : getSystemService(ActivityManager.class).getAppTasks()) t.finishAndRemoveTask();
             closeGame();
-            finishAndRemoveTask();
         });
+    }
+
+    /** Una barra con su valor en la etiqueta. */
+    private SeekBar slider(int id, int labelId, int text, int value) {
+        TextView label = findViewById(labelId);
+        SeekBar bar = findViewById(id);
+        bar.setProgress(value);
+        label.setText(getString(text, value));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int v, boolean user) { label.setText(getString(text, v)); }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        return bar;
     }
 
     /** «nombre = …» de lang.ini, como en el launcher. */
@@ -119,6 +125,7 @@ public class AjustesActivity extends Activity {
         ini.set("volumen", volume.getProgress());
         ini.set("idioma", langs.get(lang.getSelectedItemPosition()));
         ini.set("pantalla_ancha", wide.isChecked() ? 1 : 0);
+        ini.set("opacidad_botones", opacity.getProgress());
         try {
             ini.save();
         } catch (IOException e) {

@@ -999,6 +999,16 @@ static void link_tree(const char *from, const char *to) {
     closedir(d);
 }
 
+static time_t mtime(const char *p) { struct stat st; return stat(p, &st) ? 0 : st.st_mtime; }
+
+/* La línea de lang.ini que dice qué divaex armó el idioma: su fecha. Se mira que sea la misma y no cuál es
+ * mayor: al descomprimir una actualización conserva la del paquete, que puede ser anterior a la del idioma. */
+static void divaex_id(char *out, size_t n) {
+    char p[PATH_MAX];
+    join(p, g_root, "divaex");
+    snprintf(out, n, "# %llx\n", (unsigned long long)mtime(p));
+}
+
 /* Arma game/lang/<código>/: el EBOOT japonés con las frases traducidas, el disco y lang.ini. */
 static int build_lang(const char *code) {
     char table_path[PATH_MAX], letters_path[PATH_MAX], jp_elf[PATH_MAX], dir[PATH_MAX], elf[PATH_MAX], disc[PATH_MAX], jp[PATH_MAX], ini[PATH_MAX];
@@ -1049,7 +1059,9 @@ static int build_lang(const char *code) {
     }
     FILE *f = fopen(ini, "wb");
     if (f) {
-        fprintf(f, "# Generado por divaex desde lang/%s.txt. Se rehace al cambiar la traducción.\nnombre = %s\n", code, name_u8[0] ? name_u8 : "?");
+        char id[32];
+        divaex_id(id, sizeof id);
+        fprintf(f, "# Generado por divaex desde lang/%s.txt. Se rehace al cambiar la traducción.\nnombre = %s\n%s", code, name_u8[0] ? name_u8 : "?", id);
         fclose(f);
     }
     say("Idioma %s: %d frases traducidas.", code, n);
@@ -1059,23 +1071,28 @@ done:
     return ok;
 }
 
-static time_t mtime(const char *p) { struct stat st; return stat(p, &st) ? 0 : st.st_mtime; }
-
-/* Si un idioma incluido no está armado o algo de lo que sale es más nuevo (sus tablas, letras.txt, la
- * fuente o el propio divaex, que puede componer distinto tras una actualización). */
+/* Si un idioma incluido no está armado, algo de lo que sale es más nuevo (sus tablas, letras.txt o la
+ * fuente) o lo armó otro divaex (que puede componer distinto tras una actualización). */
 static int lang_stale(const char *code) {
     char p[PATH_MAX];
     snprintf(p, sizeof p, "%s/game/lang/%s/lang.ini", g_root, code);
     const time_t built = mtime(p);
     if (!built) return 1;
-    static const char *const DEPS[] = { "lang/%s.txt", "lang/%s_imagenes.txt", "lang/letras.txt", "fonts/MPLUSRounded1c-Bold.ttf", "divaex" };
+    static const char *const DEPS[] = { "lang/%s.txt", "lang/%s_imagenes.txt", "lang/letras.txt", "fonts/MPLUSRounded1c-Bold.ttf" };
     for (size_t i = 0; i < sizeof DEPS / sizeof *DEPS; i++) {
         char rel[128];
         snprintf(rel, sizeof rel, DEPS[i], code);
         join(p, g_root, rel);
         if (mtime(p) > built) return 1;
     }
-    return 0;
+    char id[32], line[256];
+    divaex_id(id, sizeof id);
+    snprintf(p, sizeof p, "%s/game/lang/%s/lang.ini", g_root, code);
+    FILE *f = fopen(p, "rb");
+    int same = 0;
+    while (f && fgets(line, sizeof line, f)) same |= !strcmp(line, id);
+    if (f) fclose(f);
+    return !same;
 }
 
 /* Arma los idiomas incluidos (todos, o solo los desactualizados). Devuelve cuántos armó. */
@@ -1331,7 +1348,7 @@ static int export_android(const char *dest) {
     char to[PATH_MAX];
     join(p, g_root, "game/jp"); join(to, dest, "game/jp"); link_tree(p, to);
     /* los idiomas incluidos (lang/<código>.txt, ~20 MB) y, de los de fans (~500 MB), solo el elegido */
-    prune_langs();
+    build_builtin_langs(1);   /* tras una actualización, sin haber jugado antes, seguirían los viejos */
     join(p, g_root, "game/data"); settings_load(p);
     join(p, g_root, "game/lang");
     DIR *ld = opendir(p);

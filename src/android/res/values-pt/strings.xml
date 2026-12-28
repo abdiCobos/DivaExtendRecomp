@@ -8,6 +8,7 @@
     <string name="idioma">Idioma do jogo</string>
     <string name="japones">Japonês (original)</string>
     <string name="ancha">Tela larga (experimental): sem barras pretas, e as músicas mostram mais do palco</string>
+    <string name="opacidad">Opacidade dos botões: %d%%</string>
     <string name="guardar">Salvar e reiniciar</string>
     <string name="volver">Voltar ao jogo</string>
     <string name="salir">Sair</string>

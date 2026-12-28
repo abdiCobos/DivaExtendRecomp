@@ -19,7 +19,7 @@ static const unsigned DEFAULT_PADS[DIVAEX_BUTTONS] = {
 
 /* con nombres: en la 0.10.4 se añadió d3d11 detrás de software y estos valores se corrieron un campo
  * (una instalación nueva salía con Direct3D 11, escala 0, volumen 1 % y sin VSync) */
-divaex_settings g_settings = { .scale = 2, .smooth = 1, .volume = 100, .vsync = 1 };   /* los controles, en settings_load */
+divaex_settings g_settings = { .scale = 2, .smooth = 1, .volume = 100, .vsync = 1, .touch_opacity = 50 };   /* los controles, en settings_load */
 
 const char *(*settings_text)(const char *es);
 #define T(es) (settings_text ? settings_text(es) : (es))
@@ -80,6 +80,8 @@ void settings_save(const char *data_dir) {
         "# Pantalla ancha (experimental, solo OpenGL): 1 la imagen sigue la forma de la ventana (21:9, 32:9...)\n"
         "# y las canciones muestran más escenario a los lados; 0 la pantalla de la PSP con franjas.\n"
         "pantalla_ancha = %d\n"
+        "# Opacidad de los botones táctiles (solo Android), de 10 a 100. El que se toca se ve entero.\n"
+        "opacidad_botones = %d\n"
         "# Idioma: vacío para el japonés original, o el nombre de una traducción instalada (game\\lang).\n"
         "idioma = %s\n"
         "# Controles (los edita el launcher), en este orden: arriba, derecha, abajo, izquierda, cruz, círculo,\n"
@@ -91,7 +93,7 @@ void settings_save(const char *data_dir) {
         "fondo = %d\n",
         RENDERER_NAME, g_settings.scale, WIN[clampi(g_settings.window_mode, 0, 2)],
         g_settings.smooth, g_settings.show_fps, g_settings.volume, g_settings.vsync, g_settings.fps60,
-        TEX[clampi(g_settings.tex_filter, 0, 2)], g_settings.aniso, g_settings.wide, g_settings.lang, keys, pads, g_settings.background);
+        TEX[clampi(g_settings.tex_filter, 0, 2)], g_settings.aniso, g_settings.wide, g_settings.touch_opacity, g_settings.lang, keys, pads, g_settings.background);
     const int ok = !ferror(f) & !fclose(f);
 #ifdef _WIN32
     if (!ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) {
@@ -148,6 +150,7 @@ static void apply(const char *key, const char *val) {
     else if (!strcmp(key, "vsync")) { if (num(key, val, &v)) g_settings.vsync = v != 0; }
     else if (!strcmp(key, "60fps")) { if (num(key, val, &v)) g_settings.fps60 = clampi(v, 0, 2); }
     else if (!strcmp(key, "pantalla_ancha")) { if (num(key, val, &v)) g_settings.wide = v != 0; }
+    else if (!strcmp(key, "opacidad_botones")) { if (num(key, val, &v)) g_settings.touch_opacity = clampi(v, 10, 100); }
     else if (!strcmp(key, "texturas")) g_settings.tex_filter = !strcmp(val, "suave") ? 1 : !strcmp(val, "pixel") ? 2 : 0;
     else if (!strcmp(key, "anisotropico")) {   /* una potencia de 2 hasta 16; lo demás, el escalón de abajo */
         if (!num(key, val, &v)) return;

@@ -15,7 +15,7 @@ uint64_t audio_out_underruns(void);
 uint64_t audio_out_trims(void);
 /* In ms, how long the longest queue held at the last buffer made: the sound now waiting here. */
 double audio_out_queued_now(void);
-/* Each frame of a song, as only then is a long queue cut back. */
+/* Each frame of a song: with one on, a long queue is cut back much sooner. */
 void audio_out_song_frame(void);
 
 #endif

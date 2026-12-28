@@ -19,6 +19,7 @@ typedef struct {
     int tex_filter;    /* texturas: 0 como el juego, 1 suaves (lineal), 2 píxel nítido (no en software) */
     int aniso;         /* filtrado anisotrópico: 0 no, o 2, 4, 8, 16 (no en software) */
     int wide;          /* pantalla ancha (experimental): la imagen sigue la forma de la ventana (no en software) */
+    int touch_opacity; /* botones táctiles de Android que no se tocan: 10..100 % */
     char lang[32];     /* idioma: "" = japonés original; si no, una carpeta de game\lang (lo usa el launcher) */
     /* Controles, en el orden de PSP_BIND_* (arriba, derecha, abajo, izquierda, cruz, círculo, cuadrado,
      * triángulo, L, R, START, SELECT): tecla virtual de Windows y botones del mando (bits con la

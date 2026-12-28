@@ -1632,9 +1632,10 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 
 ## 2026-12-27: ajustes en la app de Android y pantalla ancha
 
-- **Pantalla de ajustes** (issue 6): «atrás» la abre y para el juego. Gráficos (OpenGL ES o Vulkan), resolución, FPS, volumen, idioma y pantalla ancha, con «Guardar y reiniciar», «Volver al juego» y «Salir». Cambia solo sus claves de `settings.ini`. Detalles en `docs/android.md`.
-- **Pantalla ancha:** los botones táctiles, que caen encima de los menús, se dibujan a la mitad de opacidad mientras no se tocan (parche `0039`). Sigue apagada por defecto.
-- Probado en el emulador de Android 16. **Sin probar en el teléfono.**
+- **Pantalla de ajustes** (issue 6): «atrás» la abre y para el juego. Gráficos (OpenGL ES o Vulkan), resolución, FPS, volumen, opacidad de los botones, idioma y pantalla ancha, con «Guardar y reiniciar», «Volver al juego» y «Salir». Cambia solo sus claves de `settings.ini`. Detalles en `docs/android.md`.
+- **Pantalla ancha:** se enciende desde ahí; sigue apagada por defecto.
+- **Opacidad de los botones táctiles:** de 10 a 100 % mientras no se tocan, 50 % por defecto, con la pantalla ancha y sin ella (antes, 50 % fijo y solo con ella). Probada en el emulador y en el Redmi, con OpenGL ES y Vulkan.
+- Probado en el emulador de Android 16 y en el Redmi Note 12, con OpenGL ES y Vulkan. Ahí se vio que «Salir» volvía a abrir el juego; está corregido y probado en el teléfono con la 0.11.0 final, igual que la cola de audio al volver, que antes se quedaba en casi 1 s en los menús.
 
 ## 2026-12-27: divaex en el idioma del sistema
 
@@ -1680,3 +1681,10 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **Repasado:** Windows y Linux (WSL) dibujan igual que OpenGL con este código.
 - **Pendiente:** probar otros teléfonos, gráficas AMD y un Linux real con GPU.
 - **Detalle:** `docs/render_d3d_vulkan.md`, sección 4.
+
+## 2026-12-27: los idiomas incluidos se rehacen con cada launcher nuevo
+
+- **El fallo:** `lang_stale` miraba si el launcher (o `divaex`) era más nuevo que el idioma ya armado. Al actualizar, el programa conserva la fecha del paquete, así que quien abrió la versión anterior después de esa fecha se quedaba con los idiomas viejos (y sin las imágenes con paleta).
+- **Ahora:** `lang.ini` guarda la fecha del programa que lo armó y se rehace si no es la misma, sin mirar cuál es mayor. Un `lang.ini` de la 0.10.10, sin esa línea, también se rehace.
+- **`divaex export-android`** rehace los idiomas antes de copiarlos; antes solo lo hacía al jugar.
+- **Probado** en Windows (`--lang-update`) y en WSL (`divaex play` con un juego simulado): se rehacen con un programa más viejo que los idiomas y no se rehacen al repetir. Sin probar: la exportación para Android en Linux y la actualización completa desde la 0.10.10.

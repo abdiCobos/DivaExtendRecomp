@@ -14,11 +14,12 @@
  * controller is plugged in or a song loads, and meanwhile the sound comes late to the
  * notes. The game hands sound over in bursts, so how long a queue is at one moment says
  * little; the shortest it has been over half a second says what stays. When even that is
- * well past the target, what stays past it is cut at once, but only while a song plays:
- * there the queue holds steady and only a hold-up makes it long, while the title and its
- * demo are heavier, keep it long all the time, and would cut often for nothing, as late
- * sound does not matter there. A queue that runs dry waits for its preroll again: one
- * longer gap sounds better than many short. */
+ * well past the target, what stays past it is cut at once. While a song plays the queue
+ * holds steady and only a hold-up makes it long; the title and its demo are heavier, keep
+ * it longer, and late sound does not matter there, so with no song on it is cut only past
+ * a fifth of a second. It has to be: a card that keeps running dry fills the queue, and a
+ * full one loses its oldest sound at every block, heard as a stutter (issue 6). A queue
+ * that runs dry waits for its preroll again: one longer gap sounds better than many short. */
 
 #include "audio_out.h"
 
@@ -40,6 +41,7 @@
 #define QUEUE_FRAMES  44100
 #define QUEUE_TARGET  1536     /* past this a queue is played off a little faster */
 #define QUEUE_TRIM    (QUEUE_TARGET * 3 / 2)   /* past this all the time, it is cut back at once */
+#define QUEUE_TRIM_MENU (RATE / 5)             /* the same with no song on */
 #define TRIM_LOOKS    43       /* buffers looked over for the shortest a queue has been: half a second */
 #define PREROLL       1536     /* hold a queue back until it has this much */
 #define BUFFERS       4        /* to start with: one more each time the card keeps running dry */
@@ -97,7 +99,7 @@ static void mix(int16_t *out, uint32_t frames) {
         }
         if (!q->looks || q->count < q->shortest) q->shortest = q->count;
         if (++q->looks >= TRIM_LOOKS) {
-            if (q->shortest > QUEUE_TRIM && GetTickCount64() - g_song_seen_ms < SONG_GONE_MS) {
+            if (q->shortest > (GetTickCount64() - g_song_seen_ms < SONG_GONE_MS ? QUEUE_TRIM : QUEUE_TRIM_MENU)) {
                 queue_drop(q, q->shortest - QUEUE_TARGET);
                 InterlockedIncrement64(&g_trims);
             }

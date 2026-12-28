@@ -8,6 +8,7 @@
     <string name="idioma">Game language</string>
     <string name="japones">Japanese (original)</string>
     <string name="ancha">Widescreen (experimental): no black bars, and songs show more of the stage</string>
+    <string name="opacidad">Button opacity: %d%%</string>
     <string name="guardar">Save and restart</string>
     <string name="volver">Back to the game</string>
     <string name="salir">Quit</string>

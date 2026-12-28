@@ -8,6 +8,7 @@
     <string name="idioma">Idioma del juego</string>
     <string name="japones">Japonés (original)</string>
     <string name="ancha">Pantalla ancha (experimental): sin franjas negras, y las canciones muestran más escenario</string>
+    <string name="opacidad">Opacidad de los botones: %d %%</string>
     <string name="guardar">Guardar y reiniciar</string>
     <string name="volver">Volver al juego</string>
     <string name="salir">Salir</string>

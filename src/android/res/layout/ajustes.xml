@@ -21,10 +21,14 @@
                 <TextView style="@style/Etiqueta" android:labelFor="@id/fps" android:text="@string/fps" />
                 <Spinner android:id="@+id/fps" style="@style/Lista" android:entries="@array/fps" />
             </LinearLayout>
+            <!-- Dos en una fila: con siete, la pantalla ancha queda fuera de la vista en un teléfono -->
             <LinearLayout style="@style/Fila">
                 <TextView android:id="@+id/volumen_texto" style="@style/Etiqueta" android:labelFor="@id/volumen" />
                 <SeekBar android:id="@+id/volumen" android:layout_width="0dp" android:layout_height="wrap_content"
                     android:layout_weight="3" android:max="100" />
+                <TextView android:id="@+id/opacidad_texto" style="@style/Etiqueta" android:labelFor="@id/opacidad" />
+                <SeekBar android:id="@+id/opacidad" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="3" android:min="10" android:max="100" />
             </LinearLayout>
             <LinearLayout style="@style/Fila">
                 <TextView style="@style/Etiqueta" android:labelFor="@id/idioma" android:text="@string/idioma" />
