@@ -35,6 +35,7 @@ Cómo empezar (en una terminal, dentro de esta carpeta)
 2. ./divaex play   (o solo ./divaex)
 
 Idioma: ./divaex lang es-MX   (o en, pt-BR, o ja para el japonés original).
+Gráficos: ./divaex graphics gl   (el recomendado; o vulkan, en beta, o software, sin GPU).
 El launcher gráfico llegará después.
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START ·
 Retroceso = SELECT. Los mandos funcionan solos. F11 o Alt+Enter: pantalla completa.
@@ -66,5 +67,6 @@ or later, and any recent SteamOS) and OpenGL. SDL3 is included (sdk/lib); your s
 
 Language: ./divaex lang en   (or es-MX, pt-BR, or ja for the original Japanese). The graphical launcher
 will come later.
+Graphics: ./divaex graphics gl   (recommended; or vulkan, in beta, or software, without a GPU).
 Keys: arrows = d-pad · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START ·
 Backspace = SELECT. Controllers work out of the box. F11 or Alt+Enter: fullscreen.

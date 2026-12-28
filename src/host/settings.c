@@ -9,7 +9,8 @@
 #include <windows.h>
 #endif
 
-#define RENDERER_NAME (g_settings.software ? "software" : g_settings.d3d11 ? "d3d11" : "gl")
+static const char *const RENDERER[DIVAEX_RENDERERS] = { "gl", "vulkan", "d3d11", "software" };
+#define RENDERER_NAME RENDERER[clampi(g_settings.renderer, 0, DIVAEX_RENDERERS - 1)]
 
 #define PAD(n) (1u << (n))
 static const int DEFAULT_KEYS[DIVAEX_BUTTONS] = { 0x26, 0x27, 0x28, 0x25, 'Z', 'X', 'A', 'S', 'Q', 'W', 0x0D, 0x08 };
@@ -26,6 +27,12 @@ void settings_reset_controls(void) {
 }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+int settings_renderer(const char *name) {
+    int i = DIVAEX_RENDERERS - 1;
+    while (i > 0 && strcmp(name, RENDERER[i])) i--;
+    return i;
+}
 
 void settings_save(const char *data_dir) {
     static const char *const WIN[] = { "ventana", "sin_bordes", "completa" };
@@ -46,7 +53,7 @@ void settings_save(const char *data_dir) {
     fprintf(f,
         "# DivaExtendRecomp: opciones (las usa el juego al arrancar; el launcher las edita).\n"
         "\n"
-        "# Renderizador: gl (OpenGL 3.3, recomendado), d3d11 (Direct3D 11, Windows, en pruebas) o software (sin GPU, más lento).\n"
+        "# Renderizador: gl (OpenGL 3.3, recomendado), vulkan (en pruebas), d3d11 (Direct3D 11, Windows, en pruebas) o software (sin GPU, más lento).\n"
         "renderizador = %s\n"
         "# Resolución interna, de 1 a 8 veces la de la PSP (480x272). 1 para equipos modestos.\n"
         "escala = %d\n"
@@ -106,7 +113,7 @@ static char *trim(char *s) {
 static int g_broken_0104;
 static int repair_0104(void) {
     if (!g_broken_0104) return 0;
-    g_settings.d3d11 = 0;                                     /* «d3d11» */
+    g_settings.renderer = DIVAEX_GL;                          /* «d3d11» */
     if (g_settings.scale <= 1) g_settings.scale = 2;          /* «escala = 0», 1 al leerla */
     if (g_settings.window_mode == 1) g_settings.window_mode = 0;   /* «sin_bordes» */
     g_settings.smooth = 1;
@@ -128,7 +135,7 @@ static int num(const char *key, const char *val, int *v) {
 
 static void apply(const char *key, const char *val) {
     int v;
-    if (!strcmp(key, "renderizador")) { g_settings.software = !strcmp(val, "software"); g_settings.d3d11 = !strcmp(val, "d3d11"); }
+    if (!strcmp(key, "renderizador")) g_settings.renderer = settings_renderer(val);
     else if (!strcmp(key, "escala")) { if (num(key, val, &v)) g_settings.scale = clampi(v, 1, 8); }
     else if (!strcmp(key, "ventana"))
         g_settings.window_mode = !strcmp(val, "completa") ? 2 : !strcmp(val, "sin_bordes") ? 1 : 0;

@@ -1623,3 +1623,37 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **El tar.gz de Linux** lleva `recomplauncher.json` (`scripts/paquete/recomplauncher-linux.json`): Quiver pide la ISO al pulsar Play, ejecuta `divaex prepare` y abre el juego. En el repo no puede estar en la raíz con ese nombre: Quiver lo usaría también en Windows.
 - **Probado** en WSL imitando ese paso (sin terminal, carpeta con espacios, paquete 0.10.9 e ISO inglesa v2.0 rev3): 189 s, código 0. **Sin probar** en el propio Quiver.
 - **Límite:** tras cada versión nueva, Quiver repite `prepare` entero (unos 3 minutos) y necesita que la ISO siga en su sitio.
+
+## 2026-12-27: Vulkan, etapa 1 (Windows)
+
+- **Nuevo motor gráfico** `gpu_vk.c` en el fork (parche `0038`), con las mismas llamadas de `gpu_api.h` que Direct3D 11; `render_gl.c` solo cambia para elegirlo. Se prueba con `DIVAEX_RENDERER=vulkan`. OpenGL sigue siendo el normal, y es lo que se usa si Vulkan no arranca. Sin descargas: cabeceras de SDL3 y `glslc` del NDK.
+- **Mismas pantallas que OpenGL** en la RTX 3050 y en la Iris Xe, también en español, con contador de FPS, ventana que cambia de tamaño y minimizada.
+- **Medido** (cuatro ejecuciones de cada uno): mismos FPS (~101), el hilo del GE no gasta menos CPU (12–13 % frente a 9–13 %), el del controlador baja de ~7 a ~2 %, y la RAM sube unos 85 MB.
+- **Pendiente entonces**, hecho en la etapa 4: Android, la RAM y la capa de validación.
+- **Detalle:** `docs/render_d3d_vulkan.md`, sección 4.
+
+## 2026-12-27: Vulkan, etapa 2 (ajustes, launcher y divaex)
+
+- **`settings.ini`:** `renderizador = vulkan`. Los dos campos de antes (`software` y `d3d11`) son ahora uno, `g_settings.renderer`, y los nombres están en un solo sitio (`settings_renderer`). Un nombre desconocido sigue siendo OpenGL.
+- **Launcher:** OpenGL 3.3 → Vulkan (beta) → Direct3D 11 (beta) → Software, en los dos sentidos. El rótulo es el mismo en todos los idiomas, como el de Direct3D 11.
+- **`divaex graphics gl|vulkan|software`** (nuevo): lo mismo en Linux, que no tiene launcher gráfico.
+- **`package.ps1`** se detiene si el juego se compiló sin Vulkan (faltan sus cabeceras), porque el launcher lo ofrece.
+- **Probado:** `test_settings` y `test_ui`; el juego con Vulkan elegido desde `settings.ini`, y su vuelta a OpenGL; el botón del launcher pulsado en español, inglés y portugués; `divaex graphics` en WSL. **Sin probar:** el launcher en japonés y un paquete completo.
+
+## 2026-12-27: Vulkan, etapa 3 (Linux)
+
+- **`window.c` (parche `0038`):** SDL crea la ventana para OpenGL o para Vulkan. `psp_window_for_vulkan` la rehace del tipo que haga falta, también al volver a OpenGL.
+- **Compilación:** Vulkan entra también en Linux, con las mismas cabeceras. `package.ps1` se detiene si falta.
+- **Probado en WSL** (Vulkan por CPU): la secuencia completa hasta la canción, tamaños de ventana, pantalla completa, y la vuelta a OpenGL sin GPU válida y sin `libvulkan`. Windows, repasado, sigue igual.
+- **Sin probar:** un Linux real con GPU. **Visto de paso:** en WSL, OpenGL sobre D3D12 con la Iris Xe no dibuja a Miku; ya pasaba antes.
+- **Detalle:** `docs/render_d3d_vulkan.md`, sección 4.
+
+## 2026-12-27: Vulkan, etapa 4 (Android) y validación
+
+- **Android:** el juego se compila con Vulkan (las cabeceras vienen en el NDK) y se elige con `renderizador = vulkan` en `settings.ini`. Al salir de la app se suelta la superficie y al volver se hace otra. La imagen se dibuja ya girada: si no, Android la gira con la GPU y se pierden cuadros.
+- **Medido en el Redmi Note 12** (escala 3): mismos FPS y mismo tiempo de GPU que OpenGL ES. En los menús, ~7 % menos CPU en total; en la canción ~9 % de media, con mucha variación. Misma memoria. No arregla los tirones.
+- **Capa de validación**, con sincronización, en Windows con la RTX 3050 y la Iris Xe, de los avisos a la canción: ningún aviso. Se comprobó que avisa si se rompe una barrera a propósito.
+- **Los ~85 MB de más en Windows** son casi todos de los controladores de Vulkan; no crecen durante la partida.
+- **Repasado:** Windows y Linux (WSL) dibujan igual que OpenGL con este código.
+- **Pendiente:** ofrecer Vulkan en los ajustes de la app de Android; probar otros teléfonos, gráficas AMD y un Linux real con GPU.
+- **Detalle:** `docs/render_d3d_vulkan.md`, sección 4.

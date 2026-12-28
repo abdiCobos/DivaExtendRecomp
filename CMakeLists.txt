@@ -31,6 +31,10 @@ endif()
 # un submódulo en third_party/psprecomp.
 set(PSPRECOMP_DIR "${CMAKE_SOURCE_DIR}/refs/Rhalekey_psprecomp-diva" CACHE PATH "psprecomp")
 set(PSPRECOMP_REAL_THREADS ON CACHE BOOL "El juego necesita hilos reales" FORCE)
+# Vulkan solo necesita sus cabeceras, y el código de SDL3 (tools/, el de Android y Linux) las trae. Sin
+# ellas se compila sin Vulkan; otra carpeta con vulkan/vulkan.h, con -DPSPRECOMP_VULKAN_INCLUDE.
+file(GLOB DIVAEX_VULKAN "${CMAKE_SOURCE_DIR}/tools/sdl3-src/*/src/video/khronos")
+set(PSPRECOMP_VULKAN_INCLUDE "${DIVAEX_VULKAN}" CACHE PATH "Carpeta con vulkan/vulkan.h")
 add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 
 # Android: el runtime y el host en libdivart.so, que la APK carga con SDL. El C del juego no va aquí:

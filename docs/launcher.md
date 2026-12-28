@@ -32,7 +32,7 @@ El usuario solo ve: **«Selecciona tu ISO» → barra de progreso → «Jugar»*
 1. **Primera vez**: idioma (es-MX / en / ja) → seleccionar ISO → verificación → preparación con progreso.
 2. **Inicio**: Jugar · Opciones · Cambiar ISO · Abrir carpeta de partidas.
 3. **Opciones** (se guardan en `settings.ini`, que lee el host):
-   - **Gráficos**: renderizador (OpenGL / Software), resolución interna (1x–8x; 1x para equipos modestos), modo de ventana (ventana / sin bordes / completa), filtrado, VSync, límite de FPS (30 / 60) y contador de FPS.
+   - **Gráficos**: renderizador (OpenGL / Vulkan beta / Direct3D 11 beta / Software), resolución interna (1x–8x; 1x para equipos modestos), modo de ventana (ventana / sin bordes / completa), filtrado, VSync, límite de FPS (30 / 60) y contador de FPS.
    - **Audio**: volumen y latencia.
    - **Controles**: teclado y mando, reasignables.
    - **Idioma** del juego y de la interfaz.

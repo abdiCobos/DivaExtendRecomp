@@ -5,9 +5,10 @@
 
 #define DIVAEX_BUTTONS 12   /* = PSP_BIND_COUNT */
 
+enum { DIVAEX_GL, DIVAEX_VULKAN, DIVAEX_D3D11, DIVAEX_SOFTWARE, DIVAEX_RENDERERS };
+
 typedef struct {
-    int software;      /* renderizador: 0 = GPU (OpenGL 3.3 o Direct3D 11), 1 = software (CPU) */
-    int d3d11;         /* con GPU: 1 = Direct3D 11 (solo Windows; en pruebas), 0 = OpenGL 3.3 */
+    int renderer;      /* DIVAEX_GL (3.3, el normal), _VULKAN y _D3D11 (en pruebas; D3D11 solo en Windows) o _SOFTWARE (CPU) */
     int scale;         /* resolución interna: 1..8 veces la de la PSP */
     int window_mode;   /* 0 = ventana, 1 = sin bordes, 2 = pantalla completa */
     int smooth;        /* suavizado al escalar la imagen */
@@ -32,6 +33,8 @@ void settings_reset_controls(void);
 
 extern divaex_settings g_settings;
 
+/* El renderizador con ese nombre (gl, vulkan, d3d11, software); con otro, DIVAEX_GL. */
+int settings_renderer(const char *name);
 /* Lee el archivo (y lo crea con los valores por defecto si no existe). */
 void settings_load(const char *data_dir);
 /* Escribe g_settings en el archivo, con los comentarios. Lo usa el launcher. */
