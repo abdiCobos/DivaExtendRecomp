@@ -40,7 +40,8 @@ add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 # Android: el runtime y el host en libdivart.so, que la APK carga con SDL. El C del juego no va aquí:
 # es libdivagame.so, que arma el launcher del PC (--export-android) y que pide los psp_* de esta.
 if(ANDROID)
-    add_library(divart SHARED src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c src/host/dialogos.c)
+    add_library(divart SHARED src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c src/host/dialogos.c
+        src/lang/build.c src/lang/png.c src/lang/lang.c src/lang/cpk.c src/lang/font.c src/lang/image.c src/lang/ttf.c)   # los idiomas se arman en el teléfono
     target_link_libraries(divart PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,psprecomp>" android)
     return()
 endif()
@@ -72,7 +73,7 @@ endif()
 # divaex (Linux): preparar y jugar desde la terminal, el mismo flujo que el launcher de Windows.
 if(NOT WIN32)
     set(DIVAEX_SRC src/launcher/prxreloc.c src/launcher/extend_iso.c src/host/settings.c
-                   src/lang/png.c src/lang/lang.c src/lang/cpk.c src/lang/font.c src/lang/image.c src/lang/ttf.c)
+                   src/lang/build.c src/lang/png.c src/lang/lang.c src/lang/cpk.c src/lang/font.c src/lang/image.c src/lang/ttf.c)
     add_executable(divaex src/launcher/divaex.c ${DIVAEX_SRC})
     target_link_libraries(divaex PRIVATE m)
 endif()

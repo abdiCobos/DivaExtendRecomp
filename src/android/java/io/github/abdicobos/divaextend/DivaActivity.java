@@ -2,6 +2,8 @@ package io.github.abdicobos.divaextend;
 
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -10,6 +12,7 @@ import android.text.InputFilter;
 import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.Toast;
 import java.io.File;
 import java.util.concurrent.CountDownLatch;
 import org.libsdl.app.SDLActivity;
@@ -22,10 +25,33 @@ public class DivaActivity extends SDLActivity {
         return new String[] { "SDL3", "divart" };
     }
 
+    /** Cuándo se instaló esta versión, en segundos: main.c rehace el idioma si es de antes. */
+    @Override
+    protected String[] getArguments() {
+        try {
+            return new String[] { String.valueOf(getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime / 1000) };
+        } catch (PackageManager.NameNotFoundException e) { return new String[0]; }
+    }
+
+    private String[] nueva;   /* la versión nueva (Actualizador.buscar), si la hay */
+
+    /** La primera vez que aparece una versión, pregunta; después basta un mensaje: sigue en los ajustes. */
+    private void avisar(String[] v) {
+        nueva = v;
+        if (v == null || isFinishing()) return;
+        SharedPreferences p = getPreferences(MODE_PRIVATE);
+        if (v[0].equals(p.getString("avisada", ""))) {
+            Toast.makeText(this, getString(R.string.version_nueva_corta, v[0]), Toast.LENGTH_LONG).show();
+            return;
+        }
+        p.edit().putString("avisada", v[0]).apply();
+        Actualizador.ofrecer(this, v);
+    }
+
     /* «Atrás» (o su gesto) abre los ajustes, y el juego se para como al salir de la app. */
     @Override
     public void onBackPressed() {
-        startActivity(new Intent(this, AjustesActivity.class));
+        startActivity(new Intent(this, AjustesActivity.class).putExtra("nueva", nueva));
     }
 
     /* SDL se queda la tecla y onBackPressed no se llama nunca. La de un control sí es suya. */
@@ -42,6 +68,10 @@ public class DivaActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        new Thread(() -> {
+            String[] v = Actualizador.buscar(this);
+            runOnUiThread(() -> avisar(v));
+        }).start();
         if (!new File(getFilesDir(), "game/jp").exists() && !Environment.isExternalStorageManager()) {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,

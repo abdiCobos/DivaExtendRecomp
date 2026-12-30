@@ -14,6 +14,13 @@
     <string name="salir">Sair</string>
     <string name="error_leer">Não foi possível ler as configurações: %s</string>
     <string name="error_guardar">Não foi possível salvar as configurações: %s</string>
+    <string name="actualizar">Atualizar para %s</string>
+    <string name="ahora_no">Agora não</string>
+    <string name="version_nueva">Há uma versão nova. Baixar e instalar?\n\nSeu jogo, suas partidas e suas configurações são mantidos. Na primeira vez, o Android pede para permitir que este app instale aplicativos.</string>
+    <string name="version_nueva_corta">Há uma versão nova (%s): atualize nas configurações, com «voltar»</string>
+    <string name="descargando">Baixando… %d%%</string>
+    <string name="error_actualizar">Não foi possível baixar a versão nova: %s</string>
+    <string name="exportar_otra_vez">Esta versão também precisa que você exporte o jogo de novo: no PC, atualize o launcher e use o botão «Android». Se instalar antes, o jogo pode não abrir.</string>
     <string-array name="escalas">
         <item>1× (a do PSP)</item>
         <item>2×</item>

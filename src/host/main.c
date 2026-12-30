@@ -47,6 +47,7 @@
 #include <android/choreographer.h>
 #include <android/looper.h>
 #include <SDL3/SDL_main.h>   /* main pasa a ser SDL_main, al que llama SDLActivity */
+#include "../lang/build.h"
 #endif
 
 #include "audio_out.h"
@@ -201,6 +202,30 @@ static int ui_lang(void) {
     while (i < 3 && strncmp(l, LANG[i], 2)) i++;   /* cualquier otro, en inglés */
     return i;
 }
+
+#ifdef __ANDROID__
+/* El idioma elegido se arma aquí, con las tablas de la APK, si falta o si la app se actualizó (`updated`, en segundos)
+ * después de armarlo: así las traducciones nuevas llegan sin volver a exportar desde el PC. */
+static void android_build_lang(const char *root, long long updated) {
+    static const char *const MSG[] = { "Actualizando la traducción…", "Atualizando a tradução…", "翻訳を更新しています…", "Updating the translation…" };
+    char p[1100];
+    struct stat st;
+    snprintf(p, sizeof p, "lang/%s.txt", g_settings.lang);
+    SDL_IOStream *table = SDL_IOFromFile(p, "rb");
+    if (!table) return;   /* japonés, o uno de fans */
+    SDL_CloseIO(table);
+    for (int i = 0; i < 2; i++) {   /* preparado desde una ISO traducida (base.txt): las tablas traducen el texto japonés */
+        snprintf(p, sizeof p, "%s/game/data/%sbase.txt", root, i ? "launcher/" : "");   /* divaex, o el launcher de Windows */
+        if (stat(p, &st) == 0) return;
+    }
+    snprintf(p, sizeof p, "%s/game/lang/%s/lang.ini", root, g_settings.lang);
+    if (stat(p, &st) == 0 && st.st_mtime >= updated) return;
+    SDL_ShowAndroidToast(MSG[ui_lang()], 1, -1, 0, 0);
+    const uint64_t t = SDL_GetTicks();
+    const int ok = build_lang("", root, g_settings.lang, "");
+    fprintf(stderr, "[host] idioma %s armado en %.1f s%s\n", g_settings.lang, (double)(SDL_GetTicks() - t) / 1000.0, ok ? "" : " (con errores)");
+}
+#endif
 
 /* La PSP dibuja sus propias pantallas al guardar; aquí no se dibujan, así que un mensaje lo dice. */
 static void on_savedata_event(int event) {
@@ -862,7 +887,7 @@ static char **g_argv;
 static void *main_thread(void *arg) { (void)arg; g_rc = divaex_main(g_argc, g_argv); return NULL; }
 int main(int argc, char **argv) {
 #ifdef __ANDROID__
-    /* SDLActivity no pasa argumentos: el juego, las partidas y el registro van en la carpeta de la app. */
+    const long long updated = argc > 1 ? atoll(argv[1]) : 0;   /* de DivaActivity: cuándo se instaló esta versión de la app */
     /* El juego es la carpeta que arma el launcher del PC («Exportar para Android»), copiada a la memoria
      * del teléfono como DivaExtendRecomp; la app pide «Acceso a todos los archivos» para leerla
      * (DivaActivity.java). Para pruebas, antes la carpeta privada de la app (ver docs/android.md). */
@@ -893,6 +918,8 @@ int main(int argc, char **argv) {
     snprintf(prev, sizeof prev, "%.*s-prev.txt", (int)strlen(log) - 4, log);   /* log-prev.txt: el de la partida anterior */
     rename(log, prev);
     freopen(log, "w", stderr);
+    dup2(fileno(stderr), STDOUT_FILENO);   /* los mensajes de build_lang */
+    setvbuf(stdout, NULL, _IOLBF, 0);
     fprintf(stderr, "[host] carpeta del juego: %s\n", root);
     /* Siempre apaisado: con una ventana redimensionable SDL deja girar a vertical. */
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -925,8 +952,9 @@ int main(int argc, char **argv) {
     /* Medido en un Helio G96 (2 A76 y 6 A55): la canción a 60 FPS en vez de 53. DIVAEX_TODOS=1 lo quita. */
     if (!getenv("DIVAEX_TODOS")) android_fast_cores();
     if (!getenv("DIVAEX_SIN_VSYNC")) android_vsync_start();
-    /* El idioma de settings.ini (lo elige el launcher del PC): su EBOOT y su disco, si se exportaron. */
+    /* El idioma de settings.ini (el del launcher del PC, o el elegido en los ajustes): su EBOOT y su disco. */
     settings_load(data);
+    android_build_lang(root, updated);
     char lang_eboot[1100];
     snprintf(lang_eboot, sizeof lang_eboot, "%s/game/lang/%s/eboot.reloc.elf", root, g_settings.lang);
     if (g_settings.lang[0] && stat(lang_eboot, &st) == 0) {
@@ -934,7 +962,7 @@ int main(int argc, char **argv) {
         snprintf(disc, sizeof disc, "%s/game/lang/%s/disc", root, g_settings.lang);
         fprintf(stderr, "[host] idioma %s\n", g_settings.lang);
     } else if (g_settings.lang[0]) {
-        fprintf(stderr, "[host] el idioma %s no se exportó: japonés\n", g_settings.lang);
+        fprintf(stderr, "[host] falta el idioma %s: japonés\n", g_settings.lang);
     }
 #endif
     g_argc = argc;

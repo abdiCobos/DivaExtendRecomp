@@ -12,17 +12,19 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.Scanner;
+import java.util.TreeSet;
 
 /** Los ajustes, con «atrás» desde el juego: cambia settings.ini y vuelve a abrir el juego (la opacidad de los
  *  botones, sin reabrirlo). Va en su propio proceso (AndroidManifest.xml) para poder cerrar el del juego, que
@@ -72,13 +74,9 @@ public class AjustesActivity extends Activity {
         List<String> names = new ArrayList<>();
         langs.add("");
         names.add(getString(R.string.japones));
-        File[] dirs = new File(root, "game/lang").listFiles(d -> new File(d, "eboot.reloc.elf").exists());
-        if (dirs != null) {
-            Arrays.sort(dirs);
-            for (File d : dirs) {
-                langs.add(d.getName());
-                names.add(langName(d));
-            }
+        for (String code : langCodes(root)) {
+            langs.add(code);
+            names.add(langName(root, code));
         }
         lang = findViewById(R.id.idioma);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
@@ -86,6 +84,13 @@ public class AjustesActivity extends Activity {
         lang.setAdapter(adapter);
         lang.setSelection(Math.max(0, langs.indexOf(ini.get("idioma"))));   /* uno que no está: japonés, como el juego */
 
+        String[] nueva = getIntent().getStringArrayExtra("nueva");
+        if (nueva != null) {
+            Button b = findViewById(R.id.actualizar);
+            b.setText(getString(R.string.actualizar, nueva[0]));
+            b.setOnClickListener(v -> Actualizador.ofrecer(this, nueva));
+            b.setVisibility(View.VISIBLE);
+        }
         findViewById(R.id.guardar).setOnClickListener(this::saveAndRestart);
         findViewById(R.id.volver).setOnClickListener(v -> finish());
         findViewById(R.id.salir).setOnClickListener(v -> {
@@ -109,13 +114,27 @@ public class AjustesActivity extends Activity {
         return bar;
     }
 
-    /** «nombre = …» de lang.ini, como en el launcher. */
-    private static String langName(File dir) {
+    /** Los idiomas de game/lang y los que trae la APK, que main.c arma al elegirlos (si game/jp es el japonés y no una
+     *  ISO traducida, que deja base.txt: sus tablas traducen el texto japonés). */
+    private TreeSet<String> langCodes(File root) {
+        TreeSet<String> codes = new TreeSet<>();
+        File[] dirs = new File(root, "game/lang").listFiles(d -> new File(d, "eboot.reloc.elf").exists());
+        if (dirs != null) for (File d : dirs) codes.add(d.getName());
         try {
-            for (String line : Files.readAllLines(new File(dir, "lang.ini").toPath()))
-                if (line.startsWith("nombre = ")) return line.substring(9).trim();
+            if (!new File(root, "game/data/base.txt").exists() && !new File(root, "game/data/launcher/base.txt").exists())
+                for (String f : getAssets().list("lang"))
+                    if (!f.contains("_") && !f.equals("letras.txt")) codes.add(f.replace(".txt", ""));
+        } catch (IOException e) { /* solo los de la carpeta */ }
+        return codes;
+    }
+
+    /** «nombre = …» de su lang.ini, como en el launcher, o de la tabla de la APK si aún no está armado. */
+    private String langName(File root, String code) {
+        File ini = new File(root, "game/lang/" + code + "/lang.ini");
+        try (Scanner in = new Scanner(ini.exists() ? new FileInputStream(ini) : getAssets().open("lang/" + code + ".txt"), "UTF-8")) {
+            if (in.findWithinHorizon("(?m)^nombre = (.+)$", 0) != null) return in.match().group(1);
         } catch (IOException e) { /* sin nombre: el de la carpeta */ }
-        return dir.getName();
+        return code;
     }
 
     /** La opacidad se guarda sola al dejar esta pantalla, por donde sea; el juego la relee al volver (on_return,

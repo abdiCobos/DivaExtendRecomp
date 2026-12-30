@@ -14,6 +14,13 @@
     <string name="salir">終了</string>
     <string name="error_leer">設定を読み込めませんでした：%s</string>
     <string name="error_guardar">設定を保存できませんでした：%s</string>
+    <string name="actualizar">%sにアップデート</string>
+    <string name="ahora_no">後で</string>
+    <string name="version_nueva">新しいバージョンがあります。ダウンロードしてインストールしますか？\n\nゲーム、セーブデータ、設定は保持されます。初回は、このアプリにインストールを許可するかAndroidが確認します。</string>
+    <string name="version_nueva_corta">新バージョン（%s）：「戻る」で設定を開いてアップデート</string>
+    <string name="descargando">ダウンロード中… %d%%</string>
+    <string name="error_actualizar">新しいバージョンをダウンロードできませんでした：%s</string>
+    <string name="exportar_otra_vez">このバージョンでは、ゲームをもう一度書き出す必要があります：PCでランチャーをアップデートし、「Android」ボタンを使ってください。先にインストールすると、ゲームが起動しないことがあります。</string>
     <string-array name="escalas">
         <item>1×（PSPと同じ）</item>
         <item>2×</item>

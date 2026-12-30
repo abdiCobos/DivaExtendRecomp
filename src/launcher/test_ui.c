@@ -1,6 +1,6 @@
 /* Cada traducción de la interfaz conserva los %s, %d... y los saltos de línea de su clave
  * (uno de más o de menos rompe el printf), y japonés y portugués traducen todas las claves.
- * Además, cada mensaje de divaex.c, settings.c, launcher.c y dlc_lib.c está en la tabla y pasa por T(), say() o logf_().
+ * Además, cada mensaje de divaex.c, build.c, settings.c, launcher.c y dlc_lib.c está en la tabla y pasa por T(), say() o logf_().
  * Uso: test_ui <carpeta src> */
 #include "ui_textos.h"
 #include <ctype.h>
@@ -105,6 +105,7 @@ int main(int argc, char **argv) {
     if (argc != 2) { fprintf(stderr, "Uso: test_ui <carpeta src>\n"); return 2; }
     g_tabla = leer(argv[1], "launcher/ui_textos.h");
     revisar(argv[1], "launcher/divaex.c");
+    revisar(argv[1], "lang/build.c");
     revisar(argv[1], "host/settings.c");
     revisar(argv[1], "launcher/launcher.c");
     revisar(argv[1], "launcher/dlc_lib.c");

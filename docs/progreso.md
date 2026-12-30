@@ -1810,3 +1810,12 @@ Revisión de todo el repositorio: 20 fallos, todos arreglados.
   - **Llamadas de la PSP que faltan:** `imports.md` estaba sin actualizar; son 237 de 265. De las que faltan, el juego solo llega a la de dormir la consola.
   - 11 pruebas en Windows, 12 en Linux (WSL) y 21 del motor. La del planificador puede fallar con el PC saturado: da 20 ms a cada cambio de hilo.
 - **Sin probar:** un mando físico, dos monitores con escalas distintas, Windows 10, un Linux con GPU y Ad hoc (necesita red).
+
+## 2026-12-29: la app de Android se actualiza sola
+
+- **Al abrirla avisa si hay una versión nueva** y la instala desde el teléfono, sin PC, como el launcher. Entra en la 0.12.0: quien la instale a mano recibirá así las siguientes.
+- **Las traducciones van dentro de la APK** y el teléfono arma la elegida en unos 4 s cada vez que la app se actualiza. Ya no hay que volver a exportar por un cambio de textos, y se puede elegir cualquier idioma aunque no se exportara.
+- **Si una versión cambia lo que el juego exportado comparte con la app**, se avisa antes de instalarla de que hace falta el PC.
+- El código que arma los idiomas salió de `divaex.c` a `src/lang/build.c`. Con el viejo y el nuevo, los tres idiomas salen iguales byte a byte.
+- **Probado en el Redmi Note 12**, con tres actualizaciones hechas desde el teléfono. Salieron dos fallos, ya arreglados: Android preguntaba con qué app abrir la APK, y el instalador decía «No se instaló la app» aunque sí, porque la pantalla giraba a mitad.
+- Detalles y pruebas en `docs/android.md`. 11 pruebas en Windows, 12 en Linux (WSL), 21 del motor y 2 de Java al armar la APK.

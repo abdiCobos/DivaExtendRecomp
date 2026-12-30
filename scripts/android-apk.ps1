@@ -1,6 +1,7 @@
 # Arma la APK mínima de Android (An1) sin Gradle, con las herramientas del SDK:
 #   aapt2 (textos y pantallas) -> javac (SDLActivity de SDL3 y lo nuestro) -> d8 -> zip con las .so -> zipalign -> apksigner
-# Necesita build\android-sdl3 (SDL3 compilado con el NDK) y build\android (libdivart.so); ver docs/android.md.
+# Necesita build\android-sdl3 (SDL3 compilado con el NDK), build\android (libdivart.so) y el paquete de scripts\package.ps1;
+# ver docs/android.md.
 # Sin -Keystore: APK de pruebas, firmada con la clave de depuración de ~/.android y depurable. Lo depurable deja
 # copiar los datos con «adb shell run-as» (bench-android.ps1): lo que copia adb a la carpeta de la app es de «shell».
 # Con -Keystore <archivo .jks>: APK para publicar, sin depurar, firmada con esa clave. apksigner pide la contraseña
@@ -27,6 +28,12 @@ New-Item -ItemType Directory "$out\classes", "$out\lib\arm64-v8a" | Out-Null
 Copy-Item -Recurse "$R\src\android\res" "$out\res"
 New-Item -ItemType Directory "$out\res\mipmap-xxxhdpi" | Out-Null
 Copy-Item "$R\assets\icono.png" "$out\res\mipmap-xxxhdpi\ic_launcher.png"
+# Lo que la app usa para armar los idiomas en el teléfono (android_build_lang, en main.c), y las huellas de lo que ella y
+# el juego exportado tienen que compartir: si una versión las cambia, Actualizador.java avisa de que hay que exportar otra vez.
+New-Item -ItemType Directory "$out\assets" | Out-Null
+Copy-Item -Recurse "$R\lang", "$R\fonts" "$out\assets"
+$pkg = "$R\build\package\DivaExtendRecomp\sdk"   # el del último scripts\package.ps1
+(Get-FileHash "$pkg\include\psprecomp\*.h", "$pkg\hooks.txt").Hash | Set-Content "$out\assets\juego.txt"
 & "$bt\aapt2.exe" compile --dir "$out\res" -o "$out\res.zip"
 if ($LASTEXITCODE) { throw "aapt2 compile" }
 & "$bt\aapt2.exe" link -o "$out\base.apk" "$out\res.zip" --manifest "$R\src\android\AndroidManifest.xml" -I $jar --java "$out\gen" `
@@ -36,12 +43,15 @@ if ($LASTEXITCODE) { throw "aapt2" }
 $java = @(Get-ChildItem -Recurse "$sdl\android-project\app\src\main\java", "$R\src\android\java", "$out\gen" -Filter *.java | ForEach-Object FullName)
 & javac -nowarn -Xlint:-options --release 11 -encoding UTF-8 -classpath $jar -d "$out\classes" @java
 if ($LASTEXITCODE) { throw "javac" }
-& javac --release 11 -Xlint:-options -encoding UTF-8 -classpath "$out\classes" -d "$out\test" "$R\src\android\test\PruebaAjustesIni.java"
-if ($LASTEXITCODE) { throw "javac de la prueba" }
-& java -ea -classpath "$out\classes;$out\test" io.github.abdicobos.divaextend.PruebaAjustesIni
-if ($LASTEXITCODE) { throw "PruebaAjustesIni" }
-$classes = @(Get-ChildItem -Recurse "$out\classes" -Filter *.class | ForEach-Object FullName)
-& "$bt\d8.bat" --release --min-api 30 --lib $jar --output $out @classes
+& javac --release 11 -Xlint:-options -encoding UTF-8 -classpath "$out\classes;$jar" -d "$out\test" "$R\src\android\test\PruebaAjustesIni.java" "$R\src\android\test\PruebaActualizador.java"
+if ($LASTEXITCODE) { throw "javac de las pruebas" }
+foreach ($t in "PruebaAjustesIni", "PruebaActualizador") {
+    & java -ea -classpath "$out\classes;$out\test;$jar" "io.github.abdicobos.divaextend.$t"
+    if ($LASTEXITCODE) { throw $t }
+}
+& jar --create --file "$out\classes.jar" -C "$out\classes" .   # en un .jar: una por una no caben en la línea de órdenes
+if ($LASTEXITCODE) { throw "jar" }
+& "$bt\d8.bat" --release --min-api 30 --lib $jar --output $out "$out\classes.jar"
 if ($LASTEXITCODE) { throw "d8" }
 
 Copy-Item "$R\build\android-sdl3\libSDL3.so", "$R\build\android\libdivart.so" "$out\lib\arm64-v8a"
@@ -55,9 +65,11 @@ foreach ($so in Get-ChildItem "$out\lib\arm64-v8a\*.so") {
     if (Select-String -LiteralPath $so.FullName -SimpleMatch $env:USERNAME -Quiet) { throw "$($so.Name) lleva el nombre de usuario" }
 }
 python -I -c @"
-import sys, zipfile
+import os, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'a', zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[2] + '/classes.dex', 'classes.dex')
+    for d, _, names in os.walk(sys.argv[2] + '/assets'):   # aapt2 -A guarda las subcarpetas con la barra de Windows
+        for n in names: z.write(d + '/' + n, os.path.relpath(d + '/' + n, sys.argv[2]))
     for n in ['libSDL3.so', 'libdivart.so'] + sys.argv[3:]: z.write(sys.argv[2] + '/lib/arm64-v8a/' + n, 'lib/arm64-v8a/' + n)
 "@ "$out\base.apk" $out @($ff | ForEach-Object Name)
 if ($LASTEXITCODE) { throw "zip" }

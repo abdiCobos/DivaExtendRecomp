@@ -14,6 +14,13 @@
     <string name="salir">Quit</string>
     <string name="error_leer">The settings could not be read: %s</string>
     <string name="error_guardar">The settings could not be saved: %s</string>
+    <string name="actualizar">Update to %s</string>
+    <string name="ahora_no">Not now</string>
+    <string name="version_nueva">A new version is available. Download and install it?\n\nYour game, your saves and your settings are kept. The first time, Android asks you to let this app install apps.</string>
+    <string name="version_nueva_corta">A new version is available (%s): press Back to update from the settings</string>
+    <string name="descargando">Downloading… %d%%</string>
+    <string name="error_actualizar">The new version could not be downloaded: %s</string>
+    <string name="exportar_otra_vez">This version also needs the game exported again: on your PC, update the launcher and use its “Android” button. If you install it before that, the game may not open.</string>
     <string-array name="graficos" translatable="false">
         <item>OpenGL ES</item>
         <item>Vulkan (beta)</item>
