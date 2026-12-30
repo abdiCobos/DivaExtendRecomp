@@ -1819,3 +1819,12 @@ Revisión de todo el repositorio: 20 fallos, todos arreglados.
 - El código que arma los idiomas salió de `divaex.c` a `src/lang/build.c`. Con el viejo y el nuevo, los tres idiomas salen iguales byte a byte.
 - **Probado en el Redmi Note 12**, con tres actualizaciones hechas desde el teléfono. Salieron dos fallos, ya arreglados: Android preguntaba con qué app abrir la APK, y el instalador decía «No se instaló la app» aunque sí, porque la pantalla giraba a mitad.
 - Detalles y pruebas en `docs/android.md`. 11 pruebas en Windows, 12 en Linux (WSL), 21 del motor y 2 de Java al armar la APK.
+
+## 2026-12-29: 0.12.0 publicada
+
+- **Notas en inglés, español y portugués de Brasil**, a partir de esta versión. Arriba llevan un índice que salta a cada idioma; el ancla va a mano (`<a name="pt"></a>`), porque GitHub no se la pone a los títulos de las notas.
+- **Las tres descargas públicas** son idénticas a los paquetes probados.
+- **Actualizar desde GitHub, con la versión ya publicada:** una 0.11.1 preparada se actualiza (1,5 s), JUGAR tarda 8,3 s sin recompilar nada (0 de 373 archivos), el juego sale en español y se conservan la partida y los ajustes.
+- **El paquete de Linux** en WSL arma los tres idiomas iguales, byte a byte, a los del paquete anterior, y abre el juego en español.
+- **La APK firmada en el Redmi Note 12**, encima de la que tenía: ver `docs/android.md`. Con la 0.12.0 publicada no avisa de nada.
+- **Sin probar:** la primera actualización entera de la app firmada desde GitHub, que será la de la versión siguiente.
