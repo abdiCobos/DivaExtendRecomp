@@ -17,7 +17,11 @@
 </p>
 
 <p align="center">
-  <b>English</b> · <a href="README.es.md">Español</a>
+  <a href="https://quiverlauncher.com/apps/hatsune-miku-project-diva-extend-divaextendrecomp"><img src="https://quiverlauncher.com/badges/available-on-quiver.png" alt="Available on Quiver Launcher" height="56" /></a>
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português</a>
 </p>
 
 Static recompilation of *Hatsune Miku: Project DIVA extend* (PSP, NPJH50465 v1.01) into a native **Windows** program, playable in **Japanese, English, Mexican Spanish or Brazilian Portuguese**. There are also an experimental **Android** app and a **Linux** version in development.
@@ -34,7 +38,7 @@ Two dumps of the Japanese **NPJH50465 v1.01** work: the PSN release (ISO SHA1 `1
 
 Requirements: Windows 10 or 11 (64-bit), a GPU with OpenGL 3.3 (an integrated one is enough), about 3 GB free, and internet the first time you prepare the game.
 
-1. Get the package (`DivaExtendRecomp-<version>.zip`, about 3 MB) from [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases), or build it yourself (see below). Unzip it anywhere.
+1. Get the package (`DivaExtendRecomp-<version>.zip`, about 4 MB) from [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases), or build it yourself (see below). Unzip it anywhere.
 2. Open `DivaExtendRecomp.exe`, click **Choose ISO** and pick your ISO.
 3. Click **Prepare**. It runs once and takes about 5 minutes. It extracts the ISO, decrypts the executable with [pspdecrypt](https://github.com/John-K/pspdecrypt), translates the game code to C, compiles it with [Zig](https://ziglang.org) and builds the English, Spanish and Portuguese versions. Both tools are downloaded from their official sites (Zig from one of its community mirrors, which are much faster) and checked against a SHA256 hash.
 4. Click **PLAY**.
