@@ -54,6 +54,10 @@ static const lang_image_style STYLES[] = {
     { "ayuda_menu", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xDDDDDD, 0xDDDDDD, 0, 0, 0 },
     /* gis sobre el pizarrón de rtmg_thum_02 (はちゅねのリズムゲーム講座) */
     { "gis", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 14, 0xB8C7BE, 0xB8C7BE, 0, 0, 0 },
+    /* láminas del pizarrón del tutorial (pve_97.igb): blanco liso, 13 px de alto */
+    { "pizarra", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 18, 0xFFFFFF, 0xFFFFFF, 0, 0, 0 },
+    /* pantalla previa a la canción (pv_start_*): チュートリアル, エディットプレイ… en blanco liso */
+    { "previa", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 16, 0xFFFFFF, 0xFFFFFF, 0, 0, 0 },
     /* ventanas de resultados (result_win_*): etiquetas blancas, TOTAL SCORE rosa, TOTAL POINT naranja (~8 px) y el título EDIT PLAY */
     { "res_blanco", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xFFFFFF, 0xE0E0E0, 0, 0, 0 },
     { "res_rosa", "MPLUSRounded1c-Bold.ttf", "Rounded Mplus 1c", 700, 11, 0xE03D93, 0xFF8EC3, 0, 0, 0 },
@@ -124,6 +128,23 @@ int lang_images_parse(const char *text, lang_image_item *out, int max, void (*ba
     return n;
 }
 
+int lang_images_expand(lang_image_item *it, int n, int max, int (*has)(const void *ctx, const char *file), const void *ctx) {
+    int out = n, kept = 0;
+    for (int i = 0, j; i < n; i = j) {   /* las líneas de un archivo van juntas, también en cada copia */
+        for (j = i + 1; j < n && !strcmp(it[j].file, it[i].file); j++);
+        const char *star = strchr(it[i].file, '*');
+        for (int v = 0; star && v < 100; v++) {
+            char name[sizeof it->file + 1];
+            snprintf(name, sizeof name, "%.*s%02d%s", (int)(star - it[i].file), it[i].file, v, star + 1);
+            if (strlen(name) >= sizeof it->file || !has(ctx, name)) continue;
+            for (int k = i; k < j && out < max; k++) { it[out] = it[k]; strcpy(it[out++].file, name); }
+            for (int k = 0; k < n && out < max; k++) if (!strcmp(it[k].file, name)) { it[out++] = it[k]; strcpy(it[k].file, "*"); }
+        }
+    }
+    for (int i = 0; i < out; i++) if (!strchr(it[i].file, '*')) it[kept++] = it[i];
+    return kept;
+}
+
 void lang_image_erase(uint8_t *rgba, int w, int h, int x, int y, int ew, int eh) {
     for (int r = y < 0 ? 0 : y; r < y + eh && r < h; r++) {
         /* cada fila se rellena con el píxel de justo a la derecha: transparente si el texto estaba sobre
@@ -181,6 +202,40 @@ void lang_image_draw(uint8_t *rgba, int w, int h, const uint8_t *cov, int cw, in
         for (int k = 0; k < cw; k++) {
             const int X = x + k, Y = y + j;
             if (cov[j * cw + k] && X >= 0 && X < w && Y >= 0 && Y < h) blend(rgba + ((size_t)Y * w + X) * 4, c, cov[j * cw + k]);
+        }
+    }
+}
+
+/* En pve_97.igb: las paletas RGBA (de 256 colores; la última, de 32) y luego un byte por punto, de abajo arriba. */
+enum { BOARD_W = 512, BOARD_H = 256, BOARD_N = 17, BOARD_FILE = 2378992, BOARD_PAL = 0x59DC, BOARD_PX = 0x9A5C };
+
+static size_t board_px(int i) {   /* dónde está el punto i de la imagen */
+    const int page = i / (BOARD_W * BOARD_H), row = i / BOARD_W % BOARD_H;
+    return BOARD_PX + ((size_t)page * BOARD_H + BOARD_H - 1 - row) * BOARD_W + i % BOARD_W;
+}
+
+uint8_t *lang_board_read(const uint8_t *igb, size_t n, int *w, int *h) {
+    uint8_t *rgba = n == BOARD_FILE ? malloc((size_t)BOARD_W * BOARD_H * BOARD_N * 4) : NULL;
+    for (int i = 0; rgba && i < BOARD_W * BOARD_H * BOARD_N; i++)
+        memcpy(rgba + i * 4, igb + BOARD_PAL + i / (BOARD_W * BOARD_H) * 1024 + igb[board_px(i)] * 4, 4);
+    *w = BOARD_W;
+    *h = BOARD_H * BOARD_N;
+    return rgba;
+}
+
+void lang_board_write(uint8_t *igb, const uint8_t *rgba) {
+    for (int i = 0; i < BOARD_W * BOARD_H * BOARD_N; i++) {
+        const int page = i / (BOARD_W * BOARD_H);
+        const uint8_t *pal = igb + BOARD_PAL + page * 1024, *c = rgba + i * 4;
+        uint8_t *px = igb + board_px(i);
+        int best = -1;
+        if (!memcmp(pal + *px * 4, c, 4)) continue;
+        for (int k = 0; k < (page == BOARD_N - 1 ? 32 : 256); k++) {
+            const uint8_t *q = pal + k * 4;
+            int d = (c[3] - q[3]) * (c[3] - q[3]);
+            /* cada color, por su alfa: lo que se llega a ver */
+            for (int j = 0; j < 3; j++) d += (c[j] * c[3] - q[j] * q[3]) / 255 * ((c[j] * c[3] - q[j] * q[3]) / 255);
+            if (best < 0 || d <= best) { best = d; *px = (uint8_t)k; }   /* en un empate, el último: el transparente blanco, que no ensucia los bordes */
         }
     }
 }

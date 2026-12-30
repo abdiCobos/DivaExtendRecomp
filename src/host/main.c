@@ -50,6 +50,7 @@
 #endif
 
 #include "audio_out.h"
+#include "dialogos.h"
 #include "overlay.h"
 #include "settings.h"
 #include "sampler.h"
@@ -191,19 +192,25 @@ static void audio_sink(int slot, const int16_t *samples, uint32_t frames, int st
     audio_out_submit(slot, samples, frames, stereo, vl, vr);
 }
 
-/* La PSP dibuja sus propias pantallas al guardar; aquí no se dibujan, así que un mensaje lo dice, en el idioma del
- * launcher (DIVAEX_UI) o, sin él, en el del juego. */
-static void on_savedata_event(int event) {
-    static const struct { const char *lang, *saved, *deleted, *failed, *unreadable; } MSG[] = {
-        { "es", "Partida guardada", "Partida borrada", "No se pudo guardar la partida", "No se pudo leer la partida" },
-        { "pt", "Jogo salvo", "Jogo salvo apagado", "Não foi possível salvar o jogo", "Não foi possível ler o jogo salvo" },
-        { "ja", "セーブしました", "セーブデータを削除しました", "セーブできませんでした", "セーブデータを読み込めませんでした" },
-        { "en", "Game saved", "Saved game deleted", "The game could not be saved", "The saved game could not be read" },
-    };
+/* El idioma de los avisos: el del launcher (DIVAEX_UI) o, sin él, el del juego. 0 es, 1 pt, 2 ja, 3 en. */
+static int ui_lang(void) {
+    static const char *const LANG[] = { "es", "pt", "ja" };
     const char *l = getenv("DIVAEX_UI");
     if (!l) l = g_settings.lang[0] ? g_settings.lang : "ja";
     int i = 0;
-    while (i < 3 && strncmp(l, MSG[i].lang, 2)) i++;   /* cualquier otro, en inglés */
+    while (i < 3 && strncmp(l, LANG[i], 2)) i++;   /* cualquier otro, en inglés */
+    return i;
+}
+
+/* La PSP dibuja sus propias pantallas al guardar; aquí no se dibujan, así que un mensaje lo dice. */
+static void on_savedata_event(int event) {
+    static const struct { const char *saved, *deleted, *failed, *unreadable; } MSG[] = {
+        { "Partida guardada", "Partida borrada", "No se pudo guardar la partida", "No se pudo leer la partida" },
+        { "Jogo salvo", "Jogo salvo apagado", "Não foi possível salvar o jogo", "Não foi possível ler o jogo salvo" },
+        { "セーブしました", "セーブデータを削除しました", "セーブできませんでした", "セーブデータを読み込めませんでした" },
+        { "Game saved", "Saved game deleted", "The game could not be saved", "The saved game could not be read" },
+    };
+    const int i = ui_lang();
     const char *msg = event == PSP_SAVEDATA_SAVED ? MSG[i].saved
                     : event == PSP_SAVEDATA_DELETED ? MSG[i].deleted
                     : event == PSP_SAVEDATA_FAILED ? MSG[i].failed
@@ -666,6 +673,18 @@ static int open_overlay(const char *guest, const char *host, psp_io_virtual *out
     return 1;
 }
 
+#ifdef __ANDROID__
+/* De vuelta de los ajustes (AjustesActivity.java): la opacidad de los botones se aplica sin reiniciar. */
+static bool SDLCALL on_return(void *user, SDL_Event *e) {
+    (void)user;
+    if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        settings_load(g_data_dir);
+        psp_touch_set_opacity(g_settings.touch_opacity / 100.f);
+    }
+    return true;
+}
+#endif
+
 static int divaex_main(int argc, char **argv) {
     if (argc < 4) {
         fprintf(stderr, "uso: %s <eboot.elf> <carpeta del disco> <carpeta de datos> [segundos]\n", argv[0]);
@@ -732,6 +751,7 @@ static int divaex_main(int argc, char **argv) {
             m.base, m.mem_end, m.entry, m.gp, m.nctors, psp_dispatch_count());
 
     settings_load(g_data_dir);
+    dialogos_start(ui_lang(), argv[1]);
 #ifdef __ANDROID__
     /* Medido en un Helio G96: escala 3, 60 FPS en una canción; 4 (lo habitual en el PC), 49. */
     if (g_settings.scale > 3) g_settings.scale = 3;
@@ -763,6 +783,7 @@ static int divaex_main(int argc, char **argv) {
     if (getenv("DIVAEX_HZ") && g_60fps) g_song_hz = atof(getenv("DIVAEX_HZ"));   /* sin 60 FPS el juego espera dos vblanks */
 #ifdef __ANDROID__
     psp_touch_set_opacity(g_settings.touch_opacity / 100.f);
+    SDL_AddEventWatch(on_return, NULL);
 #endif
     if (g_settings.renderer != DIVAEX_SOFTWARE) {
         psp_render_gl_set_scale(g_settings.scale);

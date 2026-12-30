@@ -24,8 +24,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Los ajustes, con «atrás» desde el juego: cambia settings.ini y vuelve a abrir el juego. Va en su propio
- *  proceso (AndroidManifest.xml) para poder cerrar el del juego, que solo arranca una vez por proceso. */
+/** Los ajustes, con «atrás» desde el juego: cambia settings.ini y vuelve a abrir el juego (la opacidad de los
+ *  botones, sin reabrirlo). Va en su propio proceso (AndroidManifest.xml) para poder cerrar el del juego, que
+ *  solo arranca una vez por proceso. */
 public class AjustesActivity extends Activity {
     private AjustesIni ini;
     private final List<String> langs = new ArrayList<>();   /* carpetas de game/lang; "" = japonés */
@@ -117,6 +118,26 @@ public class AjustesActivity extends Activity {
         return dir.getName();
     }
 
+    /** La opacidad se guarda sola al dejar esta pantalla, por donde sea; el juego la relee al volver (on_return,
+     *  en main.c). Lo demás solo con «Guardar y reiniciar». */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (opacity.getProgress() == ini.get("opacidad_botones", 50, 10, 100)) return;
+        ini.set("opacidad_botones", opacity.getProgress());
+        save();
+    }
+
+    private boolean save() {
+        try {
+            ini.save();
+            return true;
+        } catch (IOException e) {
+            Toast.makeText(this, getString(R.string.error_guardar, e.getMessage()), Toast.LENGTH_LONG).show();
+            return false;
+        }
+    }
+
     private void saveAndRestart(View button) {
         ini.set("renderizador", graphics.getSelectedItemPosition() == 1 ? "vulkan" : "gl");
         ini.set("escala", scale.getSelectedItemPosition() + 1);
@@ -125,12 +146,7 @@ public class AjustesActivity extends Activity {
         ini.set("idioma", langs.get(lang.getSelectedItemPosition()));
         ini.set("pantalla_ancha", wide.isChecked() ? 1 : 0);
         ini.set("opacidad_botones", opacity.getProgress());
-        try {
-            ini.save();
-        } catch (IOException e) {
-            Toast.makeText(this, getString(R.string.error_guardar, e.getMessage()), Toast.LENGTH_LONG).show();
-            return;
-        }
+        if (!save()) return;
         button.setEnabled(false);   /* un segundo toque lo abriría dos veces en el mismo proceso */
         closeGame();
         /* Android tarda un momento en saber que el proceso murió; antes, abriría el juego en el que se cierra */

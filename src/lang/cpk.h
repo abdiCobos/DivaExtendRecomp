@@ -30,6 +30,7 @@ int cpk_open(FILE *f, cpk *c);
 void cpk_close(cpk *c);
 /* Busca un archivo («dir/nombre» o «nombre»). Devuelve 1 si está. */
 int cpk_find(const cpk *c, const char *name, cpk_entry *e);
+int cpk_has(const void *c, const char *name);   /* lo mismo, para lang_images_expand */
 /* Lee el archivo tal cual está guardado (`e->size` bytes; comprimido si size != extract). */
 uint8_t *cpk_read(FILE *f, const cpk_entry *e);
 /* Sin copiar el CPK: escribe en `out` el parche que lee src/host/overlay.c (el TOC nuevo y

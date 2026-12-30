@@ -36,12 +36,12 @@ Requisitos: Windows 10 u 11 de 64 bits, una gráfica con OpenGL 3.3 (vale una in
 
 1. Consigue el paquete (`DivaExtendRecomp-<versión>.zip`, unos 3 MB) en [Releases](https://github.com/abdiCobos/DivaExtendRecomp/releases) o ármalo tú (ver abajo). Descomprímelo donde quieras.
 2. Abre `DivaExtendRecomp.exe`, pulsa **Elegir ISO** y elige tu ISO.
-3. Pulsa **Preparar juego**. Se hace una sola vez y tarda unos 5 minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C, lo compila con [Zig](https://ziglang.org) y arma las versiones en español, inglés y portugués. Las dos herramientas se descargan de sus sitios oficiales (Zig, de uno de sus espejos comunitarios, mucho más rápidos) y se comprueban con su huella SHA256.
+3. Pulsa **Preparar**. Se hace una sola vez y tarda unos 5 minutos. Extrae la ISO, descifra el ejecutable con [pspdecrypt](https://github.com/John-K/pspdecrypt), traduce el código del juego a C, lo compila con [Zig](https://ziglang.org) y arma las versiones en español, inglés y portugués. Las dos herramientas se descargan de sus sitios oficiales (Zig, de uno de sus espejos comunitarios, mucho más rápidos) y se comprueban con su huella SHA256.
 4. Pulsa **JUGAR**.
 
 Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W = L / R · Enter = START · Retroceso = SELECT. Los mandos de Xbox, PlayStation (DS4/DualSense), Nintendo y otros funcionan solos. Teclas y botones se cambian en el panel **Controles** del launcher. El launcher también se usa con el mando (cruceta o stick para moverte, A/Cruz para elegir, B/Círculo para volver, Start para jugar) o con las flechas e Intro. Mantén Tab para acelerar logos y cargas. F11 o Alt+Enter: pantalla completa.
 
-**Linux (en desarrollo):** descomprime `DivaExtendRecomp-<versión>-linux.tar.gz`, ejecuta una vez `./divaex prepare /ruta/a/tu.iso` en esa carpeta (unos 5 minutos) y después `./divaex`. Admite las mismas ISO que en Windows, también las traducidas por fans.
+**Linux (en desarrollo):** descomprime `DivaExtendRecomp-<versión>-linux.tar.gz`, ejecuta una vez `./divaex prepare /ruta/a/tu.iso` en esa carpeta (unos 5 minutos) y después `./divaex`. Admite las mismas ISO que en Windows, también las traducidas por fans. Para escribir un nombre en el modo Edición hace falta `zenity` o `kdialog`.
 
 **Android (experimental, Android 11 o superior, arm64):** el juego se prepara en un PC y luego se copia al teléfono.
 1. Prepara el juego en el PC y pulsa **Android** en el launcher (en Linux, `./divaex export-android <carpeta>`).
@@ -58,7 +58,7 @@ Teclado: flechas = cruceta · Z = × · X = ○ · A = □ · S = △ · Q / W =
 Get-FileHash DivaExtendRecomp-<versión>.zip -Algorithm SHA256
 ```
 
-En el launcher también hay:
+En el launcher también hay (pestañas **Opciones** y **DLC**):
 - **Idioma:** Español (México), English, Português (Brasil) o el japonés original. La primera vez elige el idioma de Windows, y el propio launcher lo sigue. También se puede añadir una traducción hecha por otros: arrastra su parche `.xdelta` o su ISO traducida a la ventana.
 - **DLC:** añade paquetes `.EDAT` (carpetas o `.zip`) y luego impórtalos en el juego: Opciones → Importar cont. adic.
 - 60 FPS (experimental; en las canciones, también los Hz de tu monitor: 120, 144…), VSync, resolución 1x–8x, pantalla completa y volumen.
@@ -66,10 +66,12 @@ En el launcher también hay:
 
 Tus partidas están en `game\data\ms\PSP\SAVEDATA` (botón **Partidas**).
 
+Para usar tu propia música en el modo Edición y en el Cuarto DIVA, copia tus MP3, M4A, OGG, FLAC o WAV en `game\data\ms\MUSIC`. Si la carpeta no existe, créala.
+
 ## Traducciones
 
 El juego solo salió en Japón. Este port lo traduce en tu equipo a partir de tu copia japonesa, así que las traducciones funcionan para cualquiera que tenga la ISO admitida:
-- **Traducido:** unos 2 600 textos de la interfaz (menús, descripciones, módulos, objetos, títulos, modo Edición, opciones), la fuente del juego (con á é í ó ú ñ ü ¿ ¡) y unas 30 imágenes con texto, redibujadas con [M PLUS Rounded 1c](https://fonts.google.com/specimen/M+PLUS+Rounded+1c).
+- **Traducido:** unos 2 700 textos de la interfaz (menús, descripciones, módulos, objetos, títulos, modo Edición, opciones), la fuente del juego (con á é í ó ú ñ ü ¿ ¡) y unas 70 imágenes con texto (también el pizarrón del tutorial), redibujadas con [M PLUS Rounded 1c](https://fonts.google.com/specimen/M+PLUS+Rounded+1c).
 - **Como en el original:** los títulos y las letras de las canciones se quedan en japonés. Las dificultades, los juicios y los rangos (EASY, COOL, PERFECT…) se quedan en inglés, como los muestra el juego japonés.
 - **Archivos:** [`lang/`](lang). Cada línea es `dirección = texto`, donde la dirección es la de la frase japonesa en el ejecutable del juego, así que el repositorio no lleva texto del juego. Las correcciones son bienvenidas: los términos y el estilo están en [`docs/glosario.md`](docs/glosario.md).
 
@@ -84,7 +86,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 .\Launcher.bat
 ```
 
-`setup.ps1` clona el [fork `diva-recomp` de psprecomp](https://github.com/Rhalekey/psprecomp) en el commit probado, le aplica los parches de `patches/` y compila el launcher y `allegrexrecomp`. Después elige tu ISO en el launcher y pulsa **Preparar juego**: deja el juego en `game/jp`, el C generado en `build/generated` y el ejecutable en `build\game\diva_extend.exe`.
+`setup.ps1` clona el [fork `diva-recomp` de psprecomp](https://github.com/Rhalekey/psprecomp) en el commit probado, le aplica los parches de `patches/` y compila el launcher y `allegrexrecomp`. Después elige tu ISO en el launcher y pulsa **Preparar**: deja el juego en `game/jp`, el C generado en `build/generated` y el ejecutable en `build\game\diva_extend.exe`.
 
 Al cambiar código:
 - `scripts\build.ps1` recompila el juego.

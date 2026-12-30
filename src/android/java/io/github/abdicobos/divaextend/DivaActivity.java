@@ -1,12 +1,17 @@
 package io.github.abdicobos.divaextend;
 
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
+import android.text.InputFilter;
 import android.view.KeyEvent;
+import android.view.WindowManager;
+import android.widget.EditText;
 import java.io.File;
+import java.util.concurrent.CountDownLatch;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLControllerManager;
 
@@ -45,5 +50,34 @@ public class DivaActivity extends SDLActivity {
                 startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
             }
         }
+    }
+
+    /** Las pantallas del sistema de la PSP (src/host/dialogos.c): elige una de las filas y devuelve su número o, sin
+     *  filas, cambia el texto. null si se cancela. La llama el hilo del juego, que espera aquí. */
+    public String preguntar(String rotulo, String[] filas, String texto, int limite) {
+        String[] respuesta = new String[1];
+        CountDownLatch listo = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            if (isFinishing()) { listo.countDown(); return; }
+            AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(rotulo).setNegativeButton(android.R.string.cancel, null).setOnDismissListener(d -> listo.countDown());
+            if (filas != null) {
+                b.setItems(filas, (d, i) -> respuesta[0] = String.valueOf(i));
+            } else {
+                EditText e = new EditText(b.getContext());
+                e.setSingleLine();
+                e.setFilters(new InputFilter[] { new InputFilter.LengthFilter(limite) });
+                e.setText(texto);
+                e.selectAll();
+                e.requestFocus();   // con el foco, el teclado se abre solo
+                b.setView(e).setPositiveButton(android.R.string.ok, (d, i) -> respuesta[0] = e.getText().toString());
+            }
+            AlertDialog d = b.create();
+            d.setCanceledOnTouchOutside(false);   // un toque de más en ○ lo cerraba y se perdía lo escrito
+            if (filas == null) d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            d.show();
+        });
+        try { listo.await(); } catch (InterruptedException e) { return null; }
+        return respuesta[0];
     }
 }

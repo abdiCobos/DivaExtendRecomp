@@ -62,6 +62,13 @@ int main(void) {
     CHECK(lang_apply("00002002 = Tut\n", &L, ctl, sizeof ctl, 0x2000, NULL, 0, report, NULL) == 1);
     CHECK(ctl[1] == 1 && !memcmp(ctl + 2, "Tut", 3) && ctl[5] == 0);
 
+    /* pegada a otro dato (un float): se admite si el juego apunta a ella o si ese dato acaba en FF; si no, no */
+    uint8_t glued[] = "\x08\x20\0\0" "\0\0\x80\x3F" "Menu\0\0\0\0" "\0\0\x80\x3F" "Otro\0\0\0\xFF" "Fin";
+    memset(problems, 0, sizeof problems);
+    CHECK(lang_apply("00002008 = Si\n00002014 = No\n0000201C = Ya\n", &L, glued, sizeof glued, 0x2000, NULL, 0, report, NULL) == 2);
+    CHECK(problems[LANG_BAD_ADDRESS] == 1 && glued[7] == 0x3F && glued[10] == 0 && !memcmp(glued + 20, "Otro", 4));
+    CHECK(glued[27] == 0xFF && !memcmp(glued + 28, "Ya\0", 3));
+
     /* ceros que no son relleno: un puntero lleva a 0x3006, y un lui + lw, a 0x3016 */
     uint8_t ref[40] = "AA\0\0\0\0\0\0\x06\x30\0\0\0\0\0\0BB";
     memcpy(ref + 24, "\0\0\x04\x3C\x16\x30\x87\x8C", 8);   /* lui a0,0; lw a3,0x3016(a0) */

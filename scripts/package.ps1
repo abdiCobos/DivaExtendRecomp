@@ -101,7 +101,7 @@ cmake -S $R -B "$R\build\linux" -G Ninja --toolchain "$R\cmake\zig-linux.cmake" 
     "-DPSPRECOMP_LINUX_INCLUDE=$($Li -replace '\\', '/')" "-DPSPRECOMP_LINUX_LIB=$($Ll -replace '\\', '/')" `
     "-DPSPRECOMP_FFMPEG_INCLUDE=$($Ff -replace '\\', '/')" | Out-Null
 $o = "CMakeFiles/diva_extend.dir/src/host"
-ninja -C "$R\build\linux" divaex allegrexrecomp psprecomp "$o/main.c.o" "$o/audio_out.c.o" "$o/settings.c.o" "$o/sampler.c.o" "$o/overlay.c.o" | Select-String " error"
+ninja -C "$R\build\linux" divaex allegrexrecomp psprecomp "$o/main.c.o" "$o/audio_out.c.o" "$o/settings.c.o" "$o/sampler.c.o" "$o/overlay.c.o" "$o/dialogos.c.o" | Select-String " error"
 if ($LASTEXITCODE -ne 0) { "ERROR: la compilación para Linux falló"; exit 1 }
 if (-not (Select-String -Quiet "PSPRECOMP_HAS_VULKAN" "$R\build\linux\build.ninja")) { "ERROR: falta Vulkan en la versión de Linux (ver CMakeLists.txt)"; exit 1 }
 

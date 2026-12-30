@@ -3,7 +3,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 #
-# Requisitos: git y Python 3 en el PATH. Después: Launcher.bat → elige tu ISO → Preparar juego.
+# Requisitos: git y Python 3 en el PATH. Después: Launcher.bat → elige tu ISO → Preparar.
 $ErrorActionPreference = "Stop"
 $R = Split-Path -Parent $PSScriptRoot
 $P = "$R\refs\Rhalekey_psprecomp-diva"

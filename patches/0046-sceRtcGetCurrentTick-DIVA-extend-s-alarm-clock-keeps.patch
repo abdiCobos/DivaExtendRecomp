@@ -1,0 +1,82 @@
+From f65c23368ce40c68c66a23762a74ccf89bd47b2f Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 17:11:36 -0700
+Subject: [PATCH] sceRtcGetCurrentTick: DIVA extend's alarm clock keeps the
+ tick it is due at
+
+Missing, the game compared two values nobody had written, so the alarm did
+not ring at its time. It is the clock of sceRtcGetAccumulativeTime.
+sceRtcSetAlarmTick only wakes the console: it joins the calls that do
+nothing here.
+
+Test: both clocks agree.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/hle/misc.c   | 13 ++++++++++++-
+ tests/test_hle.c |  4 ++++
+ 2 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/src/hle/misc.c b/src/hle/misc.c
+index c3ccb33..b1ebf09 100644
+--- a/src/hle/misc.c
++++ b/src/hle/misc.c
+@@ -427,6 +427,14 @@ static void hle_RtcGetAccumulativeTime(void) {
+     psp_cpu.r[PSP_REG_V1] = (uint32_t)(ticks >> 32);
+ }
+ 
++/* (u64 *ticks) The same clock, which a timer compares with the tick it is due at. */
++static void hle_RtcGetCurrentTick(void) {
++    const uint64_t ticks = unix_now_us() + RTC_TICKS_TO_UNIX;
++    psp_write32(psp_arg(0), (uint32_t)ticks);
++    psp_write32(psp_arg(0) + 4, (uint32_t)(ticks >> 32));
++    psp_ret(SCE_KERNEL_ERROR_OK);
++}
++
+ /* pspTime: u16 year, month, day, hour, minute, second, then u32 microsecond. */
+ static void hle_RtcGetCurrentClockLocalTime(void) {
+     const uint32_t out = psp_arg(0);
+@@ -515,7 +523,8 @@ void psp_misc_init(void) { psp_misc_reset(); }
+ 
+ /* Llamadas informativas que DIVA extend hace una vez al arrancar; el resultado
+  * no importa en un PC: versión del SDK, idioma de los botones, reloj de la CPU
+- * y la clave de licencia de NpDrm (la ISO no está cifrada). */
++ * y la clave de licencia de NpDrm (la ISO no está cifrada). También la alarma que despierta a la
++ * consola: el despertador del juego mira la hora él mismo. */
+ static void hle_Advisory(void) { psp_ret(0); }
+ 
+ void psp_misc_register(void) {
+@@ -524,6 +533,7 @@ void psp_misc_register(void) {
+     psp_hle_register(0x1B4217BC, "SysMemUserForUser", NULL, hle_Advisory);
+     psp_hle_register(0x36AA6E91, "sceImpose_driver", "sceImposeSetLanguageMode", hle_Advisory);
+     psp_hle_register(0x469989AD, "scePower", NULL, hle_Advisory);
++    psp_hle_register(0x7D1FBED3, "sceRtc", "sceRtcSetAlarmTick", hle_Advisory);
+     psp_hle_register(0xA1336091, "scePspNpDrm_user", "sceNpDrmSetLicenseeKey", hle_Advisory);
+     /* La importación de DLC de DIVA 2nd la llama en cada .EDAT abierto. Los que circulan
+      * convertidos son CPK sin cifrar y se leen tal cual.
+@@ -575,6 +585,7 @@ void psp_misc_register(void) {
+     psp_hle_register(0xA569E425, "sceSuspendForUser", "sceKernelVolatileMemUnlock", hle_ok);
+ 
+     psp_hle_register(0x011F03C1, "sceRtc", "sceRtcGetAccumulativeTime",      hle_RtcGetAccumulativeTime);
++    psp_hle_register(0x3F7AD767, "sceRtc", "sceRtcGetCurrentTick",           hle_RtcGetCurrentTick);
+     psp_hle_register(0xE7C27D1B, "sceRtc", "sceRtcGetCurrentClockLocalTime", hle_RtcGetCurrentClockLocalTime);
+     psp_hle_register(0xE1C93E47, "sceRtc", "sceRtcGetTime64_t",              hle_RtcGetTime64_t);
+ 
+diff --git a/tests/test_hle.c b/tests/test_hle.c
+index 69aaf9d..5b83192 100644
+--- a/tests/test_hle.c
++++ b/tests/test_hle.c
+@@ -559,6 +559,10 @@ static void test_ge_display_list(void) {
+         const uint32_t DATE = LIST + 0x300, OUT = LIST + 0x320;
+         call(psp_nid("sceRtcGetAccumulativeTime"), 0, 0, 0, 0);
+         CHECK(psp_cpu.r[PSP_REG_V1] != 0, "accumulative time has its high word");
++        const uint64_t before = psp_cpu.r[PSP_REG_V0] | (uint64_t)psp_cpu.r[PSP_REG_V1] << 32;
++        CHECK(call(psp_nid("sceRtcGetCurrentTick"), OUT, 0, 0, 0) == 0, "the current tick is given");
++        const uint64_t tick = psp_read32(OUT) | (uint64_t)psp_read32(OUT + 4) << 32;
++        CHECK(tick - before < 60000000u, "and is the same clock: %llu us later", (unsigned long long)(tick - before));
+         psp_write16(DATE + 0, 1970);
+         psp_write16(DATE + 2, 1);
+         psp_write16(DATE + 4, 2);
+-- 
+2.53.0.windows.1
+

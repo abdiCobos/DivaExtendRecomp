@@ -240,23 +240,52 @@ static uint8_t *chunk(uint8_t *o, const char *type, const uint8_t *d, uint32_t l
     return o + 12 + len;
 }
 
-/* zlib con bloques sin comprimir. Devuelve un búfer nuevo con `*zn` bytes. */
-static uint8_t *zlib_stored(const uint8_t *raw, size_t raw_n, size_t *zn) {
-    const size_t blocks = (raw_n + 65534) / 65535;
-    uint8_t *z = malloc(2 + raw_n + blocks * 5 + 4), *q = z;
+/* zlib con un bloque de Huffman fijo. Cada tramo repetido apunta a la fila de arriba (`row` bytes atrás) o al
+ * punto anterior, que en estas imágenes es casi todo: 4,1 MB por idioma quedan en 1,1. El juego carga cada
+ * archivo entero en su memoria, que es poca. Devuelve un búfer nuevo con `*zn` bytes. */
+typedef struct { uint8_t *p; uint32_t acc; int n; } packer;
+static void put(packer *b, uint32_t v, int n) {
+    b->acc |= v << b->n;
+    for (b->n += n; b->n >= 8; b->n -= 8, b->acc >>= 8) *b->p++ = (uint8_t)b->acc;
+}
+static void put_code(packer *b, uint32_t v, int n) {   /* los códigos de Huffman van del bit alto al bajo */
+    while (n--) put(b, v >> n & 1, 1);
+}
+static void put_symbol(packer *b, int s) {
+    if (s < 144) put_code(b, 0x30 + s, 8);
+    else if (s < 256) put_code(b, 0x190 + s - 144, 9);
+    else if (s < 280) put_code(b, s - 256, 7);
+    else put_code(b, 0xC0 + s - 280, 8);
+}
+static uint8_t *zlib_pack(const uint8_t *raw, size_t raw_n, size_t row, size_t *zn) {
+    const size_t from[2] = { row, 1 };
+    uint8_t *z = malloc(raw_n + raw_n / 8 + 16);   /* lo peor: 9 bits por byte */
     if (!z) return NULL;
-    *q++ = 0x78; *q++ = 0x01;
+    z[0] = 0x78; z[1] = 0x01;
+    packer b = { z + 2, 0, 0 };
+    put(&b, 1, 1); put(&b, 1, 2);   /* último bloque, Huffman fijo */
     uint32_t s1 = 1, s2 = 0;
-    for (size_t i = 0; i < raw_n; i++) { s1 = (s1 + raw[i]) % 65521; s2 = (s2 + s1) % 65521; }
-    for (size_t i = 0; i < raw_n; i += 65535) {
-        const size_t len = raw_n - i < 65535 ? raw_n - i : 65535;
-        *q++ = i + len == raw_n;
-        *q++ = (uint8_t)len; *q++ = (uint8_t)(len >> 8); *q++ = (uint8_t)~len; *q++ = (uint8_t)(~len >> 8);
-        memcpy(q, raw + i, len);
-        q += len;
+    for (size_t i = 0; i < raw_n;) {
+        size_t len = 0, dist = 0;
+        for (int k = 0; k < 2; k++) {
+            size_t m = 0;
+            if (i >= from[k] && from[k] <= 32768) while (m < 258 && i + m < raw_n && raw[i + m] == raw[i + m - from[k]]) m++;
+            if (m > len) { len = m; dist = from[k]; }
+        }
+        if (len < 3) { len = 1; put_symbol(&b, raw[i]); }
+        else {
+            int l = 28, d = 29;
+            while (LBASE[l] > len) l--;
+            while (DBASE[d] > dist) d--;
+            put_symbol(&b, 257 + l); put(&b, (uint32_t)len - LBASE[l], LEXTRA[l]);
+            put_code(&b, (uint32_t)d, 5); put(&b, (uint32_t)dist - DBASE[d], DEXTRA[d]);
+        }
+        for (; len; len--, i++) { s1 = (s1 + raw[i]) % 65521; s2 = (s2 + s1) % 65521; }
     }
-    put32(q, s2 << 16 | s1);
-    *zn = (size_t)(q + 4 - z);
+    put_symbol(&b, 256);
+    put(&b, 0, 7);   /* completa el último byte */
+    put32(b.p, s2 << 16 | s1);
+    *zn = (size_t)(b.p + 4 - z);
     return z;
 }
 
@@ -324,7 +353,7 @@ size_t png_write_rgba(const uint8_t *rgba, int w, int h, uint8_t **out) {
         while (c->to != c - t) c = t + c->to;
         raw[i + i / w + 1] = (uint8_t)c->index;
     }
-    z = zlib_stored(raw, raw_n, &zn);
+    z = zlib_pack(raw, raw_n, (size_t)w + 1, &zn);
     p = o = z ? malloc(zn + 128 + sizeof pal + sizeof alpha) : NULL;
     if (!o) goto done;
     uint8_t ihdr[13] = { 0 };
@@ -354,7 +383,7 @@ size_t png_rewrite(const uint8_t *orig, size_t n, const png_indexed *p, uint8_t 
             const size_t bit = (size_t)x * bits;
             raw[y * (stride + 1) + 1 + bit / 8] |= (uint8_t)(p->px[(size_t)y * p->w + x] << (8 - bits - bit % 8));
         }
-    z = zlib_stored(raw, raw_n, &zn);
+    z = zlib_pack(raw, raw_n, stride + 1, &zn);
     o = z ? malloc(n + zn + 64) : NULL;
     *out = o;
     if (!o) { free(raw); free(z); return 0; }

@@ -88,6 +88,8 @@ static void test_overlay(void) {
     remove(ov);
 }
 
+static int has_b(const void *ctx, const char *file) { (void)ctx; return !strcmp(file, "b_07.png") || !strcmp(file, "b_42.png"); }
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--overlay")) return overlay_vs_copy(argv[2], argv[3]);
     if (argc == 5 && !strcmp(argv[1], "--cpk")) {
@@ -125,7 +127,7 @@ int main(int argc, char **argv) {
         for (int x = 0; x < 9; x++) good &= p.px[y * 9 + x] == (3 * x + 5 * y) % 16;
     CHECK(good);
 
-    /* reescrito sin comprimir, se vuelve a leer igual */
+    /* reescrito, se vuelve a leer igual */
     p.px[0] = 7;
     uint8_t *out;
     const size_t n = png_rewrite(TINY, sizeof TINY, &p, &out);
@@ -153,11 +155,35 @@ int main(int argc, char **argv) {
     }
     const size_t n3 = png_write_rgba(big, 64, 64, &png2);
     CHECK(n3 > 0 && png2[24] == 8 && png2[25] == 3);   /* IHDR: 8 bits, tipo 3 */
+    CHECK(n3 < 256 * 4 + 64 * 32 * 9 / 8 + 200);   /* la mitad de un solo color casi no ocupa */
     back = n3 ? png_read_rgba(png2, n3, &w2, &h2) : NULL;
     CHECK(back && w2 == 64 && h2 == 64 && !memcmp(back, big, 2048 * 4));
     int worst = 0;
     for (int i = 0; back && i < 64 * 64 * 4; i++) { const int d = abs(back[i] - big[i]); if (d > worst) worst = d; }
     CHECK(worst <= 8);
+
+    /* el pizarrón del tutorial: sin cambios queda idéntico; un color nuevo toma el más parecido de su lámina */
+    enum { IGB = 2378992, PAGE = 512 * 256 };
+    uint8_t *igb = calloc(IGB, 1), *copy = malloc(IGB);
+    for (int k = 0; k < 256; k++) memset(igb + 0x59DC + 1024 + k * 4, k, 4);   /* la paleta de la segunda lámina */
+    igb[0x9A5C + PAGE] = 77;   /* su esquina de abajo a la izquierda */
+    memcpy(copy, igb, IGB);
+    CHECK(!lang_board_read(igb, IGB - 1, &w2, &h2));
+    uint8_t *board = lang_board_read(igb, IGB, &w2, &h2);
+    CHECK(board && w2 == 512 && h2 == 17 * 256 && board[511 * 512 * 4] == 77 && board[511 * 512 * 4 + 4] == 0);
+    lang_board_write(igb, board);
+    CHECK(!memcmp(igb, copy, IGB));
+    memcpy(board + PAGE * 4, (const uint8_t[]){ 201, 200, 200, 200 }, 4);   /* arriba a la izquierda */
+    lang_board_write(igb, board);
+    CHECK(igb[0x9A5C + PAGE + 255 * 512] == 200 && igb[0x9A5C + PAGE] == 77);
+
+    /* el comodín: una copia de sus líneas, juntas, por cada número que haya, y las propias de ese archivo */
+    static lang_image_item it[10];
+    CHECK(lang_images_parse("b_42.png | 1,2,3,4 | 5,6 | boton | cuatro\na.png | 1,2,3,4 | 5,6 | boton | uno\nb_*.png | 1,2,3,4 | 5,6 | boton | dos\nb_*.png | 1,2,3,4 | 5,6 | boton | tres\n", it, 10, NULL, NULL) == 4);
+    CHECK(lang_images_expand(it, 4, 10, has_b, NULL) == 6);
+    CHECK(!strcmp(it[0].file, "a.png") && !strcmp(it[1].file, "b_07.png") && !strcmp(it[2].file, "b_07.png") && !strcmp(it[4].file, "b_42.png"));
+    CHECK(!strcmp(it[3].text, "dos") && !strcmp(it[4].text, "tres"));
+    CHECK(!strcmp(it[5].file, "b_42.png") && !strcmp(it[5].text, "cuatro"));   /* la propia, con las demás de su archivo */
 
     /* el índice de una hoja: crece la pieza que contiene el texto, las demás líneas quedan igual */
     const char *log = "menu/menu_help_01.png\r\n512 * 128\r\n2\r\nhp01_a.png 0 0 40 11\r\nhp01_b.png 94 0 38 11\r\n";

@@ -5,10 +5,12 @@
  *
  *   menu_title_home.png | 56,24,200,18 | 57,39 | cabecera | Inicio
  *
- * archivo en Diva2ExData.cpk | rectángulo que se deja transparente (x,y,ancho,alto) | dónde empieza el
+ * archivo en Diva2ExData.cpk (un * vale por un número de dos cifras) | rectángulo que se deja transparente (x,y,ancho,alto) | dónde empieza el
  * texto y su línea base (x,y) | estilo (ver lang_image_style) | texto.
  *
- * Quien llama rasteriza el texto (en Windows, GDI): este módulo solo compone, así sirve en Android. */
+ * Quien llama rasteriza el texto (en Windows, GDI): este módulo solo compone, así sirve en Android.
+ *
+ * El archivo también puede ser pve_97.igb, las láminas del pizarrón del tutorial (ver lang_board_read). */
 #ifndef DIVAEX_LANG_IMAGE_H
 #define DIVAEX_LANG_IMAGE_H
 
@@ -41,6 +43,11 @@ const lang_image_style *lang_image_style_find(const char *name);
  * `bad(ctx, línea)` y se saltan. */
 int lang_images_parse(const char *text, lang_image_item *out, int max, void (*bad)(void *ctx, int line), void *ctx);
 
+/* Las líneas con * en el archivo (pv_start_*.png, la pantalla previa de cada canción) se cambian por las mismas
+ * con cada número de 00 a 99 del que haya archivo (`has`), seguidas de las propias de ese archivo. Devuelve
+ * cuántas quedan, hasta `max`. */
+int lang_images_expand(lang_image_item *it, int n, int max, int (*has)(const void *ctx, const char *file), const void *ctx);
+
 /* El texto rasterizado recortado a su tinta y, si es más ancho que `max_w`, estrechado en horizontal
  * hasta caber. Devuelve un búfer nuevo de `*out_w` × `ch` (libera con free). */
 uint8_t *lang_image_fit(const uint8_t *cov, int cw, int ch, int max_w, int *out_w);
@@ -53,6 +60,12 @@ void lang_image_erase(uint8_t *rgba, int w, int h, int x, int y, int ew, int eh)
  * su línea base en la fila `base_row` de `cov`, con el degradado y el borde del estilo. */
 void lang_image_draw(uint8_t *rgba, int w, int h, const uint8_t *cov, int cw, int ch, int x, int y, int base_row,
                      const lang_image_style *s);
+
+/* Las 17 láminas del pizarrón del tutorial, dentro de su modelo 3D (pve_97.igb), como una sola imagen RGBA: de
+ * 512 × 256, una debajo de otra (la fila 0 de la lámina n es la 256·n). NULL si no es ese archivo. */
+uint8_t *lang_board_read(const uint8_t *igb, size_t n, int *w, int *h);
+/* Las devuelve a su sitio en el mismo modelo, cada punto con el color más parecido de la paleta de su lámina. */
+void lang_board_write(uint8_t *igb, const uint8_t *rgba);
 
 /* El índice de una hoja (<imagen>_log.txt: líneas «pieza x y ancho alto») con las piezas ensanchadas
  * para que quepan los textos dibujados: una pieza que contiene el punto (x, y) de un texto crece hasta

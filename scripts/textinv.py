@@ -46,9 +46,12 @@ def strings(img, start):
         j = img.find(b"\0", i)
         if j < 0:
             break
-        while i < j and img[i] < 0x20:   # bytes de control de otro dato pegados delante (01 チュートリアル)
+        while i < j and (img[i] < 0x20 or img[i] == 0xFF):   # otro dato pegado delante (01 チュートリアル)
             i += 1
         s = sjis_text(img[i:j])
+        while s is None and i < j:   # un float o un puntero delante: la frase empieza en múltiplo de 4
+            i = min(j, i + 4 - i % 4)
+            s = sjis_text(img[i:j])
         k = j
         while k < n and img[k] == 0:
             k += 1

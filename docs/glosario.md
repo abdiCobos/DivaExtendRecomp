@@ -53,6 +53,8 @@ Términos fijos para que todo el juego diga lo mismo. Si una frase usa uno de es
 | エディットデータ | Datos de edición | Edit Data | Dados de Edição |
 | エディットプレイ | Edición personalizada | Edit Play | Jogar Edição |
 | プレイレコード | Récords | Play Record | Recordes |
+| ハイスコア, MAXコンボ, クリア回数 (antes de la canción) | Récord, Combo máx., Veces superada | High Score, Max Combo, Times Cleared | Recorde, Combo Máx., Vezes concluída |
+| ボタン音, クリアランク (antes de la canción) | Sonido, Rangos | Sound, Clear Rank | Som, Ranks |
 | オプション | Opciones | Options | Opções |
 | アドホック | Ad hoc | Ad Hoc | Ad Hoc |
 | DIVAポイント | Puntos DIVA | DIVA Points | Pontos DIVA |

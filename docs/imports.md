@@ -2,36 +2,36 @@
 
 Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, ❌ = falta.
 
-**Cobertura total: 223/265 (84%)**
+**Cobertura total: 237/265 (89%)**
 
 | Biblioteca | Implementadas |
 |---|---|
 | sceCtrl | 2/2 |
-| sceDisplay | 5/6 |
+| sceDisplay | 6/6 |
 | sceDmac | 1/1 |
 | sceGe_user | 6/6 |
-| sceImpose | 0/1 |
+| sceImpose | 1/1 |
 | IoFileMgrForUser | 18/19 |
-| Kernel_Library | 6/10 |
+| Kernel_Library | 8/10 |
 | LoadExecForUser | 2/2 |
 | ModuleMgrForUser | 5/7 |
 | StdioForUser | 3/3 |
 | SysMemUserForUser | 5/6 |
-| ThreadManForUser | 41/46 |
+| ThreadManForUser | 42/46 |
 | UtilsForUser | 5/5 |
 | sceSuspendForUser | 5/5 |
-| sceMp3 | 16/18 |
+| sceMp3 | 17/18 |
 | sceAudio | 12/12 |
 | sceUmdUser | 7/8 |
 | sceMpeg | 26/31 |
-| scePspNpDrm_user | 0/3 |
+| scePspNpDrm_user | 2/3 |
 | sceNet | 3/3 |
 | sceNetAdhoc | 2/2 |
 | sceNetAdhocctl | 10/10 |
 | sceNetAdhocMatching | 9/9 |
 | scePower | 2/9 |
-| sceRtc | 3/8 |
-| sceUtility | 22/26 |
+| sceRtc | 5/8 |
+| sceUtility | 26/26 |
 | sceVaudio | 3/3 |
 | sceWlanDrv | 1/1 |
 | InterruptManager | 3/3 |
@@ -43,7 +43,7 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0x1F4011E6` | sceCtrlSetSamplingMode | ✅ |
 | `0x3A622550` | sceCtrlPeekBufferPositive | ✅ |
 
-## sceDisplay (5/6)
+## sceDisplay (6/6)
 
 | NID | Nombre | Estado |
 |---|---|---|
@@ -52,7 +52,7 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0x984C27E7` | sceDisplayWaitVblankStart | ✅ |
 | `0x9C6EAAD7` | sceDisplayGetVcount | ✅ |
 | `0x46F186C3` | sceDisplayWaitVblankStartCB | ✅ |
-| `0x4D4E10EC` | sceDisplayIsVblank | ❌ |
+| `0x4D4E10EC` | sceDisplayIsVblank | ✅ |
 
 ## sceDmac (1/1)
 
@@ -71,11 +71,11 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0xA4FC06A4` | sceGeSetCallback | ✅ |
 | `0xAB49E76A` | sceGeListEnQueue | ✅ |
 
-## sceImpose (0/1)
+## sceImpose (1/1)
 
 | NID | Nombre | Estado |
 |---|---|---|
-| `0x36AA6E91` | sceImposeSetLanguageMode | ❌ |
+| `0x36AA6E91` | sceImposeSetLanguageMode | ✅ |
 
 ## IoFileMgrForUser (18/19)
 
@@ -101,15 +101,15 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0xB293727F` | sceIoChangeAsyncPriority | ✅ |
 | `0xE23EEC33` | sceIoWaitAsync | ✅ |
 
-## Kernel_Library (6/10)
+## Kernel_Library (8/10)
 
 | NID | Nombre | Estado |
 |---|---|---|
 | `0x092968F4` | sceKernelCpuSuspendIntr | ✅ |
-| `0xA089ECA4` | sceKernelMemset | ❌ |
+| `0xA089ECA4` | sceKernelMemset | ✅ |
 | `0xD13BDE95` | _sceKernelCheckThreadStack | ❌ |
 | `0x15B6446B` | sceKernelUnlockLwMutex | ✅ |
-| `0x1839852A` | sceKernelMemcpy | ❌ |
+| `0x1839852A` | sceKernelMemcpy | ✅ |
 | `0x1FC64E09` | sceKernelLockLwMutexCB | ✅ |
 | `0x293B45B8` | sceKernelGetThreadId | ✅ |
 | `0x37431849` | sceKernelTryLockLwMutex_600 | ❌ |
@@ -154,7 +154,7 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0x9D9A5BA1` | sceKernelGetBlockHeadAddr | ✅ |
 | `0xB6D61D02` | sceKernelFreePartitionMemory | ✅ |
 
-## ThreadManForUser (41/46)
+## ThreadManForUser (42/46)
 
 | NID | Nombre | Estado |
 |---|---|---|
@@ -196,7 +196,7 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0x4E3A1105` | sceKernelWaitSema | ✅ |
 | `0x58B1F937` | sceKernelPollSema | ✅ |
 | `0x64D4540E` | sceKernelReferThreadProfiler | ❌ |
-| `0x6D212BAC` | sceKernelWaitSemaCB | ❌ |
+| `0x6D212BAC` | sceKernelWaitSemaCB | ✅ |
 | `0x71BC9871` | sceKernelChangeThreadPriority | ✅ |
 | `0x8218B4DD` | sceKernelReferGlobalProfiler | ❌ |
 | `0x82BC5777` | sceKernelGetSystemTimeWide | ✅ |
@@ -225,7 +225,7 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0xA569E425` | sceKernelVolatileMemUnlock | ✅ |
 | `0xEADB1BD7` | sceKernelPowerLock | ✅ |
 
-## sceMp3 (16/18)
+## sceMp3 (17/18)
 
 | NID | Nombre | Estado |
 |---|---|---|
@@ -242,7 +242,7 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0x87C263D1` | sceMp3GetMaxOutputSample | ✅ |
 | `0x8F450998` | sceMp3GetSamplingRate | ✅ |
 | `0xA703FE0F` | sceMp3GetInfoToAddStreamData | ✅ |
-| `0xAE6D2027` | sceMp3GetMPEGVersion | ❌ |
+| `0xAE6D2027` | sceMp3GetMPEGVersion | ✅ |
 | `0xD021C0FB` | sceMp3Decode | ✅ |
 | `0xD0A56296` | sceMp3CheckStreamDataNeeded | ✅ |
 | `0xD8F54A51` | sceMp3GetLoopNum | ❌ |
@@ -314,13 +314,13 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0xF8DCB679` | sceMpegQueryAtracEsSize | ✅ |
 | `0xFE246728` | sceMpegGetAvcAu | ✅ |
 
-## scePspNpDrm_user (0/3)
+## scePspNpDrm_user (2/3)
 
 | NID | Nombre | Estado |
 |---|---|---|
-| `0x08D98894` | sceNpDrmEdataSetupKey | ❌ |
+| `0x08D98894` | sceNpDrmEdataSetupKey | ✅ |
 | `0x9B745542` | sceNpDrmClearLicenseeKey | ❌ |
-| `0xA1336091` | sceNpDrmSetLicenseeKey | ❌ |
+| `0xA1336091` | sceNpDrmSetLicenseeKey | ✅ |
 
 ## sceNet (3/3)
 
@@ -380,30 +380,30 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0x87440F5E` | scePowerIsPowerOnline | ❌ |
 | `0xEA382A27` | scePowerGetPllClockFrequencyFloat | ❌ |
 
-## sceRtc (3/8)
+## sceRtc (5/8)
 
 | NID | Nombre | Estado |
 |---|---|---|
 | `0x011F03C1` | sceRtcGetAccumulativeTime | ✅ |
 | `0x1909C99B` | sceRtcSetTime64_t | ❌ |
-| `0x3F7AD767` | sceRtcGetCurrentTick | ❌ |
+| `0x3F7AD767` | sceRtcGetCurrentTick | ✅ |
 | `0x6FF40ACC` | sceRtcGetTick | ❌ |
 | `0x779242A2` | sceRtcConvertLocalTimeToUTC | ❌ |
-| `0x7D1FBED3` | sceRtcSetAlarmTick | ❌ |
+| `0x7D1FBED3` | sceRtcSetAlarmTick | ✅ |
 | `0xE1C93E47` | sceRtcGetTime64_t | ✅ |
 | `0xE7C27D1B` | sceRtcGetCurrentClockLocalTime | ✅ |
 
-## sceUtility (22/26)
+## sceUtility (26/26)
 
 | NID | Nombre | Estado |
 |---|---|---|
 | `0x0251B134` | sceUtilityScreenshotInitStart | ✅ |
-| `0x24AC31EB` | sceUtilityGamedataInstallInitStart | ❌ |
+| `0x24AC31EB` | sceUtilityGamedataInstallInitStart | ✅ |
 | `0x2A2B3DE0` | sceUtilityLoadModule | ✅ |
 | `0x2AD8E239` | sceUtilityMsgDialogInitStart | ✅ |
-| `0x32E32DCB` | sceUtilityGamedataInstallShutdownStart | ❌ |
+| `0x32E32DCB` | sceUtilityGamedataInstallShutdownStart | ✅ |
 | `0x3DFAEBA9` | sceUtilityOskShutdownStart | ✅ |
-| `0x4AECD179` | sceUtilityGamedataInstallUpdate | ❌ |
+| `0x4AECD179` | sceUtilityGamedataInstallUpdate | ✅ |
 | `0x4B85C861` | sceUtilityOskUpdate | ✅ |
 | `0x4DB1E739` | sceUtilityNetconfInitStart | ✅ |
 | `0x50C4CD57` | sceUtilitySavedataInitStart | ✅ |
@@ -415,7 +415,7 @@ Generado con `python scripts/nidcov.py`. ✅ = ya implementado en el runtime, �
 | `0x9790B33C` | sceUtilitySavedataShutdownStart | ✅ |
 | `0x9A1C91D7` | sceUtilityMsgDialogGetStatus | ✅ |
 | `0xAB083EA9` | sceUtilityScreenshotUpdate | ✅ |
-| `0xB57E95D9` | sceUtilityGamedataInstallGetStatus | ❌ |
+| `0xB57E95D9` | sceUtilityGamedataInstallGetStatus | ✅ |
 | `0xD4B95FFB` | sceUtilitySavedataUpdate | ✅ |
 | `0xD81957B7` | sceUtilityScreenshotGetStatus | ✅ |
 | `0xE49BFE92` | sceUtilityUnloadModule | ✅ |

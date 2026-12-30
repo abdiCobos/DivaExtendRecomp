@@ -5,7 +5,7 @@
  *   divaex graphics <cuál> gl, vulkan (en pruebas) o software
  *   divaex play            abre el juego (también sin argumentos, si ya está preparado)
  *
- * Es el mismo flujo que «Preparar juego» y «Jugar» del launcher de Windows, con rutas UTF-8 y POSIX.
+ * Es el mismo flujo que «Preparar» y «JUGAR» del launcher de Windows, con rutas UTF-8 y POSIX.
  * La carpeta es la del paquete: bin/allegrexrecomp, sdk/ (runtime y host ya compilados), lang/...
  * Usa sha256sum, sha1sum, curl (o wget) y tar (para el .tar.xz de Zig), que trae cualquier distribución. */
 #define _GNU_SOURCE
@@ -829,14 +829,14 @@ static uint8_t *ttf_style_text(const lang_image_style *s, const char *utf8, int 
     return ttf_text(&font, utf8, s->px, s->sharp, cw, ch, base);
 }
 
-/* Una imagen del CPK con sus textos redibujados: PNG RGBA nuevo, o NULL. */
+/* Una imagen del CPK con sus textos redibujados: un PNG nuevo (o el modelo, si es el pizarrón), o NULL. */
 static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items, int n, size_t *out_n, int (*texts)[3]) {
     cpk_entry e;
     uint8_t *orig = cpk_find(c, items[0].file, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL, *png = NULL;
     int w, h;
-    uint8_t *rgba = orig ? png_read_rgba(orig, e.size, &w, &h) : NULL;
-    free(orig);
-    if (!rgba) { say("  línea %d: no se pudo leer %s del CPK.", items[0].line, items[0].file); return NULL; }
+    const int board = strstr(items[0].file, ".igb") != NULL;
+    uint8_t *rgba = !orig ? NULL : board ? lang_board_read(orig, e.size, &w, &h) : png_read_rgba(orig, e.size, &w, &h);
+    if (!rgba) { free(orig); say("  línea %d: no se pudo leer %s del CPK.", items[0].line, items[0].file); return NULL; }
     for (int i = 0; i < n; i++) {
         const lang_image_style *s = lang_image_style_find(items[i].style);
         int cw, ch, base;
@@ -851,7 +851,8 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
         free(cov);
         texts[i][0] = items[i].x; texts[i][1] = items[i].base - 1; texts[i][2] = items[i].x + fw + s->edge_w;
     }
-    *out_n = png_write_rgba(rgba, w, h, &png);
+    if (board) { lang_board_write(orig, rgba); *out_n = e.size; png = orig; }
+    else { *out_n = png_write_rgba(rgba, w, h, &png); free(orig); }
     free(rgba);
     return png;
 }
@@ -860,7 +861,7 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
  * (src/host/overlay.c), con la fuente redibujada y las imágenes con su texto. */
 static int build_lang_cpk(const char *jp_cpk, const char *out, const lang_letters *letters, const char *code) {
     static const struct { const char *name; int cw, ch; } FONTS[] = { { "font01.png", 8, 16 }, { "font12dot_01.png", 6, 12 } };
-    enum { NF = sizeof FONTS / sizeof FONTS[0], MAX_ITEMS = 512, MAX_FILES = 128 };
+    enum { NF = sizeof FONTS / sizeof FONTS[0], MAX_ITEMS = 1024, MAX_FILES = 256 };
     static lang_image_item items[MAX_ITEMS];
     const char *name[NF + MAX_FILES];
     uint8_t *png[NF + MAX_FILES] = { 0 };
@@ -876,6 +877,7 @@ static int build_lang_cpk(const char *jp_cpk, const char *out, const lang_letter
     FILE *f = fopen(jp_cpk, "rb");
     cpk c = { 0 };
     if (!f || !cpk_open(f, &c)) { say("ERROR: no se pudo leer %s.", jp_cpk); goto done; }
+    nitems = lang_images_expand(items, nitems, MAX_ITEMS, cpk_has, &c);
     for (int i = 0; i < NF; i++) {
         cpk_entry e;
         png_indexed p;

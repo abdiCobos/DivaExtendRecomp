@@ -96,7 +96,9 @@ void settings_save(const char *data_dir) {
         TEX[clampi(g_settings.tex_filter, 0, 2)], g_settings.aniso, g_settings.wide, g_settings.touch_opacity, g_settings.lang, keys, pads, g_settings.background);
     const int ok = !ferror(f) & !fclose(f);
 #ifdef _WIN32
-    if (!ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) {
+    int tries = ok ? 10 : 0;   /* un antivirus o el indexador puede tenerlo abierto un instante */
+    while (tries && !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) if (--tries) Sleep(20);
+    if (!tries) {
 #else
     if (!ok || rename(tmp, path)) {
 #endif

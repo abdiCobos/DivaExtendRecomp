@@ -1,0 +1,71 @@
+From 307e9166bbc26cbb5b7da1631bbbb242920e0a2e Mon Sep 17 00:00:00 2001
+From: abdiCobos <112909099+abdiCobos@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 17:11:36 -0700
+Subject: [PATCH] sceMp3GetMPEGVersion: the player's own music in DIVA extend's
+ Edit mode
+
+The game asks it of every file and takes only 3 (MPEG-1). Missing, it
+returned 0, so each one was refused with "cannot be played". Audio of
+another kind, converted to 44100 Hz here, answers 3 too.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/hle/mpeg.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/hle/mpeg.c b/src/hle/mpeg.c
+index 5b5737a..ea4600a 100644
+--- a/src/hle/mpeg.c
++++ b/src/hle/mpeg.c
+@@ -700,7 +700,7 @@ typedef struct {
+     AVCodecParserContext *parser;
+     AVPacket *packet;
+     AVFrame *frame;
+-    int rate, channels, bitrate, loops, flushed;
++    int rate, channels, bitrate, version, loops, flushed;   /* version as in a frame's header: 3 is MPEG-1 */
+     uint64_t decoded;
+     /* A file of another kind, read by avformat: its reader, its audio stream, the converter to 44100
+      * Hz stereo, and what has been converted but not yet given, in stereo samples. */
+@@ -814,6 +814,7 @@ static int mp3_header(mp3_stream *s) {
+         s->rate = hz;
+         s->channels = ((p[i + 3] >> 6) == 3) ? 1 : 2;
+         s->bitrate = bitrate;
++        s->version = version;
+         return 1;
+     }
+     return 0;
+@@ -848,6 +849,7 @@ static int other_open(mp3_stream *s) {
+     s->other = 1;
+     s->rate = 44100;
+     s->channels = 2;
++    s->version = 3;
+     s->bitrate = par->bit_rate > 0 ? (int)(par->bit_rate / 1000) : s->fmt->bit_rate > 0 ? (int)(s->fmt->bit_rate / 1000) : 128;
+     s->readpos = s->end;   /* the game has nothing more to add */
+     s->fifo_len = 0;
+@@ -1101,6 +1103,8 @@ static void hle_Mp3GetSumDecodedSample(void) {
+ static void hle_Mp3GetSamplingRate(void) { mp3_stream *s = mp3_of(psp_arg(0)); psp_ret(s ? (uint32_t)s->rate : MP3_ERROR_HANDLE); }
+ static void hle_Mp3GetMp3ChannelNum(void) { mp3_stream *s = mp3_of(psp_arg(0)); psp_ret(s ? (uint32_t)s->channels : MP3_ERROR_HANDLE); }
+ static void hle_Mp3GetBitRate(void) { mp3_stream *s = mp3_of(psp_arg(0)); psp_ret(s ? (uint32_t)s->bitrate : MP3_ERROR_HANDLE); }
++/* A game may play only MPEG-1's, so one told 0 refuses every file. */
++static void hle_Mp3GetMPEGVersion(void) { mp3_stream *s = mp3_of(psp_arg(0)); psp_ret(s ? (uint32_t)s->version : MP3_ERROR_HANDLE); }
+ static void hle_Mp3GetMaxOutputSample(void) {
+     mp3_stream *s = mp3_of(psp_arg(0));
+     psp_ret(s ? (s->rate >= 32000 ? 1152u : 576u) : MP3_ERROR_HANDLE);
+@@ -1122,6 +1126,7 @@ static void hle_Mp3Missing(void) { psp_ret(MP3_ERROR_NOT_READY); }
+ #define hle_Mp3GetSamplingRate hle_Mp3Missing
+ #define hle_Mp3GetMp3ChannelNum hle_Mp3Missing
+ #define hle_Mp3GetBitRate hle_Mp3Missing
++#define hle_Mp3GetMPEGVersion hle_Mp3Missing
+ #define hle_Mp3GetMaxOutputSample hle_Mp3Missing
+ #endif
+ 
+@@ -1169,5 +1174,6 @@ void psp_mpeg_register(void) {
+     psp_hle_register(0x8F450998, "sceMp3", "sceMp3GetSamplingRate",         hle_Mp3GetSamplingRate);
+     psp_hle_register(0x7F696782, "sceMp3", "sceMp3GetMp3ChannelNum",        hle_Mp3GetMp3ChannelNum);
+     psp_hle_register(0x87677E40, "sceMp3", "sceMp3GetBitRate",              hle_Mp3GetBitRate);
++    psp_hle_register(0xAE6D2027, "sceMp3", "sceMp3GetMPEGVersion",          hle_Mp3GetMPEGVersion);
+     psp_hle_register(0x87C263D1, "sceMp3", "sceMp3GetMaxOutputSample",      hle_Mp3GetMaxOutputSample);
+ }
+-- 
+2.53.0.windows.1
+

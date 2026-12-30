@@ -511,7 +511,7 @@ El host guarda una captura cada 5 s en `game/data/frame_NNNs.ppm`. `scripts/ppm2
 ## 2026-11-30: imágenes restantes, índices de hojas y barra de ayuda (B3.5, 3.ª vuelta)
 
 **Imágenes:** un subagente redibujó 18 imágenes más (32 en español y 27 en inglés), con 26 estilos nuevos en `image.c`.
-- **Incluyen:** ayudas de controles (`menu_help_*`, 100 por idioma), perfil, resultados, títulos de sistema (`mtit_base_*`), modo Edición, objetos 【HELP】/【CHALLENGE】, el pizarrón del tutorial y las etiquetas LOGRO, PERSONAJE PREDET., OBJETO, EQUIPAR y SIN IMAGEN.
+- **Incluyen:** ayudas de controles (`menu_help_*`, 100 por idioma), perfil, resultados, títulos de sistema (`mtit_base_*`), modo Edición, objetos 【HELP】/【CHALLENGE】, la miniatura del tutorial y las etiquetas LOGRO, PERSONAJE PREDET., OBJETO, EQUIPAR y SIN IMAGEN.
 - **Criterio (glosario):** dificultades, juicios y rangos en inglés.
 - **Sin tocar:** la pantalla de título, los iconos EDIT/SAVE DATA y las ventanas de resultado (TOTAL NOTES…), todo en inglés en el original.
 
@@ -576,7 +576,7 @@ El usuario jugó en los dos idiomas: «se mira bien». Encontró dos fallos:
   - **Resultado:** solo aparecieron 2 frases reales más, Tutorial y otro Extra. Total: 2 595 direcciones.
 
 **Lo que sigue en japonés o en inglés son imágenes (B3.5).** La 3.0 cambió 81 PNG de `Diva2ExData.cpk`:
-- **44 se dejan como están:** las tarjetas `pv_start_*` con el título de cada canción.
+- **44 se dejan como están:** las tarjetas `pv_start_*` con el título de cada canción (sus rótulos se tradujeron el 2026-12-29).
 - **Unas 37 con texto de interfaz:**
   - `menu_title_*` (las cabeceras «リズムゲーム», «ホーム» y «POINT»);
   - `menu_base_01` (la barra de botones ○:決定 ×:戻る ○:はい ×:いいえ ○:再試行);
@@ -790,7 +790,7 @@ La RAM no cambia (unos 218 MB). En la iGPU de este portátil, 60 FPS caben de so
   - Un módulo de C/051 se activa movido a C/023, con su `00_attest` reescrito, y se desactiva sin tocar la biblioteca.
   - Volver a añadir el DLC oficial omite los 115 repetidos.
   - La carpeta entera de la comunidad: 280 archivos nuevos en 48 s y 54 activados. Las canciones quedan en B/010 en adelante; el resto no cabe en los cupos.
-- **Sin probar:** importar en el juego los elementos renumerados de canciones (B/D) y de cuarto (E–H). Lo renumerado comprobado en el juego es un módulo.
+- **Probado después** (2026-12-29): los siete tipos renumerados (canción con su audio, módulo, tema y los tres objetos de cuarto) se importan en el juego.
 
 ## 2026-11-28: investigación A0/B0 del plan y 60 FPS
 
@@ -923,7 +923,7 @@ La línea `[audio]` del modo de prueba ahora muestra la cola y los recortes.
   - El juego recibe el botón (gestor `+28 = 0x40`, id 6). El manejador `0x089847F0` mira el byte `+0x17` del registro de la canción (1 en las 36) y después el `+0x18` (0 en las 36: el PV no está desbloqueado).
   - Toca el sonido de error y no abre nada. Habrá que probarlo con una canción superada.
   - Registros de canción: arreglo de 36 × 0x24 bytes. En la lista, la entrada `+0x14` apunta a él; `+0x0C` es el id de la canción y `+0x12` dice si se puede jugar.
-- **Sin probar:** アドホック (necesita red), エクストラ, el tutorial y crear una edición completa.
+- **Sin probar:** アドホック (necesita red). Extra, el tutorial y el modo Edición se probaron el 2026-12-29.
 
 **Herramientas nuevas:**
 - **`DIVAEX_AUTO` con pasos de espera:**
@@ -1696,7 +1696,7 @@ Desde la 0.10.5 el launcher acepta ISO de fans, que pueden venir dañadas o hech
 - **Chispas de los menús con un cuadro negro** (parche `0041`), vistas en el Redmi y no en el PC. Son lo único del menú que se dibuja con dos factores fijos (`FIX` y `FIX`, los dos `FFFFFF`), y en el teléfono el fondo desaparecía, como si el segundo fuera 0. Con `FFFFFF` se pide ahora `GL_ONE`, que es lo mismo sin el color constante. `DIVAEX_TRACE_MS` escribe también esos factores.
 - **Frases que pisan datos del juego:** `lang_apply` contaba como hueco libre todos los ceros tras la frase, y algunos son datos que valen 0. Ahora mira antes qué direcciones usa el juego (punteros y `lui` + `addiu`/`lw`/`sw`), corta ahí el hueco y avisa con el mismo «no cabe». Tarda unos 8 ms. Encontró una frase en español y otra en portugués que cambiaban un poco una constante (`08BF601C`); están acortadas.
 - **Probado en Windows:** los resultados de una canción acabada y de una perdida, en español con OpenGL y pantalla ancha y en portugués con Vulkan y pantalla normal, con los tres botones resaltados; las chispas, iguales con OpenGL, Vulkan y Direct3D 11. Las 10 pruebas en Windows y las de idiomas en Linux (WSL). Los 41 parches, aplicados desde cero, dan el motor en uso.
-- **Sin probar:** el teléfono. La causa de las chispas sale de comparar los dibujos, no de medirla en el Redmi, así que falta ver ahí si se fue el cuadro negro.
+- **Probado en el Redmi** (la 0.11.1 publicada, 2026-12-29, con OpenGL ES y pantalla ancha): las chispas son un brillo redondo, sin cuadro negro; en los resultados de una canción perdida, los números y las estrellas salen en su sitio desde el principio, y los tres botones resaltados dicen OBJETO, REPETIR y VOLVER.
 
 ### Auditoría del código (también en la 0.11.1)
 
@@ -1731,13 +1731,82 @@ Revisión de todo el repositorio: 20 fallos, todos arreglados.
 - Fuera código repetido: `dlc.c` lee los `.EDAT` con `cpk.c`, un solo lector de archivos por programa y un solo inicio para los trabajos largos del launcher.
 - Pruebas nuevas: guardado con el archivo ocupado, restos de `allegrexrecomp`, biblioteca de DLC sin enlaces duros y copia para Android (`test_divaex`).
 
-**Probado** (paquete 0.11.1 de prueba, sin publicar)
+**Probado** (0.11.1, publicada el 2026-12-28)
 - Pruebas automáticas: 10 en Windows, 21 del motor y 11 en Linux (WSL). Los 43 parches, sobre un clon limpio, dan el motor en uso.
 - **Actualizar desde la 0.11.0 preparada:** 7,6 s y ningún archivo recompilado; la segunda vez no hace nada. Con un hook más se recompila un archivo (8,7 s). Con una cabecera distinta se compila todo, y si se corta sigue donde iba.
 - **En una carpeta `初音ミク`:** preparar desde cero, idioma de fans (`.xdelta`), DLC con un zip de nombre japonés, exportar para Android, y jugar con partida nueva, vídeo de apertura y guardado.
 - **Exportar encima de una copia dañada:** repone un archivo cortado y otro viejo (0,9 s), y da error si no puede escribir uno.
 - **Linux (WSL):** preparar desde cero con el paquete (3 min), jugar con sonido, y una actualización simulada que cambia los hooks recompila un solo archivo (2 s). Con otra cabecera, igual que en Windows.
 - **Los cuatro motores gráficos** abren el juego: OpenGL en japonés, Vulkan y Direct3D 11 en español y software en inglés (este deja líneas finas entre piezas; no viene de estos cambios).
-- **La APK** se arma y declara Android 11.
+- **Actualizar desde GitHub, con la versión ya publicada:** una 0.11.0 preparada se actualiza (2,6 s), JUGAR tarda 7,4 s sin recompilar nada, y se conservan la partida, el idioma y el volumen.
+- **La APK** firmada lleva la misma clave que la 0.11.0 y declara Android 11. En el Redmi Note 12 (2026-12-29), instalada encima de la 0.11.0, conserva los datos y abre en español a 58–60 FPS.
 
-**Sin probar:** el teléfono, un Android 10 (debe rechazar la APK), un disco exFAT real (se simuló el fallo de los enlaces) y la actualización desde GitHub, que solo se puede ver con la versión publicada.
+**Sin probar:** un Android 10 (debe rechazar la APK) y un disco exFAT real (se simuló el fallo de los enlaces).
+
+## 2026-12-29: con el juego abierto, y la opacidad sin reiniciar
+
+- **Trabajos del launcher con el juego abierto:** reinstalar el idioma de fans en uso lo dejaba a medio borrar, y «Preparar juego» podía fallar. Ahora el launcher pide antes «Cierra el juego antes de seguir.» y no toca nada. Se mira en `start_job`, por donde pasan los cuatro trabajos: idioma, preparar, actualizar y exportar para Android.
+- **La barra de progreso** se quedaba pintada a medias al terminar de instalar un idioma.
+- **La opacidad de los botones en Android** se aplica al volver al juego, sin «Guardar y reiniciar» (parche `0044`; detalles en `docs/android.md`).
+- **Probado:**
+  - 10 pruebas en Windows, 21 del motor y 11 en Linux (WSL). Los 44 parches, sobre un clon limpio, dan el motor en uso.
+  - El launcher, con un juego simulado: con su ventana abierta y arrancando todavía sin ventana, los tres trabajos (idioma, preparar y Android) avisan y no tocan ningún archivo; con el juego cerrado, empiezan.
+  - La opacidad, en el Redmi Note 12 (`docs/android.md`).
+- **Ajustes ocupados por otro programa:** la prueba `settings` falló una vez en más de 40 porque otro programa (seguramente el antivirus o el indexador de Windows) tenía abierto su `settings.ini` al reemplazarlo. Ahora, en Windows, se reintenta durante 0,2 s antes de darlo por fallido (con prueba).
+
+## 2026-12-29: el launcher, rediseñado
+
+- **Qué cambia:** texto nítido con cualquier escala de Windows (antes se veía borroso si no era 100 %), el arte a la vista, las opciones en su propia pestaña por grupos, un resumen de los ajustes bajo JUGAR y las demás acciones con icono. DLC, Controles y Registro usan el mismo panel y ya no tapan el título. «Preparar juego» se llama ahora «Preparar». Cómo está hecho, en `docs/launcher.md`.
+- **De paso:**
+  - La ventana se abre centrada, con la barra de título oscura, y se reajusta sola al llevarla a un monitor con otra escala.
+  - El registro muestra 22 líneas en vez de 11, y su cabecera («Última partida…») ya sale en el idioma del launcher.
+  - Ya no se saca `ICON0.PNG` de la ISO: no se usa.
+- **Probado** en una ventana de verdad a 125 %, sobre una carpeta de mentira:
+  - Todas las listas (con las dos flechas), los interruptores, el volumen, una tecla y un botón de Controles, «Restablecer», y las flechas, Intro y Esc del teclado.
+  - Cambiar la escala con el launcher abierto a 100, 150 y 200 % (con el mensaje de Windows simulado): los clics caen en su sitio. Tras 60 cambios de escala y 34 de fondo no queda memoria ni objetos sin liberar.
+  - Soltar una ISO, un `.zip` y un `.xdelta`; los avisos de «Cierra el juego antes de seguir.»; una preparación que falla.
+  - En español, inglés, portugués y japonés, ningún texto cortado (se acortaron nueve). Los 23 mensajes de estado caben en sus dos líneas.
+  - Las 32 pantallas de carga y la portada, una por una.
+  - JUGAR con el juego de verdad: abre, y al cerrarlo el registro muestra la partida.
+  - Las traducciones (textos e imágenes) salen idénticas byte a byte a las del launcher anterior.
+  - Consumo: 0 % de un núcleo en reposo y 3–4 ms por fotograma, como antes. Tarda 0,18 s en abrir (antes 0,10 s).
+  - 10 pruebas en Windows y 11 en Linux (WSL).
+- **Sin probar:** un mando físico (sí uno simulado, abajo), dos monitores con escalas distintas y Windows 10.
+
+## 2026-12-29: repaso antes de la 0.12.0
+
+- **Modo Edición: cada edición nueva pisaba la anterior.** El fallo más serio, presente en todas las versiones publicadas.
+  - **Por qué:** el juego le pide a la PSP la lista de ediciones (90 espacios, `EDIT00` a `EDIT89`) y el teclado, y el port no mostraba ninguno de los dos: «Guardar» iba siempre a `EDIT00`, «Cargar» abría siempre la primera, «Borrar datos» no hacía nada y los nombres no se podían cambiar.
+  - **Ahora** (`src/host/dialogos.c`) sale una lista con el nombre y la fecha de cada edición. «Guardar» ofrece una edición nueva y pregunta antes de reemplazar; «Borrar datos» pregunta antes de borrar; «Canción» y «Nombre edición» se escriben con el teclado, también con acentos si el juego está traducido. Los botones pulsados en el cuadro no le llegan al juego.
+  - En Windows es un cuadro del sistema; en Android, otro (`DivaActivity.preguntar`), que no se cierra si se toca fuera y abre el teclado solo; en Linux, el de SDL, y para escribir hace falta `zenity` o `kdialog`.
+  - Un segundo toque seguido (menos de medio segundo) no cuenta como «Sí» al reemplazar o borrar. En Linux, el cuadro de SDL se caía al pulsar Tab o una flecha: ya no.
+- **Tu propia música no se podía usar.** El modo Edición decía «No se puede reproducir.» con cualquier MP3: el juego pregunta la versión de MPEG (`sceMp3GetMPEGVersion`), el motor no tenía esa llamada y el juego solo acepta MPEG-1 (parche 0045).
+  - Los archivos van en `game/data/ms/MUSIC` o `game/data/ms/PSP/MUSIC`, en MP3, M4A, OGG, FLAC, WAV u Opus. Sirven en el modo Edición y en la caja musical y el despertador del Cuarto DIVA.
+  - Como en la PSP, un MP3 de 22 kHz no se acepta y los acentos del nombre del archivo se ven como «？».
+- **El despertador del Cuarto DIVA no sonaba nunca.** El juego calcula su hora con `sceRtcGetCurrentTick`, que tampoco estaba (parche 0046). Con el motor anterior llega la hora y no pasa nada; con el nuevo, a esa hora empieza la canción elegida. El juego tiene que estar abierto: en la PSP, el despertador también enciende la consola.
+- **El perfil** (Récords → Editar perfil) ya deja escribir el nombre y el comentario, y la caja musical, el nombre de una lista: usan el mismo teclado que las ediciones.
+- **Traducciones (español, inglés y portugués).** Vistos en el juego:
+  - **El pizarrón del tutorial** seguía en japonés: son 17 láminas dentro de un modelo 3D (`pve_97.igb`). Se redibujan como las demás imágenes (`lang_board_read` en `src/lang/image.c`).
+  - **La pantalla previa a cada canción** (récord, combo máximo, veces superada, sonido, rangos) y a las ediciones, también. Son 38 hojas (`pv_start_*`) iguales salvo el título, así que en `lang/<código>_imagenes.txt` un `*` vale por el número de la canción. Los títulos se quedan como están, y las canciones de DLC siguen en japonés: su pantalla viene en su `.EDAT`.
+  - **Las imágenes traducidas se guardan comprimidas** (antes, sin comprimir): las 36 de antes pasan de 4,1 a 1,1 MB, y el juego las carga enteras en su memoria, que es poca. Los puntos son los mismos.
+  - **Ayudas con el final cambiado.** El juego usa una misma frase como última línea de varias ayudas, y la traducción solo valía para una: en Opciones se leía «El volumen de los SE de los personajes.» y en Traspaso de datos, «Traspasa datos previos. con otros jugadores.». Reescritas las que comparten línea en Inicio, Opciones, Ad hoc y Editar, al salir del editor y en el aviso «No se pudo cargar contenido adicional. Impórtalo en la pantalla de Opciones.». De paso, unas pocas que no casaban entre sus líneas.
+  - **Unas 75 frases seguían en japonés.** `textinv.py` se saltaba los textos pegados a otro dato, y `lang_apply` rechazaba su dirección. Ahora una frase también puede empezar donde el juego la usa por su dirección, o tras un `FF`, que nunca es texto (con prueba en `test_lang`). Entre ellas: la primera categoría al importar DLC, la primera línea del aviso de DLC que falta, el aviso de entrada al editor, 34 objetos «(mano izq.)», 5 efectos y 12 rótulos de un solo kanji, donde caben tres letras («Arr», «Izq», «Rjo»).
+  - Quedan 2 670 frases por idioma (2 669 en inglés). En japonés siguen, a propósito, los títulos, artistas y letras de las canciones, y los nombres que trae cada DLC.
+- **Launcher:**
+  - **JUGAR con el juego ya abierto** avisa «El juego ya está en marcha.» en vez de abrir otro que comparte la partida. Otro port hecho con el mismo motor ya no cuenta como el juego.
+  - **La lista de DLC** avanza con las flechas y el mando más allá de las diez filas visibles, y con los pasos cortos de un panel táctil.
+  - Si la escala de Windows cambia con la ventana minimizada, al volver se ajusta. Sin memoria para dibujar, lo dice y se cierra.
+- **Probado:**
+  - **En el juego, con capturas:** todas las ayudas de Inicio y Opciones y la entrada al editor en los tres idiomas; en español, además, el editor hasta la línea de tiempo (objetos, fondos, efectos, sonido y BPM).
+  - **DLC renumerado:** con el 001 ocupado, `--dlc-set` pasa los siete tipos al 000 (la canción y su audio, juntos), y el juego los importa uno por uno. En Extra sale y se juega la canción pasada al 000; si su archivo falta, avisa «No se pudo cargar contenido adicional.» y vuelve a la lista.
+  - **Actualizar con el botón**, con un GitHub simulado en este equipo: de la 0.11.1 preparada a la 0.12.0 pregunta, instala y se reinicia en 0,8 s, sin recompilar ninguno de los 373 archivos, y se conservan la partida y los ajustes. Con el juego abierto avisa y no toca nada.
+  - **Desde cero con el paquete:** preparar, 189 s; exportar para Android, 218 s. En Linux (WSL, con 6 núcleos), 257 s, y el juego abre con sonido.
+  - **Un mando simulado** (SDL3 y XInput) recorre el launcher, cambia un botón, lo restablece y activa y desactiva un DLC. 160 combinaciones de vista y dirección: ningún control queda fuera del alcance de las flechas.
+  - **Modo Edición, en Windows:** dos ediciones nuevas en dos espacios, reemplazar una, cancelar, cargar y borrar la elegida, nombres con acentos, y jugar y ver una edición. En Linux (WSL, con un `zenity` de mentira), la lista, guardar, reemplazar, cancelar y escribir.
+  - **En un teléfono** (Redmi Note 12, Android 15), con la 0.12.0 instalada junto a la app del jugador y los idiomas nuevos, sin volver a exportar el juego (`libdivagame.so` de la 0.11): crear una edición con un MP3 propio, escucharla, guardarla, reemplazarla, cargarla y borrarla; escribir el nombre con «ñ» y acento; cancelar con el botón y con «Atrás»; salir a Inicio con el cuadro abierto y volver; y la pantalla previa, una canción y sus resultados, a 60 FPS.
+  - **El tutorial entero** en español y portugués, y la pantalla previa en los tres idiomas.
+  - **Canciones enteras** con el juego automático, hasta los resultados, en los tres idiomas, y una de DLC. Si un DLC ocupa el número de otro ya importado, el juego enseña el título del anterior hasta que se vuelve a importar, como dice el launcher.
+  - **Lo que nunca se había abierto en el port:** el Cuarto DIVA (diseño, regalo, caja musical, galería de PV, biblioteca visual, los dos temporizadores y el despertador), la tienda (comprar un módulo y ponérselo a Miku), Récords y el perfil; en Editar, continuar, duplicar, convertir y revisar DLC. «Temp. de apagado» le pide a la consola que se duerma: en el PC no pasa nada y el juego sigue.
+  - **Llamadas de la PSP que faltan:** `imports.md` estaba sin actualizar; son 237 de 265. De las que faltan, el juego solo llega a la de dormir la consola.
+  - 11 pruebas en Windows, 12 en Linux (WSL) y 21 del motor. La del planificador puede fallar con el PC saturado: da 20 ms a cada cambio de hilo.
+- **Sin probar:** un mando físico, dos monitores con escalas distintas, Windows 10, un Linux con GPU y Ad hoc (necesita red).

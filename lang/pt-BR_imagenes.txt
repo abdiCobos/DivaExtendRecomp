@@ -253,3 +253,71 @@ result_win_edit.png | 218,133,212,13 | 219,144 | res_blanco | PONTUAÇÃO CHANCE
 result_win_edit.png | 218,152,212,13 | 222,163 | res_rosa | PONTUAÇÃO TOTAL
 result_win_edit.png | 349,227,42,5 | 354,231 | mini_blanco | REPETIR
 result_win_edit.png | 400,227,42,5 | 405,231 | mini_blanco | VOLTAR
+
+# Pizarrón del tutorial (pve_97.igb): 17 láminas de 256 de alto, una debajo de otra; la n empieza en y = 256·(n-1).
+pve_97.igb | 16,64,436,28 | 82,85 | pizarra | Ícones de melodia vão chegar voando.
+pve_97.igb | 16,92,436,28 | 94,113 | pizarra | Pressione o mesmo botão do ícone!
+pve_97.igb | 16,320,436,28 | 126,341 | pizarra | O direcional também serve!
+pve_97.igb | 16,348,436,28 | 86,369 | pizarra | Cada direção é o botão daquele lado.
+pve_97.igb | 16,562,436,28 | 160,583 | pizarra | Lá vem um ícone △!
+pve_97.igb | 16,590,436,28 | 118,611 | pizarra | No momento certo, pressione
+pve_97.igb | 16,618,436,28 | 82,639 | pizarra | para cima no direcional ou o botão △.
+pve_97.igb | 16,818,436,28 | 160,839 | pizarra | Lá vem um ícone ○!
+pve_97.igb | 16,846,436,28 | 118,867 | pizarra | No momento certo, pressione
+pve_97.igb | 16,874,436,28 | 64,895 | pizarra | para a direita no direcional ou o botão ○.
+pve_97.igb | 16,1074,436,28 | 163,1095 | pizarra | Lá vem um ícone ×!
+pve_97.igb | 16,1102,436,28 | 118,1123 | pizarra | No momento certo, pressione
+pve_97.igb | 16,1130,436,28 | 82,1151 | pizarra | para baixo no direcional ou o botão ×.
+pve_97.igb | 16,1330,436,28 | 160,1351 | pizarra | Lá vem um ícone □!
+pve_97.igb | 16,1358,436,28 | 118,1379 | pizarra | No momento certo, pressione
+pve_97.igb | 16,1386,436,28 | 54,1407 | pizarra | para a esquerda no direcional ou o botão □.
+pve_97.igb | 16,1586,436,28 | 162,1607 | pizarra | Nos ícones de seta,
+pve_97.igb | 16,1614,436,28 | 107,1635 | pizarra | pressione o direcional e o botão
+pve_97.igb | 16,1642,436,28 | 170,1663 | pizarra | ao mesmo tempo!
+pve_97.igb | 16,1842,436,28 | 118,1863 | pizarra | No momento certo, pressione
+pve_97.igb | 16,1870,436,28 | 90,1891 | pizarra | para cima no direcional e o botão △
+pve_97.igb | 16,1898,436,28 | 171,1919 | pizarra | ao mesmo tempo.
+pve_97.igb | 16,2098,436,28 | 118,2119 | pizarra | No momento certo, pressione
+pve_97.igb | 16,2126,436,28 | 72,2147 | pizarra | para a direita no direcional e o botão ○
+pve_97.igb | 16,2154,436,28 | 171,2175 | pizarra | ao mesmo tempo.
+pve_97.igb | 16,2354,436,28 | 118,2375 | pizarra | No momento certo, pressione
+pve_97.igb | 16,2382,436,28 | 90,2403 | pizarra | para baixo no direcional e o botão ×
+pve_97.igb | 16,2410,436,28 | 171,2431 | pizarra | ao mesmo tempo.
+pve_97.igb | 16,2610,436,28 | 118,2631 | pizarra | No momento certo, pressione
+pve_97.igb | 16,2638,436,28 | 62,2659 | pizarra | para a esquerda no direcional e o botão □
+pve_97.igb | 16,2666,436,28 | 171,2687 | pizarra | ao mesmo tempo.
+pve_97.igb | 16,2866,436,28 | 104,2887 | pizarra | Se o ícone tiver uma faixa longa,
+pve_97.igb | 16,2894,436,28 | 92,2915 | pizarra | comece a pressionar onde ela inicia
+pve_97.igb | 16,2922,436,28 | 102,2943 | pizarra | e solte o botão onde ela termina.
+pve_97.igb | 16,3122,436,28 | 163,3143 | pizarra | No momento certo,
+pve_97.igb | 16,3150,436,28 | 100,3171 | pizarra | mantenha pressionado o botão △
+pve_97.igb | 16,3178,436,28 | 140,3199 | pizarra | e solte no final da faixa.
+pve_97.igb | 16,3378,436,28 | 163,3399 | pizarra | No momento certo,
+pve_97.igb | 16,3406,436,28 | 100,3427 | pizarra | mantenha pressionado o botão ○
+pve_97.igb | 16,3434,436,28 | 140,3455 | pizarra | e solte no final da faixa.
+pve_97.igb | 16,3634,436,28 | 163,3655 | pizarra | No momento certo,
+pve_97.igb | 16,3662,436,28 | 104,3683 | pizarra | mantenha pressionado o botão ×
+pve_97.igb | 16,3690,436,28 | 140,3711 | pizarra | e solte no final da faixa.
+pve_97.igb | 16,3890,436,28 | 163,3911 | pizarra | No momento certo,
+pve_97.igb | 16,3918,436,28 | 100,3939 | pizarra | mantenha pressionado o botão □
+pve_97.igb | 16,3946,436,28 | 140,3967 | pizarra | e solte no final da faixa.
+pve_97.igb | 16,4212,356,28 | 114,4233 | pizarra | Canção popular finlandesa
+pve_97.igb | 16,4239,356,28 | 148,4260 | pizarra | Arranjo: Otomania
+pve_97.igb | 16,4266,356,28 | 84,4287 | pizarra | Design da Hachune Miku: Tamago
+
+# Tela antes de cada música (o * vale pelo número dela) e das edições, em branco sobre transparente.
+pv_start_*.png | 0,364,96,22 | 7,381 | etiqueta | Recorde
+pv_start_*.png | 0,390,96,22 | 7,407 | etiqueta | Combo Máx.
+pv_start_*.png | 0,418,96,22 | 7,435 | etiqueta | Vezes concluída
+pv_start_*.png | 96,376,128,16 | 128,388 | previa | Tutorial
+pv_start_*.png | 96,392,128,16 | 110,404 | previa | Jogar Edição
+pv_start_*.png | 232,408,72,16 | 235,420 | etiqueta | Ranks
+pv_start_*.png | 96,424,57,16 | 104,436 | etiqueta | Som
+pv_start_*.png | 96,440,57,16 | 104,452 | etiqueta | Som
+pv_start_edit.png | 96,376,176,16 | 142,388 | previa | Ver Edição
+pv_start_edit.png | 96,392,128,16 | 110,404 | previa | Jogar Edição
+pv_start_edit.png | 160,312,160,22 | 190,329 | previa | Jogar Edição
+# O tutorial (a 97) tem título próprio, não o de uma música.
+pv_start_97.png | 60,274,360,28 | 97,296 | grande | Aula de ritmo com Hachune
+pv_start_97.png | 150,326,180,16 | 163,338 | etiqueta | Canção popular finlandesa
+pv_start_97.png | 150,344,180,16 | 185,356 | etiqueta | Arranjo: Otomania

@@ -6,7 +6,7 @@
  * 3. Edita las opciones (settings.ini) y lanza el juego.
  *
  * La interfaz se dibuja a mano (GDI + WIC) sobre un búfer de 32 bits. El arte de fondo
- * (PIC1.PNG / ICON0.PNG) sale de TU ISO en tiempo de ejecución; nunca se distribuye.
+ * (PIC1.PNG) sale de TU ISO en tiempo de ejecución; nunca se distribuye.
  *
  * Todo lo derivado del juego queda en game\ y build\, fuera de git.
  */
@@ -24,6 +24,7 @@
 #include <wincodec.h>
 #include <urlmon.h>
 #include <xinput.h>
+#include <dwmapi.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -1574,7 +1575,7 @@ static DWORD WINAPI lang_thread(LPVOID arg) {
         char hex[41] = { 0 };
         if (sha1_file(g_patch_path, hex) && extend_known_sha1(hex)) {
             logf_(L"ERROR: esta es la ISO japonesa del juego, no una traducción.");
-            logf_(L"  Úsala con «Elegir ISO» y «Preparar juego».");
+            logf_(L"  Úsala con «Elegir ISO» y «Preparar».");
             goto done;
         }
         logf_(L"[1/3] Usando la ISO traducida %s...", base);
@@ -1733,14 +1734,14 @@ static uint8_t *gdi_text(const lang_image_style *s, const char *utf8, int *cw, i
 
 static void image_bad_line(void *ctx, int line) { logf_(L"  %s_imagenes.txt, línea %d: no es «archivo | x,y,ancho,alto | x,base | estilo | texto».", (const wchar_t *)ctx, line); }
 
-/* Una imagen del CPK con sus textos redibujados: PNG RGBA nuevo, o NULL. */
+/* Una imagen del CPK con sus textos redibujados: un PNG nuevo (o el modelo, si es el pizarrón), o NULL. */
 static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items, int n, size_t *out_n, int (*texts)[3]) {
     cpk_entry e;
     uint8_t *orig = cpk_find(c, items[0].file, &e) && e.size == e.extract ? cpk_read(f, &e) : NULL, *png = NULL;
     int w = 0, h = 0;
-    uint8_t *rgba = orig ? png_read_rgba(orig, e.size, &w, &h) : NULL;
-    free(orig);
-    if (!rgba) { logf_(L"  línea %d: no se pudo leer %hs del CPK.", items[0].line, items[0].file); return NULL; }
+    const int board = strstr(items[0].file, ".igb") != NULL;
+    uint8_t *rgba = !orig ? NULL : board ? lang_board_read(orig, e.size, &w, &h) : png_read_rgba(orig, e.size, &w, &h);
+    if (!rgba) { free(orig); logf_(L"  línea %d: no se pudo leer %hs del CPK.", items[0].line, items[0].file); return NULL; }
     for (int i = 0; i < n; i++) {
         const lang_image_style *s = lang_image_style_find(items[i].style);
         int cw, ch, base;
@@ -1757,7 +1758,8 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
         free(cov);
         texts[i][0] = items[i].x; texts[i][1] = items[i].base - 1; texts[i][2] = items[i].x + fw + s->edge_w;   /* para el índice de la hoja */
     }
-    *out_n = png_write_rgba(rgba, w, h, &png);
+    if (board) { lang_board_write(orig, rgba); *out_n = e.size; png = orig; }
+    else { *out_n = png_write_rgba(rgba, w, h, &png); free(orig); }
     free(rgba);
     return png;
 }
@@ -1769,7 +1771,7 @@ static uint8_t *build_image(FILE *f, const cpk *c, const lang_image_item *items,
  * japonés (se borra el enlace, nunca el original). */
 static int build_lang_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_letters *letters, const wchar_t *code) {
     static const struct { const char *name; int cw, ch; } FONTS[] = { { "font01.png", 8, 16 }, { "font12dot_01.png", 6, 12 } };
-    enum { NF = sizeof FONTS / sizeof FONTS[0], MAX_ITEMS = 512, MAX_FILES = 128 };
+    enum { NF = sizeof FONTS / sizeof FONTS[0], MAX_ITEMS = 1024, MAX_FILES = 256 };
     static lang_image_item items[MAX_ITEMS];
     const char *name[NF + MAX_FILES];
     uint8_t *png[NF + MAX_FILES] = { 0 };
@@ -1786,6 +1788,7 @@ static int build_lang_cpk(const wchar_t *jp_cpk, const wchar_t *out, const lang_
     FILE *f = _wfopen(jp_cpk, L"rb");
     cpk c = { 0 };
     if (!f || !cpk_open(f, &c)) { logf_(L"ERROR: no se pudo leer %s.", jp_cpk); goto done; }
+    nitems = lang_images_expand(items, nitems, MAX_ITEMS, cpk_has, &c);
     for (int i = 0; i < NF; i++) {
         cpk_entry e;
         png_indexed p;
@@ -2087,10 +2090,15 @@ static DWORD WINAPI langs_thread(LPVOID arg) {
     return 0;
 }
 
-static HANDLE g_game;   /* el juego lanzado, para no abrir otro encima (las dos copias pisarían las partidas) */
+static HANDLE g_game;   /* el juego lanzado */
+
+/* Sin ventana (arrancando o cerrándose) solo se sabe del que abrió este launcher. */
+static int game_open(void) {
+    return (g_game && WaitForSingleObject(g_game, 0) == WAIT_TIMEOUT) || FindWindowW(L"psprecomp_window", L"DivaExtendRecomp");
+}
 
 static void play(void) {
-    if (g_game && WaitForSingleObject(g_game, 0) == WAIT_TIMEOUT) { set_status(T(L"El juego ya está en marcha.")); return; }
+    if (game_open()) { set_status(T(L"El juego ya está en marcha.")); return; }   /* dos copias pisarían las partidas */
     /* una actualización trajo otro runtime (el exe viejo podría no arrancar) o faltan las DLL de los
      * vídeos (instalaciones anteriores a la 0.8; se intenta una vez por sesión) */
     if (sdk_changed() || (package_mode() && !g_ffmpeg_tried && !ffmpeg_ready())) {
@@ -2144,29 +2152,39 @@ static void play(void) {
 
 /* ---- dibujo: superficies de 32 bits, mezcla y formas ------------------------ */
 
+/* Todo se coloca en una ventana de 960×540; dp() lo pasa a píxeles reales con la escala de Windows. */
 #define WIN_W 960
 #define WIN_H 540
+static float g_k = 1.0f;
+static int dp(float v) { return (int)lroundf(v * g_k); }
+
 #define C_TEAL  0x39C5BBu
 #define C_TEAL2 0x86CECBu
+#define C_TEAL3 0x2A9990u   /* turquesa pulsado */
 #define C_PINK  0xE4007Fu
 #define C_WHITE 0xFFFFFFu
+#define C_SOFT  0xE3E8F0u   /* pestañas y nombres de botones */
 #define C_GREY  0xAAB4C8u
 #define C_DIM   0x6E7787u   /* textos secundarios y deshabilitados */
-#define C_INK   0x0C1016u   /* paneles: casi negro, sin tinte azul */
-#define C_TEAL3 0x2A9990u   /* turquesa pulsado */
+#define C_INK   0x0C1016u   /* casi negro, sin tinte azul */
 
 typedef struct { int w, h; uint32_t *px; HBITMAP bmp; HDC dc; } surf;
 
-static int surf_make(surf *s, int w, int h) {
+static void surf_free(surf *s) { if (s->dc) { DeleteDC(s->dc); DeleteObject(s->bmp); s->dc = NULL; } }
+
+static void surf_make(surf *s, int w, int h) {
+    surf_free(s);
     BITMAPINFO bi = { 0 };
     bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
     bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
     s->dc = CreateCompatibleDC(NULL);
     s->bmp = CreateDIBSection(s->dc, &bi, DIB_RGB_COLORS, (void **)&s->px, NULL, 0);
-    if (!s->bmp) return 0;
+    if (!s->bmp) {   /* sin lienzo no hay nada que enseñar */
+        MessageBoxW(NULL, T(L"No hay memoria para dibujar la ventana."), APP_TITLE, MB_ICONERROR);
+        ExitProcess(1);
+    }
     SelectObject(s->dc, s->bmp);
     s->w = w; s->h = h;
-    return 1;
 }
 
 static inline uint32_t mix(uint32_t dst, uint32_t rgb, int a /* 0..255 */) {
@@ -2175,94 +2193,87 @@ static inline uint32_t mix(uint32_t dst, uint32_t rgb, int a /* 0..255 */) {
     return ((uint32_t)(dr + ((r - dr) * a >> 8)) << 16) | ((uint32_t)(dg + ((g - dg) * a >> 8)) << 8) | (uint32_t)(db + ((b - db) * a >> 8));
 }
 
-/* Rectángulo redondeado con borde suavizado y transparencia. */
+/* Rectángulo redondeado con el borde suavizado y transparencia, de un color arriba a otro abajo.
+ * src: con los píxeles de esa superficie en vez de un color. line: solo un contorno de ese grueso.
+ * soft: difuminado esos píxeles hacia los dos lados del borde (sombras y brillos). */
+static void shape(surf *s, int x, int y, int w, int h, int r, uint32_t top, uint32_t bottom, int alpha,
+                  const surf *src, int line, int soft) {
+    GdiFlush();   /* que el texto ya pedido quede debajo */
+    x = dp(x); y = dp(y); w = dp(w); h = dp(h);
+    const int m = dp(soft);
+    const float hw = w * 0.5f, hh = h * 0.5f, rad = min(r * g_k, min(hw, hh));
+    for (int j = max(-m, -y); j < h + m && y + j < s->h; j++) {
+        const uint32_t rgb = top == bottom ? top : mix(top, bottom, 255 * j / h);
+        for (int i = max(-m, -x); i < w + m && x + i < s->w; i++) {
+            /* distancia al borde: negativa dentro */
+            const float dx = fabsf(i + 0.5f - hw) - hw + rad, dy = fabsf(j + 0.5f - hh) - hh + rad;
+            const float d = (dx > 0 && dy > 0 ? sqrtf(dx * dx + dy * dy) : max(dx, dy)) - rad;
+            float c = m ? (m - d) / (2 * m) : 0.5f - d;
+            if (line) c = min(c, d + dp(line) + 0.5f);
+            if (c <= 0) continue;
+            if (c > 1) c = 1;
+            if (m) c *= c * (3 - 2 * c);
+            const int at = (y + j) * s->w + x + i;
+            s->px[at] = mix(s->px[at], src ? src->px[at] : rgb, (int)(alpha * c));
+        }
+    }
+}
 static void fill_rrect(surf *s, int x, int y, int w, int h, int r, uint32_t rgb, int alpha) {
-    for (int j = 0; j < h; j++) {
-        const int py = y + j;
-        if (py < 0 || py >= s->h) continue;
-        for (int i = 0; i < w; i++) {
-            const int px = x + i;
-            if (px < 0 || px >= s->w) continue;
-            int cov = 256;
-            const int cx = i < r ? r : i >= w - r ? w - r - 1 : -1, cy = j < r ? r : j >= h - r ? h - r - 1 : -1;
-            if (cx >= 0 && cy >= 0) {
-                const float dx = (float)(i - cx), dy = (float)(j - cy);
-                const float d = sqrtf(dx * dx + dy * dy) - (float)r + 0.5f;
-                if (d >= 1.0f) continue;
-                if (d > 0.0f) cov = (int)((1.0f - d) * 256.0f);
-            }
-            uint32_t *p = &s->px[py * s->w + px];
-            *p = mix(*p, rgb, alpha * cov >> 8);
-        }
-    }
+    shape(s, x, y, w, h, r, rgb, rgb, alpha, NULL, 0, 0);
 }
-
-/* Contorno redondeado (aproximado como anillo entre dos rellenos). */
 static void stroke_rrect(surf *s, int x, int y, int w, int h, int r, uint32_t rgb, int alpha, int thick) {
-    for (int j = 0; j < h; j++) {
-        const int py = y + j;
-        if (py < 0 || py >= s->h) continue;
-        for (int i = 0; i < w; i++) {
-            const int px = x + i;
-            if (px < 0 || px >= s->w) continue;
-            const int cx = i < r ? r : i >= w - r ? w - r - 1 : i, cy = j < r ? r : j >= h - r ? h - r - 1 : j;
-            float d;
-            if ((i < r || i >= w - r) && (j < r || j >= h - r)) {
-                const float dx = (float)(i - cx), dy = (float)(j - cy);
-                d = (float)r - sqrtf(dx * dx + dy * dy);
-            } else {
-                const int e = i < j ? i : j, e2 = (w - 1 - i) < (h - 1 - j) ? (w - 1 - i) : (h - 1 - j);
-                d = (float)(e < e2 ? e : e2);
-            }
-            (void)cx; (void)cy;
-            if (d < -0.5f || d > (float)thick + 0.5f) continue;
-            float cov = 1.0f;
-            if (d < 0.5f) cov = d + 0.5f;
-            else if (d > (float)thick - 0.5f) cov = (float)thick + 0.5f - d;
-            if (cov <= 0.0f) continue;
-            uint32_t *p = &s->px[py * s->w + px];
-            *p = mix(*p, rgb, (int)(alpha * cov));
-        }
-    }
+    shape(s, x, y, w, h, r, rgb, rgb, alpha, NULL, thick, 0);
+}
+static void glow(surf *s, int x, int y, int w, int h, int r, uint32_t rgb, int alpha, int soft) {
+    shape(s, x, y, w, h, r, rgb, rgb, alpha, NULL, 0, soft);
 }
 
-static HFONT g_f_title, g_f_sub, g_f_btn, g_f_big, g_f_txt, g_f_small, g_f_check;
+static HFONT g_f_title, g_f_sub, g_f_btn, g_f_big, g_f_txt, g_f_note, g_f_small, g_f_icon, g_f_arrow;
+#define T_MID  (DT_CENTER | DT_VCENTER | DT_SINGLELINE)
+#define T_LEFT (DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS)
+#define T_SIZE (DT_CALCRECT | DT_SINGLELINE)   /* no dibuja: solo mide */
 
-static HFONT font(const wchar_t *face, int px, int weight) {
-    return CreateFontW(-px, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                       CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
-}
-
-static void text(surf *s, HFONT f, uint32_t rgb, int x, int y, int w, int h, UINT fmt, const wchar_t *t) {
+/* Devuelve el ancho que ocupa. */
+static int text(surf *s, HFONT f, uint32_t rgb, int x, int y, int w, int h, UINT fmt, const wchar_t *t) {
     SelectObject(s->dc, f);
     SetBkMode(s->dc, TRANSPARENT);
     SetTextColor(s->dc, RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
-    RECT r = { x, y, x + w, y + h };
+    RECT r = { dp(x), dp(y), dp(x) + dp(w), dp(y) + dp(h) };
     DrawTextW(s->dc, t, -1, &r, fmt | DT_NOPREFIX);
+    return (int)ceilf((r.right - r.left) / g_k);
 }
 
 /* Etiqueta en mayúsculas y con algo de aire entre letras (encabezados y pestañas). */
-static void caps(surf *s, HFONT f, uint32_t rgb, int x, int y, int w, int h, UINT fmt, const wchar_t *t) {
+static int caps(surf *s, HFONT f, uint32_t rgb, int x, int y, int w, int h, UINT fmt, const wchar_t *t) {
     wchar_t u[96];
     wcsncpy(u, t, 95); u[95] = 0;
     CharUpperW(u);
-    SetTextCharacterExtra(s->dc, 1);
-    text(s, f, rgb, x, y, w, h, fmt, u);
+    const int extra = (int)(wcslen(u) * dp(1) / g_k);   /* DrawText no lo cuenta ni al medir ni al centrar */
+    SetTextCharacterExtra(s->dc, dp(1));
+    const int width = text(s, f, rgb, x, y, w - extra, h, fmt, u) + extra;
     SetTextCharacterExtra(s->dc, 0);
+    return width;
 }
 
 /* Botón secundario: un bloque claro y plano, sin contorno. */
 static void flat_button(surf *s, int x, int y, int w, int h, const wchar_t *label, int on, int hov, int prs) {
-    fill_rrect(s, x, y, w, h, 4, C_WHITE, !on ? 10 : prs ? 22 : hov ? 46 : 26);
-    text(s, g_f_btn, on ? C_WHITE : C_DIM, x, y, w, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+    fill_rrect(s, x, y, w, h, 8, C_WHITE, !on ? 8 : prs ? 16 : hov ? 44 : 24);
+    text(s, g_f_small, on ? C_SOFT : C_DIM, x, y, w, h, T_MID, label);
 }
 
-/* Casilla de verificación: llena de turquesa con su marca, o solo el borde. */
-static void draw_check(surf *s, int x, int y, int on, int hov) {
-    if (on) {
-        fill_rrect(s, x, y, 18, 18, 3, hov ? C_TEAL2 : C_TEAL, 255);
-        text(s, g_f_check, C_INK, x, y, 18, 18, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x2713");
-    } else stroke_rrect(s, x, y, 18, 18, 3, C_WHITE, hov ? 200 : 110, 2);
+/* Interruptor de 32×18. */
+static void draw_switch(surf *s, int x, int y, int on, int usable, int hov) {
+    fill_rrect(s, x, y, 32, 18, 9, on ? hov ? C_TEAL2 : C_TEAL : C_WHITE, !usable ? 40 : on ? 255 : hov ? 70 : 42);
+    fill_rrect(s, on ? x + 17 : x + 3, y + 3, 12, 12, 6, on && usable ? C_INK : C_GREY, usable ? 255 : 90);
+}
+
+/* La casilla de un valor que se elige con ‹ ›. */
+static void draw_value(surf *s, int x, int y, int w, int h, const wchar_t *v, int on, int hov) {
+    fill_rrect(s, x, y, w, h, 7, C_WHITE, !on ? 8 : hov ? 40 : 18);
+    const uint32_t arrow = on ? C_TEAL2 : C_DIM;
+    text(s, g_f_arrow, arrow, x, y, 28, h, T_MID, L"\xE76B");
+    text(s, g_f_arrow, arrow, x + w - 28, y, 28, h, T_MID, L"\xE76C");
+    text(s, g_f_txt, on ? C_WHITE : C_DIM, x + 28, y, w - 56, h, T_MID | DT_END_ELLIPSIS, v);
 }
 
 /* ---- imágenes con WIC ---------------------------------------------------------- */
@@ -2306,12 +2317,11 @@ static uint32_t sample(const uint32_t *img, int iw, int ih, float u, float v, in
 
 /* ---- escena ----------------------------------------------------------------- */
 
-static surf g_back, g_bg;
-static uint32_t *g_icon; static int g_icon_w, g_icon_h;
+static surf g_back, g_bg, g_panel[2];   /* el fondo solo, y con el panel de Opciones o el de las otras pestañas */
 static int g_has_art;
 
 /* Fondo: el arte del juego (PIC1.PNG de tu ISO) a pantalla completa, con un velo
- * oscuro a la izquierda para leer; sin ISO, un degradado turquesa. */
+ * oscuro a la izquierda para leer; sin ISO, un degradado oscuro. */
 /* Las pantallas de carga (load_00..31.png de Diva2ExData.cpk) salen de tu copia del juego cuando se
  * eligen, a game\data\launcher\fondos. Son texturas de 512×512 con la pantalla de 480×272 en medio. */
 #define LOAD_SCREENS 32
@@ -2349,13 +2359,24 @@ static int load_screens_available(void) {
     return file_exists(p);
 }
 
+/* Opacidad del velo en v: en línea recta entre los puntos {posición, opacidad}. */
+static float veil(const float (*p)[2], float v) {
+    while (v > p[1][0]) p++;
+    return p[0][1] + (p[1][1] - p[0][1]) * (v - p[0][0]) / (p[1][0] - p[0][0]);
+}
+
 static void build_background(void) {
-    wchar_t pic[MAX_PATH], ico[MAX_PATH];
+    static const float SIDE[][2] = { { 0, 1 }, { 170, 1 }, { 270, .95f }, { 360, .82f }, { 460, .42f }, { 550, .12f }, { 620, 0 }, { 9999, 0 } };
+    static const float EDGE[][2] = { { 0, .78f }, { 48, .45f }, { 104, 0 }, { 430, 0 }, { WIN_H, .5f }, { 9999, .5f } };   /* arriba, las pestañas */
+    /* lo que se corre a la derecha cada pantalla de carga para que la cara del personaje quede a la vista (lo que
+     * falta a la izquierda, casi tapado por el velo, es su reflejo) */
+    static const short OFF[LOAD_SCREENS] = { 0, 0, 60, 360, 150, 240, 150, 60, 60, 350, 150, 150, 280, 30, 350, 280,
+                                             220, 90, 330, 150, 150, 150, 150, 150, 200, 40, 0, 150, 150, 150, 150, 150 };
+    wchar_t pic[MAX_PATH];
     path_join(pic, MAX_PATH, g_root, L"game\\data\\launcher\\PIC1.PNG");
-    path_join(ico, MAX_PATH, g_root, L"game\\data\\launcher\\ICON0.PNG");
     if (!file_exists(pic)) path_join(pic, MAX_PATH, g_root, L"game\\jp\\PSP_GAME\\PIC1.PNG");   /* ya extraída */
-    if (!file_exists(ico)) path_join(ico, MAX_PATH, g_root, L"game\\jp\\PSP_GAME\\ICON0.PNG");
-    int iw = 0, ih = 0;
+    int iw = 0, ih = 0, a;
+    float off = 0;
     uint32_t *img = NULL;
     int n = g_settings.background;
     if (n < 0) { if (!g_bg_random) g_bg_random = 1 + rand() % LOAD_SCREENS; n = g_bg_random; }
@@ -2363,33 +2384,89 @@ static void build_background(void) {
     if (n > 0 && load_screen_file(n, load) && (img = load_image(load, &iw, &ih)) && iw == 512 && ih == 512) {
         for (int y = 0; y < 272; y++) memmove(img + y * 480, img + (y + 120) * 512 + 16, 480 * 4);   /* recorta la pantalla */
         iw = 480; ih = 272;
+        off = OFF[n - 1];
     } else {
         free(img);
         img = load_image(pic, &iw, &ih);
     }
     g_has_art = img != NULL;
-    free(g_icon);
-    g_icon = load_image(ico, &g_icon_w, &g_icon_h);
-    for (int y = 0; y < WIN_H; y++)
-        for (int x = 0; x < WIN_W; x++) {
-            uint32_t c;
-            if (img) {
-                /* "cover": llena la ventana conservando la proporción */
-                const float sx = (float)WIN_W / iw, sy = (float)WIN_H / ih, sc = sx > sy ? sx : sy;
-                const float u = ((x - (WIN_W - iw * sc) / 2) / sc) / iw, v = ((y - (WIN_H - ih * sc) / 2) / sc) / ih;
-                int a;
-                c = sample(img, iw, ih, u < 0 ? 0 : u > 1 ? 1 : u, v < 0 ? 0 : v > 1 ? 1 : v, &a);
-            } else c = mix(0x1A2230u, C_INK, y * 255 / WIN_H);
-            /* La franja de la izquierda casi tapa el arte (ahí se lee); después se abre en
-             * un tramo corto, y abajo oscurece un poco para el panel de opciones. */
-            int veil = x < 420 ? 236 : x < 560 ? 236 - (x - 420) * 176 / 140 : 60;
-            const int low = y > 300 ? (y - 300) * 60 / (WIN_H - 300) : 0;
-            const int top = y < 84 ? (84 - y) * 190 / 84 : 0;   /* para leer las pestañas de arriba */
-            veil += low > top ? low : top;
-            if (veil > 240) veil = 240;
-            g_bg.px[y * WIN_W + x] = mix(c, C_INK, img ? veil : 0);
+    const int w = g_bg.w, h = g_bg.h;
+    const float sc = img ? max((float)WIN_W / iw, (float)WIN_H / ih) : 1;   /* llena la ventana sin deformarse */
+    for (int y = 0; y < h; y++) {
+        const float ly = (y + 0.5f) / g_k, clear = 1 - veil(EDGE, ly);
+        for (int x = 0; x < w; x++) {
+            const float lx = (x + 0.5f) / g_k;
+            g_bg.px[y * w + x] = !img ? mix(0x1A2230u, C_INK, y * 255 / h)
+                               : mix(sample(img, iw, ih, fabsf(lx - off) / (iw * sc), (ly - (WIN_H - ih * sc) / 2) / (ih * sc), &a),
+                                     C_INK, (int)(255 * (1 - clear * (1 - veil(SIDE, lx)))));
         }
+    }
     free(img);
+    /* El cristal de los paneles: el mismo fondo, reducido, difuminado (cada píxel arrastra algo de su vecino, en
+     * los cuatro sentidos), vuelto a ampliar y más oscuro. */
+    enum { TW = 96, TH = 54, TN = TW * TH };
+    surf tiny = { 0 };
+    surf_make(&tiny, TW, TH);
+    SetStretchBltMode(tiny.dc, HALFTONE);
+    StretchBlt(tiny.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, w, h, SRCCOPY);
+    GdiFlush();
+    uint32_t *const p = tiny.px;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 1; i < TN; i++) if (i % TW) p[i] = mix(p[i], p[i - 1], 100);
+        for (int i = TN - 2; i >= 0; i--) if ((i + 1) % TW) p[i] = mix(p[i], p[i + 1], 100);
+        for (int i = TW; i < TN; i++) p[i] = mix(p[i], p[i - TW], 100);
+        for (int i = TN - TW - 1; i >= 0; i--) p[i] = mix(p[i], p[i + TW], 100);
+    }
+    surf glass = { 0 };
+    surf_make(&glass, w, h);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            glass.px[y * w + x] = mix(sample(p, TW, TH, (x + 0.5f) / w, (y + 0.5f) / h, &a), C_INK, 189);
+    surf_free(&tiny);
+    for (int k = 0; k < 2; k++) {   /* con sombra y un contorno fino. Una sola vez: en cada fotograma costaba 6 ms */
+        surf *const s = &g_panel[k];
+        const int x = k ? 412 : 500, pw = 936 - x;
+        memcpy(s->px, g_bg.px, (size_t)w * h * 4);
+        glow(s, x, 90, pw, 448, 12, 0, 115, 50);
+        shape(s, x, 72, pw, 448, 12, 0, 0, 255, &glass, 0, 0);
+        stroke_rrect(s, x, 72, pw, 448, 12, C_WHITE, 24, 1);
+    }
+    surf_free(&glass);
+}
+
+/* Rehace lo que depende de la escala: los búferes, las letras y el fondo. */
+static void scale_ui(float k) {
+    /* Bahnschrift (Windows 10 y después) para títulos y botones; Segoe UI para leer; los iconos son los de Windows. */
+    const struct { HFONT *f; const wchar_t *face; int px, weight, grey; } F[] = {   /* grey: sin ClearType, que tiñe los trazos finos */
+        { &g_f_title, L"Bahnschrift SemiBold", 46, FW_SEMIBOLD }, { &g_f_sub, L"Bahnschrift Light", 46, FW_LIGHT },
+        { &g_f_btn, L"Bahnschrift SemiBold", 15, FW_SEMIBOLD }, { &g_f_big, L"Bahnschrift Bold", 24, FW_BOLD },
+        { &g_f_small, L"Bahnschrift SemiBold", 12, FW_SEMIBOLD },
+        { &g_f_txt, L"Segoe UI", 14, FW_NORMAL }, { &g_f_note, L"Segoe UI", 12, FW_NORMAL },
+        { &g_f_icon, L"Segoe MDL2 Assets", 20, FW_NORMAL, 1 }, { &g_f_arrow, L"Segoe MDL2 Assets", 9, FW_NORMAL, 1 },
+    };
+    g_k = k;
+    surf *const all[] = { &g_back, &g_bg, &g_panel[0], &g_panel[1] };
+    for (int i = 0; i < 4; i++) surf_make(all[i], dp(WIN_W), dp(WIN_H));
+    for (size_t i = 0; i < sizeof F / sizeof F[0]; i++) {
+        DeleteObject(*F[i].f);
+        *F[i].f = CreateFontW(-dp(F[i].px), 0, 0, 0, F[i].weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                              F[i].grey ? ANTIALIASED_QUALITY : CLEARTYPE_QUALITY, DEFAULT_PITCH, F[i].face);
+    }
+    build_background();
+}
+
+/* La ventana, a la escala de su monitor o a la mayor que quepa en él; en `at`, o centrada si es NULL. */
+static void fit_window(HWND h, int dpi, const RECT *at) {
+    RECT f = { 0 };
+    MONITORINFO mi = { sizeof mi };
+    AdjustWindowRectExForDpi(&f, (DWORD)GetWindowLongW(h, GWL_STYLE), FALSE, 0, (UINT)dpi);   /* solo el marco */
+    GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+    const int fw = f.right - f.left, fh = f.bottom - f.top;
+    const int mw = mi.rcWork.right - mi.rcWork.left, mh = mi.rcWork.bottom - mi.rcWork.top;
+    scale_ui(min(dpi / 96.0f, min((mw - fw) / (float)WIN_W, (mh - fh) / (float)WIN_H)));
+    const int w = g_back.w + fw, hh = g_back.h + fh;
+    SetWindowPos(h, NULL, at ? at->left : mi.rcWork.left + (mw - w) / 2, at ? at->top : mi.rcWork.top + (mh - hh) / 2,
+                 w, hh, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 static float g_time;   /* para la barra de progreso mientras se prepara */
@@ -2399,19 +2476,19 @@ static int g_redraw;   /* fotogramas por pintar: en reposo, ninguno. Unos cuanto
 /* ---- widgets ----------------------------------------------------------------- */
 
 enum { W_BUTTON, W_SELECT, W_TOGGLE, W_SLIDER };
-enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE, A_NEWS, A_LOGSAVE, A_ANDROID };
+enum { A_PLAY = 1, A_PREPARE, A_PICK, A_SAVES, A_LOG, A_RENDER, A_SCALE, A_WINDOW, A_SMOOTH, A_FPS, A_FPS60, A_VSYNC, A_VOLUME, A_DLC, A_LANG, A_CTL, A_UPDATE, A_BG, A_TEXF, A_ANISO, A_WIDE, A_NEWS, A_LOGSAVE, A_ANDROID, A_OPT };
 typedef struct { int kind, id; RECT r; } widget;
 static widget g_w[32]; static int g_nw;
 static int g_hover = -1, g_press = -1, g_drag = -1;
-static int g_show_log;
+static int g_tab;   /* la pestaña abierta: A_OPT, A_CTL, A_DLC o A_LOG; 0, ninguna */
 
 /* ---- pantalla de DLC ---------------------------------------------------------------- */
 
-static int g_show_dlc, g_dlc_tab, g_dlc_scroll, g_dlc_hover = -1;
+static int g_dlc_tab, g_dlc_scroll, g_dlc_hover = -1;
 static volatile LONG g_dlc_busy;
 static wchar_t g_dlc_msg[320];
 enum { DH_TAB = 1, DH_TOGGLE, DH_REMOVE, DH_ADD_ZIP, DH_ADD_DIR, DH_KEY, DH_PAD, DH_RESET };   /* g_dh: DLC o controles */
-static int g_show_ctl, g_ctl_wait = -1;   /* panel de controles; botón que espera su tecla */
+static int g_ctl_wait = -1;                /* panel de controles: botón que espera su tecla */
 static int g_ctl_pad_wait = -1;            /* botón de la PSP que espera un botón del mando */
 static ULONGLONG g_ctl_pad_until;          /* la espera se cancela sola a los 6 s */
 typedef struct { RECT r; int action, arg; } dlc_hit;
@@ -2437,6 +2514,7 @@ static int dlc_hidden(const dlc_item *it, int n, int i) {
 }
 
 #define LOG_LINES 120
+#define LOG_ROWS 22   /* las que se ven */
 static wchar_t *g_lines[LOG_LINES]; static int g_nlines;
 static int g_step;   /* paso actual de la preparación (0..6) */
 
@@ -2459,7 +2537,6 @@ static void log_fill_idle(void) {
         fclose(f);
         tail[n] = 0;
         if (n) {
-            log_push(_wcsdup(L"Última partida (build\\game\\run.txt):"));
             char *line = tail;
             if (from) { char *nl = strchr(line, '\n'); line = nl ? nl + 1 : line; }   /* línea incompleta */
             while (*line) {
@@ -2476,7 +2553,9 @@ static void log_fill_idle(void) {
                 if (!nl) break;
                 line = nl + 1;
             }
-            while (g_nlines > 11) { free(g_lines[1]); memmove(g_lines + 1, g_lines + 2, (g_nlines - 2) * sizeof *g_lines); g_nlines--; }
+            while (g_nlines > LOG_ROWS - 1) { free(g_lines[0]); memmove(g_lines, g_lines + 1, --g_nlines * sizeof *g_lines); }
+            memmove(g_lines + 1, g_lines, g_nlines++ * sizeof *g_lines);
+            g_lines[0] = _wcsdup(T(L"Última partida (build\\game\\run.txt):"));
             return;
         }
     }
@@ -2569,39 +2648,75 @@ static void add_widget(int kind, int id, int x, int y, int w, int h) {
     g_nw++;
 }
 
+static const wchar_t *button_label(int id) {
+    static wchar_t update[64];
+    switch (id) {
+    case A_PLAY: return T(L"\x25B6  JUGAR");
+    case A_PREPARE: return T(L"Preparar");
+    case A_PICK: return T(L"Elegir ISO");
+    case A_SAVES: return T(L"Partidas");
+    case A_ANDROID: return L"Android";
+    case A_OPT: return T(L"Opciones");
+    case A_CTL: return T(L"Controles");
+    case A_DLC: return L"DLC";
+    case A_LOG: return T(L"Registro");
+    case A_LOGSAVE: return T(L"Exportar registro");
+    case A_NEWS: return T(L"¿Qué hay de nuevo?");
+    default: _snwprintf(update, 64, T(L"Actualizar a %s"), g_update_tag); return update;
+    }
+}
+
+#define LABEL_W 146   /* lo que ocupa el nombre de una opción; su valor va a la derecha */
+#define VOL_W 200     /* el recorrido del volumen */
 static void layout(void) {
     g_nw = 0;
-    add_widget(W_BUTTON, A_PLAY, 48, 270, 340, 56);
-    add_widget(W_BUTTON, A_PREPARE, 48, 336, 340, 40);
-    add_widget(W_BUTTON, A_PICK, 48, 384, 108, 38);
-    add_widget(W_BUTTON, A_SAVES, 164, 384, 108, 38);
-    add_widget(W_BUTTON, A_ANDROID, 280, 384, 108, 38);
-    add_widget(W_BUTTON, A_LOGSAVE, 776, 262, 148, 26);   /* dentro del registro; solo con él abierto */
-    add_widget(W_SELECT, A_LANG, 592, 138, 324, 30);
-    add_widget(W_SELECT, A_BG, 592, 172, 324, 30);
-    add_widget(W_SELECT, A_RENDER, 592, 206, 324, 30);
-    add_widget(W_SELECT, A_SCALE, 592, 240, 324, 30);
-    add_widget(W_SELECT, A_WINDOW, 592, 274, 324, 30);
-    add_widget(W_SELECT, A_TEXF, 592, 308, 324, 30);
-    add_widget(W_SELECT, A_FPS60, 592, 342, 324, 30);
-    add_widget(W_TOGGLE, A_SMOOTH, 592, 380, 156, 28);
-    add_widget(W_TOGGLE, A_FPS, 760, 380, 156, 28);
-    add_widget(W_TOGGLE, A_VSYNC, 592, 410, 156, 28);
-    add_widget(W_TOGGLE, A_ANISO, 760, 410, 156, 28);
-    add_widget(W_TOGGLE, A_WIDE, 592, 440, 156, 28);
-    add_widget(W_SLIDER, A_VOLUME, 592, 476, 324, 28);
-    add_widget(W_BUTTON, A_LOG, 846, 22, 90, 30);
-    add_widget(W_BUTTON, A_DLC, 756, 22, 90, 30);
-    add_widget(W_BUTTON, A_CTL, 652, 22, 104, 30);
-    if (g_update_tag[0]) add_widget(W_BUTTON, A_UPDATE, 452, 22, 190, 30);
-    if (g_news) add_widget(W_BUTTON, A_NEWS, g_update_tag[0] ? 262 : 452, 22, 190, 30);   /* el último: al irse no mueve a los demás */
+    add_widget(W_BUTTON, A_PLAY, 48, 256, 340, 64);
+    add_widget(W_BUTTON, A_PREPARE, 48, 372, 79, 64);
+    add_widget(W_BUTTON, A_PICK, 135, 372, 79, 64);
+    add_widget(W_BUTTON, A_SAVES, 222, 372, 79, 64);
+    add_widget(W_BUTTON, A_ANDROID, 309, 372, 79, 64);
+    const int tabs[] = { A_LOG, A_DLC, A_CTL, A_OPT };   /* de derecha a izquierda, cada una de su ancho */
+    for (int i = 0, x = 951; i < 4; i++) {
+        const int w = caps(&g_back, g_f_btn, 0, 0, 0, 0, 0, T_SIZE, button_label(tabs[i])) + 30;
+        add_widget(W_BUTTON, tabs[i], x -= w, 22, w, 30);
+    }
+    if (g_tab == A_LOG) add_widget(W_BUTTON, A_LOGSAVE, 766, 82, 148, 28);
+    if (g_tab == A_OPT) {
+        add_widget(W_SELECT, A_LANG, 522, 110, 392, 26);
+        add_widget(W_SLIDER, A_VOLUME, 522, 141, 392, 26);
+        add_widget(W_SELECT, A_RENDER, 522, 196, 392, 26);
+        add_widget(W_SELECT, A_SCALE, 522, 227, 392, 26);
+        add_widget(W_SELECT, A_WINDOW, 522, 258, 392, 26);
+        add_widget(W_SELECT, A_FPS60, 522, 289, 392, 26);
+        add_widget(W_SELECT, A_TEXF, 522, 320, 392, 26);
+        add_widget(W_TOGGLE, A_SMOOTH, 522, 351, 183, 24);
+        add_widget(W_TOGGLE, A_FPS, 731, 351, 183, 24);
+        add_widget(W_TOGGLE, A_VSYNC, 522, 378, 183, 24);
+        add_widget(W_TOGGLE, A_ANISO, 731, 378, 183, 24);
+        add_widget(W_TOGGLE, A_WIDE, 522, 405, 183, 24);
+        add_widget(W_SELECT, A_BG, 522, 460, 392, 26);
+    }
+    /* los avisos, encima de JUGAR; las novedades al final: al irse no mueven a los demás */
+    int x = 48;
+    if (g_update_tag[0]) {
+        const int w = text(&g_back, g_f_btn, 0, 0, 0, 0, 0, T_SIZE, button_label(A_UPDATE)) + 28;
+        add_widget(W_BUTTON, A_UPDATE, x, 210, w, 28);
+        x += w + 8;
+    }
+    if (g_news) add_widget(W_BUTTON, A_NEWS, x, 210, text(&g_back, g_f_btn, 0, 0, 0, 0, 0, T_SIZE, button_label(A_NEWS)) + 28, 28);
+}
+
+static void open_tab(int id) {
+    g_tab = id;
+    g_ndh = 0;
+    g_dlc_hover = g_ctl_wait = g_ctl_pad_wait = -1;
+    layout();
 }
 
 static int enabled(int id) {
     if (g_busy && (id == A_PLAY || id == A_PREPARE || id == A_PICK || id == A_ANDROID)) return 0;
     if (g_busy && id == A_UPDATE) return 0;
     if (id == A_PLAY || id == A_ANDROID) return game_ready();
-    if (id == A_LOGSAVE) return g_show_log;
     if (id == A_PREPARE) return g_iso_path[0] != 0;
     if (id == A_BG) return load_screens_available();
     if (id == A_TEXF || id == A_ANISO || id == A_WIDE) return g_settings.renderer != DIVAEX_SOFTWARE;
@@ -2648,47 +2763,45 @@ static const wchar_t *select_label(int id) {
 }
 
 static void draw_button(surf *s, const widget *w, int i) {
-    wchar_t update_label[64];
-    _snwprintf(update_label, 64, T(L"Actualizar a %s"), g_update_tag);
     const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
     const int on = enabled(w->id), hov = on && g_hover == i, prs = on && g_press == i;
-    const wchar_t *label = w->id == A_PLAY ? T(L"\x25B6  JUGAR") : w->id == A_PREPARE ? T(L"Preparar juego")
-                         : w->id == A_PICK ? T(L"Elegir ISO") : w->id == A_SAVES ? T(L"Partidas") : w->id == A_ANDROID ? L"Android"
-                         : w->id == A_DLC ? (g_show_dlc ? T(L"Cerrar") : L"DLC")
-                         : w->id == A_CTL ? (g_show_ctl ? T(L"Cerrar") : T(L"Controles"))
-                         : w->id == A_UPDATE ? update_label
-                         : w->id == A_NEWS ? T(L"¿Qué hay de nuevo?")
-                         : w->id == A_LOGSAVE ? T(L"Exportar registro")
-                         : g_show_log ? T(L"Ocultar") : T(L"Registro");
-    if (w->id == A_PLAY) {   /* el único bloque de color de la pantalla */
-        fill_rrect(s, x, y, bw, bh, 4, !on ? 0x262D38u : prs ? C_TEAL3 : hov ? C_TEAL2 : C_TEAL, 255);
-        caps(s, g_f_big, on ? C_INK : C_DIM, x, y, bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
+    const wchar_t *const label = button_label(w->id);
+    switch (w->id) {
+    case A_PLAY:   /* el único bloque de color de la pantalla */
+        if (on) glow(s, x, y + 8, bw, bh, 10, C_TEAL, hov ? 130 : 90, 28);
+        shape(s, x, y, bw, bh, 10, !on ? 0x262D38u : prs ? C_TEAL3 : hov ? 0x74E4DBu : 0x4FD6CCu,
+              !on ? 0x262D38u : prs ? C_TEAL3 : hov ? C_TEAL : 0x2FB5ABu, 255, NULL, 0, 0);
+        caps(s, g_f_big, on ? C_INK : C_DIM, x, y, bw, bh, T_MID, label);
+        return;
+    case A_OPT: case A_CTL: case A_DLC: case A_LOG: {   /* pestañas: solo texto; la abierta lleva una raya debajo */
+        const int open = g_tab == w->id;
+        caps(s, g_f_btn, C_INK, x, y + 1, bw, bh, T_MID, label);   /* sombra: el arte puede ser claro */
+        caps(s, g_f_btn, open || hov ? C_WHITE : C_SOFT, x, y, bw, bh, T_MID, label);
+        if (open || hov) fill_rrect(s, x + 15, y + bh, bw - 30, 2, 0, open ? C_TEAL : C_WHITE, open ? 255 : 90);
         return;
     }
-    if (w->id == A_LOG || w->id == A_DLC || w->id == A_CTL || w->id == A_UPDATE || w->id == A_NEWS) {
-        /* pestañas de arriba: solo texto; la abierta lleva una raya debajo */
-        const int open = (w->id == A_LOG && g_show_log) || (w->id == A_DLC && g_show_dlc) || (w->id == A_CTL && g_show_ctl);
-        const uint32_t c = w->id == A_UPDATE ? C_PINK : w->id == A_NEWS ? (hov ? C_TEAL2 : C_TEAL) : open || hov ? C_WHITE : C_GREY;
-        caps(s, g_f_btn, on ? c : C_DIM, x, y, bw, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, label);
-        if (open || (hov && w->id != A_UPDATE && w->id != A_NEWS)) fill_rrect(s, x + 18, y + bh, bw - 36, 2, 0, open ? C_TEAL : C_GREY, open ? 255 : 120);
+    case A_UPDATE: case A_NEWS:
+        fill_rrect(s, x, y, bw, bh, 14, w->id == A_UPDATE ? C_PINK : C_WHITE, !on ? 60 : w->id == A_UPDATE ? hov ? 255 : 225 : hov ? 44 : 24);
+        text(s, g_f_btn, w->id == A_UPDATE ? C_WHITE : C_TEAL2, x, y, bw, bh, T_MID, label);
+        return;
+    case A_LOGSAVE:
+        flat_button(s, x, y, bw, bh, label, on, hov, prs);
         return;
     }
-    flat_button(s, x, y, bw, bh, label, on, hov, prs);
+    /* las demás acciones, con su icono; sin juego preparado, en turquesa la que toca */
+    const int next = !g_busy && !game_ready() && w->id == (g_iso_path[0] ? A_PREPARE : A_PICK);
+    const uint32_t ink = next ? C_INK : !on ? C_DIM : C_SOFT;
+    fill_rrect(s, x, y, bw, bh, 10, next ? hov ? C_TEAL2 : C_TEAL : C_WHITE, next ? 255 : !on ? 8 : prs ? 14 : hov ? 40 : 20);
+    text(s, g_f_icon, on && !next ? C_TEAL2 : ink, x, y + 11, bw, 22, T_MID,
+         w->id == A_PREPARE ? L"\xE90F" : w->id == A_PICK ? L"\xE958" : w->id == A_SAVES ? L"\xE74E" : L"\xE8EA");
+    text(s, g_f_small, ink, x, y + 38, bw, 16, T_MID, label);
 }
 
 static void draw_select(surf *s, const widget *w, int i) {
-    const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
+    const int x = w->r.left, y = w->r.top, bh = w->r.bottom - y, on = enabled(w->id);
     wchar_t v[64]; select_text(w->id, v);
-    const int hov = g_hover == i, on = enabled(w->id);
-    /* label a la izquierda (100 px: click() y el mando cuentan con ese ancho), valor con ‹ › a la derecha */
-    text(s, g_f_txt, C_GREY, x, y, 96, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, select_label(w->id));
-    const int bx = x + 100, bwid = bw - 100;
-    if (hov && on) fill_rrect(s, bx, y, bwid, bh, 4, C_WHITE, 16);
-    const uint32_t arrow = !on ? C_DIM : hov ? C_TEAL : C_GREY;
-    text(s, g_f_big, arrow, bx + 4, y - 2, 22, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x2039");
-    text(s, g_f_big, arrow, bx + bwid - 26, y - 2, 22, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x203A");
-    text(s, g_f_txt, on ? C_WHITE : C_DIM, bx + 28, y, bwid - 56, bh, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, v);
-    fill_rrect(s, x, y + bh + 3, bw, 1, 0, C_WHITE, 18);   /* separador */
+    text(s, g_f_txt, C_GREY, x, y, LABEL_W - 4, bh, T_LEFT, select_label(w->id));
+    draw_value(s, x + LABEL_W, y, w->r.right - x - LABEL_W, bh, v, on, on && g_hover == i);
 }
 
 /* La opción que cambia cada interruptor. */
@@ -2703,89 +2816,96 @@ static int *toggle_value(int id) {
 }
 
 static void draw_toggle(surf *s, const widget *w, int i) {
-    const int x = w->r.left, y = w->r.top, bh = w->r.bottom - y;
+    const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
     const int on = *toggle_value(w->id) != 0, usable = enabled(w->id);
-    draw_check(s, x, y + (bh - 18) / 2, on, usable && g_hover == i);
-    text(s, g_f_txt, !usable ? C_DIM : on ? C_WHITE : C_GREY, x + 28, y, 124, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+    text(s, g_f_txt, !usable ? C_DIM : on ? C_WHITE : C_GREY, x, y, bw - 36, bh, T_LEFT,
          w->id == A_SMOOTH ? T(L"Suavizado") : w->id == A_FPS ? T(L"Mostrar FPS")
          : w->id == A_ANISO ? T(L"Anisotrópico") : w->id == A_WIDE ? T(L"Pantalla ancha") : L"VSync");
+    draw_switch(s, x + bw - 32, y + (bh - 18) / 2, on, usable, g_hover == i);
 }
 
 static void draw_slider(surf *s, const widget *w, int i) {
-    const int x = w->r.left, y = w->r.top, bw = w->r.right - x, bh = w->r.bottom - y;
-    text(s, g_f_txt, C_GREY, x, y, 96, bh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, T(L"Volumen"));
-    const int tx = x + 100, tw = bw - 100 - 50;
-    const int fill = tw * g_settings.volume / 100, act = g_hover == i || g_drag == i;
-    fill_rrect(s, tx, y + bh / 2 - 1, tw, 2, 0, C_WHITE, 50);
-    fill_rrect(s, tx, y + bh / 2 - 1, fill, 2, 0, C_TEAL, 255);
-    fill_rrect(s, tx + fill - 3, y + bh / 2 - 8, 6, 16, 2, act ? C_TEAL2 : C_WHITE, 255);
+    const int y = w->r.top, bh = w->r.bottom - y, tx = w->r.left + LABEL_W, mid = y + bh / 2;
+    const int fill = VOL_W * g_settings.volume / 100;
+    text(s, g_f_txt, C_GREY, w->r.left, y, LABEL_W - 4, bh, T_LEFT, T(L"Volumen"));
+    fill_rrect(s, tx, mid - 2, VOL_W, 4, 2, C_WHITE, 50);
+    fill_rrect(s, tx, mid - 2, fill, 4, 2, C_TEAL, 255);
+    fill_rrect(s, tx + fill - 7, mid - 7, 14, 14, 7, g_hover == i || g_drag == i ? C_TEAL2 : C_WHITE, 255);
     wchar_t t[16]; _snwprintf(t, 16, L"%d%%", g_settings.volume);
-    text(s, g_f_txt, C_GREY, tx + tw + 10, y, 44, bh, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, t);
+    text(s, g_f_txt, C_WHITE, tx + VOL_W, y, w->r.right - tx - VOL_W, bh, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, t);
+}
+
+/* Lo que conviene saber antes de pulsar JUGAR, debajo del botón. */
+static void draw_summary(surf *s) {
+    wchar_t v[4][64];
+    select_text(A_LANG, v[0]);
+    select_text(A_RENDER, v[1]); v[1][wcscspn(v[1], L" （")] = 0;   /* sin «3.3» ni «(beta)» */
+    _snwprintf(v[2], 64, L"%dx", g_settings.scale);
+    const int hz = g_settings.fps60 == 2 ? monitor_hz() : 0;
+    if (hz > 60) _snwprintf(v[3], 64, L"60 · %d FPS", hz);
+    else wcscpy(v[3], g_settings.fps60 ? L"60 FPS" : L"30 FPS");
+    for (int i = 0, x = 48; i < 4; i++) {
+        const int w = min(text(s, g_f_note, 0, 0, 0, 0, 0, T_SIZE, v[i]), 120);   /* una traducción de otros puede llamarse como sea */
+        fill_rrect(s, x, 332, w + 20, 24, 12, C_WHITE, 18);
+        text(s, g_f_note, C_SOFT, x + 10, 332, w, 24, T_LEFT, v[i]);
+        x += w + 26;
+    }
+}
+
+static void heading(surf *s, int x, int y, const wchar_t *t) { caps(s, g_f_small, C_TEAL, x, y, 220, 24, T_LEFT, t); }
+
+static void draw_log(surf *s) {
+    heading(s, 434, 84, T(L"Registro"));
+    for (int i = max(0, g_nlines - LOG_ROWS), y = 120; i < g_nlines; i++, y += 17)
+        text(s, g_f_note, C_GREY, 434, y, 480, 17, T_LEFT, g_lines[i]);
 }
 
 static void paint(HDC out) {
     surf *s = &g_back;
-    memcpy(s->px, g_bg.px, (size_t)WIN_W * WIN_H * 4);
+    layout();
+    g_ndh = 0;
+    GdiFlush();
+    memcpy(s->px, (g_tab ? &g_panel[g_tab != A_OPT] : &g_bg)->px, (size_t)s->w * s->h * 4);
 
-    /* columna izquierda, sobre la franja oscura del fondo */
-    text(s, g_f_title, C_WHITE, 46, 42, 360, 52, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"Project DIVA");
-    text(s, g_f_sub, C_PINK, 46, 88, 360, 52, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"extend");
-    text(s, g_f_small, C_DIM, 48, 510, 340, 16, DT_LEFT | DT_SINGLELINE, L"DivaExtendRecomp  v" DIVAEX_VERSION);
-    if (g_icon) {   /* ICON0.PNG de tu copia */
-        const int iw = 144, ih = 80, ix = 48, iy = 166;
-        for (int j = 0; j < ih; j++)
-            for (int i = 0; i < iw; i++) {
-                int a; const uint32_t c = sample(g_icon, g_icon_w, g_icon_h, (i + 0.5f) / iw, (j + 0.5f) / ih, &a);
-                uint32_t *p = &s->px[(iy + j) * WIN_W + ix + i];
-                *p = mix(*p, c, a);
-            }
-    }
-    {
-        const wchar_t *fn = g_iso_path[0] ? wcsrchr(g_iso_path, L'\\') : NULL;
-        const int tx = g_icon ? 206 : 48, tw = g_icon ? 182 : 340;
-        text(s, g_f_txt, fn ? C_GREY : C_DIM, tx, 170, tw, 76,
-             DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, fn ? fn + 1 : game_ready() ? T(L"Preparada") : T(L"Elige tu ISO para empezar"));
-    }
-
-    for (int i = 0; i < g_nw; i++) {
-        const widget *w = &g_w[i];
-        if (w->kind == W_BUTTON && w->id != A_LOGSAVE) draw_button(s, w, i);
-    }
-
-    /* progreso */
-    if (g_busy || g_step) {
-        const int px = 48, py = 440, pw = 340;
-        fill_rrect(s, px, py, pw, 2, 0, C_WHITE, 40);
+    /* columna izquierda, sobre la parte oscura del fondo */
+    text(s, g_f_title, C_WHITE, 46, 35, 360, 56, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"Project DIVA");
+    text(s, g_f_sub, C_PINK, 46, 81, 360, 56, DT_LEFT | DT_SINGLELINE | DT_NOCLIP, L"extend");
+    const int ready = game_ready();
+    const uint32_t dot = ready && !g_busy ? C_TEAL : C_PINK;
+    glow(s, 48, 158, 9, 9, 5, dot, 255, 9);
+    fill_rrect(s, 48, 158, 9, 9, 5, dot, 255);
+    text(s, g_f_txt, C_WHITE, 66, 152, 322, 21, T_LEFT,
+         g_busy ? T(L"Un momento…") : ready ? T(L"Listo para jugar") : g_iso_path[0] ? T(L"Falta preparar el juego") : T(L"Elige tu ISO para empezar"));
+    const wchar_t *const iso = wcsrchr(g_iso_path, L'\\');
+    if (iso) text(s, g_f_note, 0x8590A4u, 48, 175, 340, 18, T_LEFT, iso + 1);
+    draw_summary(s);
+    if (g_busy || g_step) {   /* progreso */
         const int done = g_busy ? g_step - 1 : g_step;
-        fill_rrect(s, px, py, pw * (done < 0 ? 0 : done) / 6 + (g_busy ? (int)(pw / 6 * (0.5f + 0.5f * sinf(g_time * 4))) : 0), 2, 0, C_TEAL, 255);
+        fill_rrect(s, 48, 446, 340, 3, 1, C_WHITE, 40);
+        fill_rrect(s, 48, 446, 340 * (done < 0 ? 0 : done) / 6 + (g_busy ? (int)(340 / 6 * (0.5f + 0.5f * sinf(g_time * 4))) : 0), 3, 1, C_TEAL, 255);
     }
-    text(s, g_f_txt, C_WHITE, 48, 452, 340, 48, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
+    text(s, g_f_txt, C_WHITE, 48, 456, 340, 44, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, g_status_text);
+    text(s, g_f_small, C_DIM, 48, 508, 340, 16, T_LEFT, L"DivaExtendRecomp  v" DIVAEX_VERSION);
 
-    /* panel de opciones: un bloque oscuro liso, sin contorno */
-    fill_rrect(s, 572, 96, 364, 420, 6, C_INK, 225);
-    caps(s, g_f_small, C_DIM, 592, 112, 300, 18, DT_LEFT | DT_SINGLELINE, T(L"Opciones"));
+    if (g_tab == A_OPT) {
+        heading(s, 522, 84, T(L"Juego"));
+        heading(s, 522, 170, T(L"Imagen"));
+        heading(s, 522, 434, T(L"Launcher"));
+    } else if (g_tab == A_LOG) draw_log(s);
+    else if (g_tab == A_DLC) draw_dlc(s);
+    else if (g_tab == A_CTL) draw_ctl(s);
+    else if (!g_has_art)
+        text(s, g_f_txt, C_DIM, 500, 250, 436, 24, T_MID, T(L"Al elegir tu ISO se mostrará su arte"));
+
     for (int i = 0; i < g_nw; i++) {
         const widget *w = &g_w[i];
-        if (w->kind == W_SELECT) draw_select(s, w, i);
+        if (w->kind == W_BUTTON) draw_button(s, w, i);
+        else if (w->kind == W_SELECT) draw_select(s, w, i);
         else if (w->kind == W_TOGGLE) draw_toggle(s, w, i);
-        else if (w->kind == W_SLIDER) draw_slider(s, w, i);
+        else draw_slider(s, w, i);
     }
-
-    /* registro */
-    if (g_show_log) {
-        fill_rrect(s, 572, 64, 364, 232, 6, 0x07090Du, 245);
-        const int first = g_nlines > 11 ? g_nlines - 11 : 0;
-        for (int i = first, row = 0; i < g_nlines; i++, row++)
-            text(s, g_f_small, C_GREY, 588, 76 + row * 17, 332, 17, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, g_lines[i]);
-        for (int i = 0; i < g_nw; i++) if (g_w[i].id == A_LOGSAVE) draw_button(s, &g_w[i], i);
-    }
-    if (!g_has_art && !g_show_dlc && !g_show_ctl && !g_show_log)
-        text(s, g_f_small, C_DIM, 572, 72, 364, 18, DT_RIGHT | DT_SINGLELINE, T(L"Al elegir tu ISO se mostrará su arte"));
-    if (g_show_dlc) draw_dlc(s);
-    if (g_show_ctl) draw_ctl(s);
-
     nav_draw(s);
-    BitBlt(out, 0, 0, WIN_W, WIN_H, s->dc, 0, 0, SRCCOPY);
+    BitBlt(out, 0, 0, s->w, s->h, s->dc, 0, 0, SRCCOPY);
 }
 
 static void dlc_button(surf *s, int x, int y, int w, int h, const wchar_t *label, int action) {
@@ -2794,16 +2914,17 @@ static void dlc_button(surf *s, int x, int y, int w, int h, const wchar_t *label
     dlc_hit_add(x, y, w, h, action, 0);
 }
 
+#define DLC_ROWS 10
+#define DLC_TOP 182
+#define DLC_RH 25
 static void draw_dlc(surf *s) {
-    g_ndh = 0;
-    fill_rrect(s, 28, 64, 904, 452, 6, C_INK, 255);
-    text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"DLC y contenido extra"));
-    text(s, g_f_small, C_GREY, 52, 100, 480, 16, DT_LEFT | DT_SINGLELINE,
+    heading(s, 434, 84, T(L"DLC y contenido extra"));
+    dlc_button(s, 644, 82, 124, 28, T(L"Añadir .zip…"), DH_ADD_ZIP);
+    dlc_button(s, 776, 82, 138, 28, T(L"Añadir carpeta…"), DH_ADD_DIR);
+    text(s, g_f_note, C_GREY, 434, 114, 480, 32, DT_LEFT | DT_WORDBREAK,
          T(L"Arrastra aquí carpetas o .zip con archivos .EDAT. Nada se descarga ni se sube."));
-    dlc_button(s, 584, 76, 150, 32, T(L"Añadir .zip…"), DH_ADD_ZIP);
-    dlc_button(s, 744, 76, 164, 32, T(L"Añadir carpeta…"), DH_ADD_DIR);
     if (g_dlc_busy) {
-        text(s, g_f_txt, C_WHITE, 52, 260, 856, 30, DT_CENTER | DT_SINGLELINE, T(L"Añadiendo el paquete… (copia los archivos a tu biblioteca)"));
+        text(s, g_f_txt, C_WHITE, 434, 260, 480, 44, DT_CENTER | DT_WORDBREAK, T(L"Añadiendo el paquete… (copia los archivos a tu biblioteca)"));
         return;
     }
     int n;
@@ -2815,13 +2936,13 @@ static void draw_dlc(surf *s) {
             if (dlc_tab_of(it[i].category) == t && !dlc_hidden(it, n, i)) { all++; on += it[i].enabled; }
         wchar_t label[48];
         _snwprintf(label, 48, L"%s  %d/%d", TABS[t], on, all);
-        const int x = 52 + t * 150, sel = t == g_dlc_tab;
-        text(s, g_f_txt, sel ? C_WHITE : C_GREY, x, 122, 140, 28, DT_LEFT | DT_VCENTER | DT_SINGLELINE, label);
-        fill_rrect(s, x, 150, 140, sel ? 2 : 1, 0, sel ? C_TEAL : C_WHITE, sel ? 255 : 30);
-        dlc_hit_add(x, 122, 140, 28, DH_TAB, t);
+        const int x = 434 + t * 121, sel = t == g_dlc_tab;
+        text(s, g_f_note, sel ? C_WHITE : C_GREY, x, 148, 117, 26, T_LEFT, label);
+        fill_rrect(s, x, 174, 117, sel ? 2 : 1, 0, sel ? C_TEAL : C_WHITE, sel ? 255 : 30);
+        dlc_hit_add(x, 148, 117, 26, DH_TAB, t);
     }
     /* filas: cabecera por paquete y sus elementos */
-    const int top = 160, rows = 11, rh = 26;
+    const int top = DLC_TOP, rh = DLC_RH;
     int row = 0, shown = 0;
     const wchar_t *pack = NULL;
     for (int i = 0; i < n; i++) {
@@ -2829,33 +2950,33 @@ static void draw_dlc(surf *s) {
         if (!pack || wcscmp(pack, it[i].pack)) {
             pack = it[i].pack;
             const int r = row++ - g_dlc_scroll;
-            if (r >= 0 && r < rows) {
+            if (r >= 0 && r < DLC_ROWS) {
                 const int y = top + r * rh;
-                text(s, g_f_small, C_PINK, 52, y + 6, 700, 18, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS, pack);
+                text(s, g_f_small, C_PINK, 434, y, 350, rh, T_LEFT, pack);
                 const int hov = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_REMOVE && g_dh[g_dlc_hover].arg == i;
-                text(s, g_f_small, hov ? C_WHITE : C_GREY, 808, y + 6, 100, 18, DT_RIGHT | DT_SINGLELINE, T(L"Quitar paquete"));
-                dlc_hit_add(808, y + 4, 100, 20, DH_REMOVE, i);
+                text(s, g_f_note, hov ? C_WHITE : C_GREY, 794, y, 120, rh, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, T(L"Quitar paquete"));
+                dlc_hit_add(794, y + 2, 120, rh - 4, DH_REMOVE, i);
             }
         }
         const int r = row++ - g_dlc_scroll;
         shown++;
-        if (r < 0 || r >= rows) continue;
+        if (r < 0 || r >= DLC_ROWS) continue;
         const int y = top + r * rh, on = it[i].enabled;
         const int hov = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_TOGGLE && g_dh[g_dlc_hover].arg == i;
-        draw_check(s, 64, y + 4, on, hov);
-        text(s, g_f_txt, on ? C_WHITE : C_GREY, 96, y, 640, rh, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, it[i].name);
+        draw_switch(s, 434, y + 4, on, 1, hov);
+        text(s, g_f_txt, on ? C_WHITE : C_GREY, 478, y, 372, rh, T_LEFT, it[i].name);
         wchar_t slot[24];
         _snwprintf(slot, 24, L"%c/%03d", it[i].category, it[i].number);
-        text(s, g_f_small, C_GREY, 780, y, 128, rh, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, slot);
-        dlc_hit_add(52, y, 720, rh, DH_TOGGLE, i);
+        text(s, g_f_note, C_GREY, 854, y, 60, rh, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, slot);
+        dlc_hit_add(434, y, 416, rh, DH_TOGGLE, i);
     }
     if (!shown)
-        text(s, g_f_txt, C_GREY, 52, top + 40, 856, 30, DT_CENTER | DT_SINGLELINE, T(L"Nada aquí todavía."));
-    if (row > rows) {   /* barra de desplazamiento */
-        const int track = rows * rh, bar = track * rows / row, pos = (track - bar) * g_dlc_scroll / (row - rows);
-        fill_rrect(s, 918, top + pos, 4, bar, 2, C_WHITE, 70);
+        text(s, g_f_txt, C_GREY, 434, top + 80, 480, 30, T_MID, T(L"Nada aquí todavía."));
+    if (row > DLC_ROWS) {   /* barra de desplazamiento */
+        const int track = DLC_ROWS * rh, bar = track * DLC_ROWS / row, pos = (track - bar) * g_dlc_scroll / (row - DLC_ROWS);
+        fill_rrect(s, 922, top + pos, 4, bar, 2, C_WHITE, 70);
     }
-    text(s, g_f_small, g_dlc_msg[0] ? C_WHITE : C_GREY, 52, 454, 856, 50, DT_LEFT | DT_WORDBREAK,
+    text(s, g_f_note, g_dlc_msg[0] ? C_WHITE : C_GREY, 434, 442, 480, 68, DT_LEFT | DT_WORDBREAK,
          g_dlc_msg[0] ? g_dlc_msg : T(L"Después de activar o desactivar algo, en el juego: Opciones → Importar cont. adic. (en japonés, 追加データインポート). "
                                       L"Lo que el juego no encuentre al jugarlo te devuelve a la lista sin colgarse."));
 }
@@ -2886,40 +3007,38 @@ static void key_name(int vk, wchar_t *out, int n) {
 }
 
 static void draw_ctl(surf *s) {
-    g_ndh = 0;
-    fill_rrect(s, 28, 64, 904, 452, 6, C_INK, 255);
-    text(s, g_f_btn, C_WHITE, 52, 76, 300, 26, DT_LEFT | DT_SINGLELINE, T(L"Controles"));
-    text(s, g_f_small, C_GREY, 52, 100, 680, 16, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
+    heading(s, 434, 84, T(L"Controles"));
+    dlc_button(s, 794, 82, 120, 28, T(L"Restablecer"), DH_RESET);
+    text(s, g_f_note, C_GREY, 434, 114, 480, 36, DT_LEFT | DT_WORDBREAK,
          T(L"Elige una casilla y pulsa la tecla o el botón del mando que quieras. ◀ ▶ dan más opciones (L1 o L2…). Se guarda al momento."));
-    dlc_button(s, 744, 76, 164, 32, T(L"Restablecer"), DH_RESET);
     const wchar_t *const PSP[DIVAEX_BUTTONS] = { T(L"Arriba"), T(L"Derecha"), T(L"Abajo"), T(L"Izquierda"), T(L"Cruz"), T(L"Círculo"),
                                                  T(L"Cuadrado"), T(L"Triángulo"), L"L", L"R", L"START", L"SELECT" };
-    const int top = 148, rh = 26, kx = 240, kw = 250, px = 520, pw = 388;
-    caps(s, g_f_small, C_DIM, 52, 126, 170, 18, DT_LEFT | DT_SINGLELINE, T(L"Botón de la PSP"));
-    caps(s, g_f_small, C_DIM, kx, 126, kw, 18, DT_LEFT | DT_SINGLELINE, T(L"Teclado"));
-    caps(s, g_f_small, C_DIM, px, 126, pw, 18, DT_LEFT | DT_SINGLELINE, T(L"Mando"));
+    const int top = 170, rh = 25, kx = 526, kw = 188, px = 722, pw = 192;
+    caps(s, g_f_small, C_DIM, 434, 150, 90, 18, T_LEFT, L"PSP");
+    caps(s, g_f_small, C_DIM, kx, 150, kw, 18, T_LEFT, T(L"Teclado"));
+    caps(s, g_f_small, C_DIM, px, 150, pw, 18, T_LEFT, T(L"Mando"));
     for (int i = 0; i < DIVAEX_BUTTONS; i++) {
         const int y = top + i * rh;
-        text(s, g_f_txt, C_WHITE, 52, y, 170, rh, DT_LEFT | DT_VCENTER | DT_SINGLELINE, PSP[i]);
+        text(s, g_f_txt, C_WHITE, 434, y, 90, rh, T_LEFT, PSP[i]);
         const int hk = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_KEY && g_dh[g_dlc_hover].arg == i, wait = g_ctl_wait == i;
-        fill_rrect(s, kx, y + 2, kw, rh - 4, 4, C_WHITE, hk ? 34 : 14);
-        if (wait) stroke_rrect(s, kx, y + 2, kw, rh - 4, 4, C_PINK, 230, 1);
+        fill_rrect(s, kx, y + 1, kw, rh - 3, 6, C_WHITE, hk ? 40 : 18);
+        if (wait) stroke_rrect(s, kx, y + 1, kw, rh - 3, 6, C_PINK, 230, 1);
         wchar_t name[64];
-        if (wait) wcscpy(name, T(L"Pulsa una tecla… (Esc cancela)"));
-        else key_name(g_settings.keys[i], name, 64);
-        text(s, g_f_txt, wait ? C_PINK : C_WHITE, kx, y, kw, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, name);
-        dlc_hit_add(kx, y + 2, kw, rh - 4, DH_KEY, i);
-        const int hp = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_PAD && g_dh[g_dlc_hover].arg == i, pwait = g_ctl_pad_wait == i;
-        fill_rrect(s, px, y + 2, pw, rh - 4, 4, C_WHITE, hp ? 34 : 14);
-        if (pwait) stroke_rrect(s, px, y + 2, pw, rh - 4, 4, C_PINK, 230, 1);
-        text(s, g_f_big, hp ? C_TEAL : C_GREY, px + 6, y - 2, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x2039");
-        text(s, g_f_big, hp ? C_TEAL : C_GREY, px + pw - 30, y - 2, 24, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE, L"\x203A");
-        const int k = pad_opt(g_settings.pads[i]);
-        text(s, g_f_txt, pwait ? C_PINK : C_WHITE, px + 28, y, pw - 56, rh, DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-             pwait ? T(L"Pulsa un botón del mando…") : k >= 0 ? T(PAD_OPT[k].name) : T(L"Personalizado"));
-        dlc_hit_add(px, y + 2, pw, rh - 4, DH_PAD, i);
+        key_name(g_settings.keys[i], name, 64);
+        text(s, wait ? g_f_note : g_f_txt, C_WHITE, kx + 4, y + 1, kw - 8, rh - 3, T_MID | DT_END_ELLIPSIS,
+             wait ? T(L"Pulsa una tecla… (Esc cancela)") : name);
+        dlc_hit_add(kx, y + 1, kw, rh - 3, DH_KEY, i);
+        const int hp = g_dlc_hover >= 0 && g_dh[g_dlc_hover].action == DH_PAD && g_dh[g_dlc_hover].arg == i;
+        if (g_ctl_pad_wait == i) {
+            stroke_rrect(s, px, y + 1, pw, rh - 3, 6, C_PINK, 230, 1);
+            text(s, g_f_note, C_WHITE, px + 4, y + 1, pw - 8, rh - 3, T_MID | DT_END_ELLIPSIS, T(L"Pulsa un botón del mando…"));
+        } else {
+            const int k = pad_opt(g_settings.pads[i]);
+            draw_value(s, px, y + 1, pw, rh - 3, k >= 0 ? T(PAD_OPT[k].name) : T(L"Personalizado"), 1, hp);
+        }
+        dlc_hit_add(px, y + 1, pw, rh - 3, DH_PAD, i);
     }
-    text(s, g_f_small, C_GREY, 52, top + DIVAEX_BUTTONS * rh + 10, 856, 34, DT_LEFT | DT_WORDBREAK,
+    text(s, g_f_note, C_GREY, 434, top + DIVAEX_BUTTONS * rh + 6, 480, 36, DT_LEFT | DT_WORDBREAK,
          T(L"Mandos de Xbox, PlayStation, Nintendo y otros. Los botones van por su posición: Cruz / A es siempre el de abajo."));
 }
 
@@ -2974,6 +3093,14 @@ static int dlc_rows_total(void) {
         rows++;
     }
     return rows;
+}
+
+/* Mueve la lista esas filas, hasta donde llegue. Devuelve si se movió. */
+static int dlc_scroll(int rows) {
+    const int last = max(0, dlc_rows_total() - DLC_ROWS), to = max(0, min(last, g_dlc_scroll + rows));
+    const int moved = to != g_dlc_scroll;
+    g_dlc_scroll = to;
+    return moved;
 }
 
 static DWORD WINAPI dlc_add_thread(LPVOID arg) {
@@ -3057,20 +3184,20 @@ static void dlc_click(int x, int y) {
 /* ---- acciones ------------------------------------------------------------------ */
 
 static void load_art_from_iso(void) {
-    wchar_t dir[MAX_PATH], pic[MAX_PATH], ico[MAX_PATH];
+    wchar_t dir[MAX_PATH], pic[MAX_PATH];
     path_join(dir, MAX_PATH, g_root, L"game\\data\\launcher"); mkdirs(dir);
     path_join(pic, MAX_PATH, dir, L"PIC1.PNG");
-    path_join(ico, MAX_PATH, dir, L"ICON0.PNG");
     iso_extract_file(g_iso_path, "PSP_GAME/PIC1.PNG", pic);
-    iso_extract_file(g_iso_path, "PSP_GAME/ICON0.PNG", ico);
     build_background();
 }
 
 /* Un trabajo largo en su hilo, con el registro vacío y a la vista. */
 static void start_job(LPTHREAD_START_ROUTINE thread, int step, const wchar_t *status) {
+    /* con el juego abierto sus archivos no se dejan reemplazar y el trabajo queda a medias */
+    if (game_open()) { set_status(T(L"Cierra el juego antes de seguir.")); return; }
     if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
     for (int k = 0; k < g_nlines; k++) free(g_lines[k]);
-    g_nlines = 0; g_step = step; g_show_log = 1; g_show_dlc = g_show_ctl = 0;
+    g_nlines = 0; g_step = step; open_tab(A_LOG);
     set_status(status);
     CloseHandle(CreateThread(NULL, 0, thread, NULL, 0, NULL));
 }
@@ -3085,7 +3212,7 @@ static void use_iso(const wchar_t *file) {
     wcscpy(g_iso_path, file);
     remember_iso();
     load_art_from_iso();
-    set_status(T(L"ISO elegida. Pulsa «Preparar juego» (unos minutos, solo la primera vez)."));
+    set_status(T(L"ISO elegida. Pulsa «Preparar» (unos minutos, solo la primera vez)."));
 }
 
 static void pick_iso(void) {
@@ -3100,20 +3227,19 @@ static void pick_iso(void) {
 static void click(int i, int mx) {
     const widget *w = &g_w[i];
     if (!enabled(w->id)) return;
-    const int left_half = mx < w->r.left + 100 + (w->r.right - w->r.left - 100) / 2;
+    const int left_half = mx < (w->r.left + LABEL_W + w->r.right) / 2;
     switch (w->id) {
     case A_PLAY: play(); break;
     case A_UPDATE: {
         wchar_t q[400];
         _snwprintf(q, 400, T(L"Hay una versión nueva (%s). ¿Descargarla e instalarla?\n\nEl launcher se reinicia al terminar. Tu juego, tus partidas y tus opciones se conservan."), g_update_tag);
         if (MessageBoxW(g_wnd, q, APP_TITLE, MB_YESNO | MB_ICONQUESTION) != IDYES) break;
-        if (FindWindowW(L"psprecomp_window", NULL)) { set_status(T(L"Cierra el juego antes de actualizar.")); break; }
         start_job(update_thread, 0, T(L"Actualizando el launcher... no lo cierres."));
         break;
     }
     case A_NEWS:
         ShellExecuteW(g_wnd, L"open", RELEASE_PAGE DIVAEX_VERSION, NULL, NULL, SW_SHOWNORMAL);
-        g_news = 0; layout();
+        g_news = 0;
         break;
     case A_PICK: pick_iso(); break;
     case A_SAVES: {
@@ -3126,12 +3252,10 @@ static void click(int i, int mx) {
         if (MessageBoxW(g_wnd, T(L"Exporta el juego para la app de Android: se crea la carpeta Android\\DivaExtendRecomp junto al launcher (en este disco no ocupa espacio extra).\n\nDespués:\n1. Cópiala entera a la memoria interna del teléfono, junto a Download (unos 2 GB).\n2. Instala la APK de Android de la página de la versión en GitHub.\n3. Al abrir la app, dale «Acceso a todos los archivos».\n\nTarda unos minutos la primera vez. ¿Exportar ahora?"), APP_TITLE, MB_YESNO | MB_ICONQUESTION) != IDYES) break;
         start_job(android_thread, 0, T(L"Exportando para Android... no cierres el launcher."));
         break;
-    case A_LOG: g_show_log = !g_show_log; g_show_dlc = g_show_ctl = 0; if (g_show_log) log_fill_idle(); break;
-    case A_CTL: g_show_ctl = !g_show_ctl; g_show_dlc = g_show_log = 0; g_ctl_wait = -1; break;
-    case A_DLC:
-        g_show_dlc = !g_show_dlc;
-        g_show_log = g_show_ctl = 0;
-        if (g_show_dlc && !g_dlc_busy) { dlc_lib_scan(); g_dlc_scroll = 0; }
+    case A_OPT: case A_CTL: case A_DLC: case A_LOG:
+        open_tab(g_tab == w->id ? 0 : w->id);
+        if (g_tab == A_LOG) log_fill_idle();
+        if (g_tab == A_DLC && !g_dlc_busy) { dlc_lib_scan(); g_dlc_scroll = 0; }
         break;
     case A_PREPARE:
         /* ya al día: no se rehace nada salvo que se pida (para reparar una instalación rota) */
@@ -3182,17 +3306,13 @@ static void click(int i, int mx) {
 }
 
 static void slide(int i, int mx) {
-    const widget *w = &g_w[i];
-    const int tx = w->r.left + 100, tw = w->r.right - w->r.left - 150;
-    int v = (mx - tx) * 100 / tw;
+    const int v = (mx - g_w[i].r.left - LABEL_W) * 100 / VOL_W;
     g_settings.volume = v < 0 ? 0 : v > 100 ? 100 : v;
 }
 
 static int hit(int x, int y) {
     POINT p = { x, y };
-    for (int i = 0; i < g_nw; i++)
-        if (PtInRect(&g_w[i].r, p) && (g_w[i].id != A_LOGSAVE || g_show_log) &&
-            ((!g_show_dlc && !g_show_ctl) || g_w[i].id == A_DLC || g_w[i].id == A_LOG || g_w[i].id == A_CTL)) return i;
+    for (int i = 0; i < g_nw; i++) if (PtInRect(&g_w[i].r, p)) return i;
     return -1;
 }
 
@@ -3206,14 +3326,12 @@ static int g_nav_on;     /* 0: manda el ratón y no se dibuja el foco */
 static int g_nav_edit;   /* una lista o el volumen elegidos con A: izquierda/derecha cambian su valor */
 
 static int nav_targets(nav_target *t) {
-    const int panel = g_show_dlc || g_show_ctl;
     int n = 0;
     for (int i = 0; i < g_nw && n < NAV_MAX; i++) {
-        const int id = g_w[i].id;
-        if (!enabled(id) || (panel && id != A_DLC && id != A_LOG && id != A_CTL)) continue;
+        if (!enabled(g_w[i].id)) continue;
         t[n].r = g_w[i].r; t[n].w = i; t[n].dh = -1; n++;
     }
-    for (int k = 0; panel && k < g_ndh && n < NAV_MAX; k++) { t[n].r = g_dh[k].r; t[n].w = -1; t[n].dh = k; n++; }
+    for (int k = 0; k < g_ndh && n < NAV_MAX; k++) { t[n].r = g_dh[k].r; t[n].w = -1; t[n].dh = k; n++; }
     return n;
 }
 
@@ -3256,7 +3374,7 @@ static int nav_editable(const nav_target *t) {
 /* En edición, izquierda/derecha cambian la lista o el volumen. */
 static void nav_adjust(const nav_target *t, int dx) {
     const widget *w = &g_w[t->w];
-    if (w->kind == W_SELECT) { click(t->w, dx < 0 ? w->r.left + 101 : w->r.right - 1); return; }
+    if (w->kind == W_SELECT) { click(t->w, dx < 0 ? w->r.left : w->r.right - 1); return; }
     const int v = g_settings.volume + 5 * dx;
     g_settings.volume = v < 0 ? 0 : v > 100 ? 100 : v;
     save_options();
@@ -3264,24 +3382,30 @@ static void nav_adjust(const nav_target *t, int dx) {
 
 static void nav_move(int dx, int dy) {
     nav_target t[NAV_MAX];
-    int n;
-    const int cur = nav_start(t, &n);
+    int n, cur = nav_start(t, &n);
     if (cur < 0) return;
     if (g_nav_edit) {
         if (dx) { nav_adjust(&t[cur], dx); return; }
         g_nav_edit = 0;   /* arriba/abajo terminan la edición y siguen moviendo */
     }
-    /* Primero lo que está en la misma fila (o columna) y más cerca; si no hay, lo que cae dentro de
-     * un cono de 45°; si tampoco, lo más cercano en esa dirección. */
+    /* Desde la última fila visible de DLC (o la primera) la lista avanza, y el foco sigue en su casilla. */
+    if (dy && g_tab == A_DLC && g_nav_r.top >= DLC_TOP && (g_nav_r.top - DLC_TOP) / DLC_RH == (dy > 0 ? DLC_ROWS - 1 : 0) && dlc_scroll(dy)) {
+        OffsetRect(&g_nav_r, 0, -dy * DLC_RH);
+        InvalidateRect(g_wnd, NULL, FALSE);
+        UpdateWindow(g_wnd);   /* las casillas se rehacen al dibujar */
+        n = nav_targets(t);
+        cur = nav_current(t, n);
+    }
+    /* Solo lo que queda entero en esa dirección: primero lo de la misma fila (o columna) y más cerca; si no hay,
+     * lo que cae dentro de un cono de 45°; si tampoco, lo más cercano. En vertical, alineado por la izquierda. */
     const RECT c = t[cur].r;
-    const long cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2;
     int best = -1, best_tier = 3;
     long bs = 0;
     for (int k = 0; k < n; k++) {
         const RECT o = t[k].r;
-        const long ox = (o.left + o.right) / 2 - cx, oy = (o.top + o.bottom) / 2 - cy;
-        const long along = dx ? ox * dx : oy * dy, across = dx ? labs(oy) : labs(ox);
-        if (k == cur || along <= 0) continue;
+        if (dx > 0 ? o.left < c.right : dx ? o.right > c.left : dy > 0 ? o.top < c.bottom : o.bottom > c.top) continue;
+        const long ox = labs(o.left + o.right - c.left - c.right) / 2, oy = labs(o.top + o.bottom - c.top - c.bottom) / 2;
+        const long along = dx ? ox : oy, across = dx ? oy : labs(o.left - c.left);
         const int overlap = dx ? o.top < c.bottom && c.top < o.bottom : o.left < c.right && c.left < o.right;
         const int tier = overlap ? 0 : across <= along ? 1 : 2;
         const long score = tier == 0 ? along * 4096 + across : along + 2 * across;
@@ -3298,14 +3422,14 @@ static void nav_press(void) {
     const RECT r = t[cur].r;
     if (nav_editable(&t[cur])) g_nav_edit = !g_nav_edit;   /* A entra y sale de la edición */
     else if (t[cur].w >= 0) click(t[cur].w, (r.left + r.right) / 2);
-    else if (g_show_ctl) ctl_click((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    else if (g_tab == A_CTL) ctl_click((r.left + r.right) / 2, (r.top + r.bottom) / 2);
     else dlc_click((r.left + r.right) / 2, (r.top + r.bottom) / 2);
 }
 
 static void nav_back(void) {
     if (g_nav_edit) g_nav_edit = 0;
     else if (g_ctl_wait >= 0) g_ctl_wait = -1;
-    else g_show_dlc = g_show_ctl = g_show_log = 0;
+    else open_tab(0);
 }
 
 static void nav_draw(surf *s) {
@@ -3481,6 +3605,7 @@ static void pad_poll(void) {
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m != WM_TIMER && m != WM_PAINT && m != WM_ERASEBKGND) g_redraw = REDRAW;   /* ratón, teclas, avisos de los hilos... */
+    const int x = (int)(GET_X_LPARAM(l) / g_k), y = (int)(GET_Y_LPARAM(l) / g_k);   /* en los mensajes del ratón */
     switch (m) {
     case WM_TIMER:
         g_time += 1.0f / 30.0f;
@@ -3494,43 +3619,49 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); paint(dc); EndPaint(h, &ps); return 0; }
     case WM_ERASEBKGND: return 1;
+    case WM_DPICHANGED: {   /* pasó a un monitor con otra escala; al ajustarla puede volver a avisar */
+        static int in;
+        if (!in) { in = 1; fit_window(h, LOWORD(w), (const RECT *)l); in = 0; }
+        return 0;
+    }
+    case WM_SIZE:   /* si la escala cambió estando minimizada, al volver trae el tamaño de antes */
+        if (w == SIZE_RESTORED && g_back.w && (LOWORD(l) != g_back.w || HIWORD(l) != g_back.h)) {
+            RECT r;
+            GetWindowRect(h, &r);
+            fit_window(h, (int)GetDpiForWindow(h), &r);
+        }
+        return 0;
     case WM_MOUSEMOVE: {
-        const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
         static int last_x = -1, last_y = -1;   /* el ratón que se mueve de verdad quita el foco del mando */
         if (x != last_x || y != last_y) { last_x = x; last_y = y; g_nav_on = 0; }
         if (g_drag >= 0) { slide(g_drag, x); return 0; }
         g_hover = hit(x, y);
         g_dlc_hover = -1;
-        if (g_show_dlc || g_show_ctl) {
-            POINT p = { x, y };
-            for (int k = 0; k < g_ndh; k++) if (PtInRect(&g_dh[k].r, p)) { g_dlc_hover = k; break; }
-        }
+        for (int k = 0; k < g_ndh; k++) if (PtInRect(&g_dh[k].r, (POINT){ x, y })) { g_dlc_hover = k; break; }
         TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t);
         return 0;
     }
-    case WM_MOUSELEAVE: g_hover = -1; return 0;
+    case WM_MOUSELEAVE: g_hover = g_dlc_hover = -1; return 0;
     case WM_SETCURSOR:
         if (LOWORD(l) == HTCLIENT && ((g_hover >= 0 && enabled(g_w[g_hover].id)) || g_dlc_hover >= 0)) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
         break;
     case WM_LBUTTONDOWN: {
-        const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
         g_press = hit(x, y);
         if (g_press >= 0 && g_w[g_press].kind == W_SLIDER) { g_drag = g_press; SetCapture(h); slide(g_drag, x); }
         return 0;
     }
     case WM_LBUTTONUP: {
-        const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
         if (g_drag >= 0) { ReleaseCapture(); g_drag = -1; save_options(); g_press = -1; return 0; }
         const int i = hit(x, y);
         if (i >= 0 && i == g_press) click(i, x);
-        else if (i < 0 && g_show_dlc) dlc_click(x, y);
-        else if (i < 0 && g_show_ctl) ctl_click(x, y);
+        else if (i < 0 && g_tab == A_DLC) dlc_click(x, y);
+        else if (i < 0 && g_tab == A_CTL) ctl_click(x, y);
         g_press = -1;
         return 0;
     }
     case WM_KEYDOWN:
         if (g_ctl_pad_wait >= 0) { if (w == VK_ESCAPE) g_ctl_pad_wait = -1; return 0; }
-        if (g_show_ctl && g_ctl_wait >= 0) {
+        if (g_ctl_wait >= 0) {
             if (w != VK_ESCAPE) ctl_set_key(g_ctl_wait, (int)w);
             g_ctl_wait = -1;
             return 0;
@@ -3545,11 +3676,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         break;
     case WM_MOUSEWHEEL:
-        if (g_show_dlc) {
-            g_dlc_scroll -= GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA * 3;
-            const int max = dlc_rows_total() - 11;
-            if (g_dlc_scroll > max) g_dlc_scroll = max;
-            if (g_dlc_scroll < 0) g_dlc_scroll = 0;
+        if (g_tab == A_DLC) {
+            static int acc;   /* un panel táctil manda trozos de muesca: lo que no llega a una fila se guarda */
+            acc -= GET_WHEEL_DELTA_WPARAM(w) * 3;
+            dlc_scroll(acc / WHEEL_DELTA);
+            acc %= WHEEL_DELTA;
         }
         return 0;
     case WM_DROPFILES: {
@@ -3560,13 +3691,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             const int iso = pl > 4 && !_wcsicmp(path + pl - 4, L".iso");
             if (iso && !game_ready()) { if (!g_busy) use_iso(path); }   /* aún sin preparar, es la del juego, traducida o no */
             else if (iso || (pl > 7 && !_wcsicmp(path + pl - 7, L".xdelta"))) install_lang(path);
-            else { g_show_dlc = 1; g_show_log = g_show_ctl = 0; dlc_add(path); }
+            else { open_tab(A_DLC); dlc_add(path); }
         }
         DragFinish(d);
         return 0;
     }
     case WM_APP_UPDATE:
-        layout();   /* aparece el botón «Actualizar a …» */
         if (!g_busy) set_status(T(L"Hay una versión nueva: pulsa «Actualizar»."));
         return 0;
     case WM_APP_DLC: {
@@ -3611,11 +3741,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == 4 || w == 5) {   /* reenlace al pulsar JUGAR: 4 bien (y se lanza), 5 falló */
             g_busy = 0;
             if (w == 4) play();
-            else { g_show_log = 1; set_status(T(L"No se pudo actualizar el juego: mira el registro o pulsa «Preparar juego».")); }
+            else { open_tab(A_LOG); set_status(T(L"No se pudo actualizar el juego: mira el registro o pulsa «Preparar».")); }
             return 0;
         }
         if (w >= 2) {   /* instalación de una traducción: 2 bien, 3 falló */
-            g_busy = 0;
+            g_busy = g_step = 0;   /* sus «[1/3]» mueven la barra de Preparar, que se quedaba a medias */
             scan_langs();
             save_options();
             set_status(w == 2 ? T(L"Traducción instalada y elegida en «Idioma». ¡Pulsa JUGAR!") : T(L"No se pudo instalar la traducción: mira el registro."));
@@ -3636,6 +3766,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     (void)prev;
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);   /* sin esto Windows estira la ventana y se ve borrosa */
     /* Modo de prueba: launcher --reloc <entrada> <salida> (compara con scripts/prxreloc.py). */
     if (args && !wcsncmp(args, L"--reloc ", 8)) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -3683,7 +3814,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         }
         return rc;
     }
-    /* Modo de prueba: launcher --prepare <iso> hace «Preparar juego» sin ventana (registro en stdout). */
+    /* Modo de prueba: launcher --prepare <iso> hace «Preparar» sin ventana (registro en stdout). */
     if (args && !wcsncmp(args, L"--prepare ", 10)) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
         if (argc != 3) return 1;
@@ -3709,7 +3840,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         logf_(L"%s %s %hs", g_update_tag, g_update_url, g_update_sha);
         return !wcsncmp(args, L"--update-check", 14) ? 0 : update_install() ? 0 : 1;
     }
-    /* Modo de prueba: launcher --prepared dice si «Preparar juego» tendría algo que hacer (0 al día, 1 no). */
+    /* Modo de prueba: launcher --prepared dice si «Preparar» tendría algo que hacer (0 al día, 1 no). */
     if (args && !wcsncmp(args, L"--prepared", 10)) { recall_iso(); return prepare_up_to_date() ? 0 : 1; }
     /* Modo de prueba: launcher --relink vuelve a enlazar si el runtime cambió (lo que hace JUGAR). Código 2 = no hacía falta. */
     /* launcher --export-android <carpeta>: el juego preparado, listo para la app de Android */
@@ -3729,50 +3860,37 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
         if (argc != 3) return 1;
         return build_lang(argv[2]) ? 0 : 1;
     }
-    /* Modo de prueba: launcher --shot <archivo.png> dibuja un frame y lo guarda (sin ventana). */
+    /* Modo de prueba: launcher --shot <archivo.png> [vista] [escala en %] dibuja un frame y lo guarda (sin ventana). */
     const int shot = args && !wcsncmp(args, L"--shot ", 7);
 
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&g_wic);
     srand(GetTickCount());
-    /* Bahnschrift (Windows 10 y después) para títulos y botones; Segoe UI para leer. */
-    g_f_title = font(L"Bahnschrift SemiBold", 46, FW_SEMIBOLD);
-    g_f_sub = font(L"Bahnschrift Light", 46, FW_LIGHT);
-    g_f_btn = font(L"Bahnschrift SemiBold", 15, FW_SEMIBOLD);
-    g_f_big = font(L"Bahnschrift Bold", 22, FW_BOLD);
-    g_f_txt = font(L"Segoe UI", 14, FW_NORMAL);
-    g_f_small = font(L"Bahnschrift SemiBold", 12, FW_SEMIBOLD);
-    g_f_check = font(L"Segoe UI Symbol", 14, FW_BOLD);
-    surf_make(&g_back, WIN_W, WIN_H); surf_make(&g_bg, WIN_W, WIN_H);
     load_options();
     recall_iso();
     scan_langs();
     if (!shot) news_check();
-    layout();
-    build_background();
-    set_status(game_ready() ? T(L"Tu juego está preparado. ¡Pulsa JUGAR!") : T(L"Elige tu ISO para empezar."));
-
     if (shot) {
         int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        const wchar_t *const v = argc > 3 ? argv[3] : L"";
         g_time = 0.6f;
-        if (argc == 4 && !wcscmp(argv[3], L"registro")) { g_show_log = 1; log_fill_idle(); }
-        if (argc == 4 && !wcscmp(argv[3], L"dlc")) { g_show_dlc = 1; dlc_lib_scan(); }
-        if (argc == 4 && !wcscmp(argv[3], L"controles")) { g_show_ctl = 1; g_ctl_wait = 4; }
-        if (argc == 4 && !wcsncmp(argv[3], L"fondo", 5)) { g_settings.background = _wtoi(argv[3] + 5); build_background(); }
-        if (argc == 4 && !wcscmp(argv[3], L"actualizar")) { wcscpy(g_update_tag, L"v9.9"); layout(); }
-        if (argc == 4 && !wcscmp(argv[3], L"novedades")) { g_news = 1; layout(); }
-        if (argc == 4 && !wcscmp(argv[3], L"novedades-actualizar")) { g_news = 1; wcscpy(g_update_tag, L"v9.9"); layout(); }
-        if (argc == 4 && !wcscmp(argv[3], L"foco")) {   /* JUGAR → derecha (Idioma) → abajo ×5 (Suavizado) → abajo (Volumen) → A (edición) */
-            nav_move(0, 1); nav_move(1, 0); for (int k = 0; k < 5; k++) nav_move(0, 1);
-            nav_move(0, 1); nav_press();
+        if (!wcsncmp(v, L"fondo", 5)) g_settings.background = _wtoi(v + 5);
+        scale_ui(argc > 4 ? _wtoi(argv[4]) / 100.0f : 1);
+        if (!wcscmp(v, L"opciones")) open_tab(A_OPT);
+        if (!wcscmp(v, L"registro")) { open_tab(A_LOG); log_fill_idle(); }
+        if (!wcscmp(v, L"dlc")) { open_tab(A_DLC); dlc_lib_scan(); }
+        if (!wcscmp(v, L"controles")) { open_tab(A_CTL); g_ctl_wait = 4; g_ctl_pad_wait = 5; }
+        if (!wcscmp(v, L"trabajo")) { g_busy = 1; g_step = 3; open_tab(A_LOG); set_status(T(L"Preparando... no cierres el launcher.")); }
+        if (!wcsncmp(v, L"novedades", 9)) g_news = 1;
+        if (wcsstr(v, L"actualizar")) wcscpy(g_update_tag, L"v9.9");
+        if (!wcscmp(v, L"foco")) {   /* JUGAR → derecha (FPS) → A (edición) */
+            open_tab(A_OPT);
+            nav_move(0, 1); nav_move(1, 0); nav_press();
         }
-        if (argc == 4 && !wcscmp(argv[3], L"foco-arriba")) {   /* desde Registro, izquierda */
-            nav_move(0, 1); nav_move(1, 0); nav_move(0, -1); nav_move(1, 0); nav_move(1, 0); nav_move(-1, 0); nav_move(-1, 0); nav_move(-1, 0);
-        }
-        if (argc == 4 && !wcscmp(argv[3], L"foco-controles")) {   /* panel de controles: abajo dos veces */
-            g_show_ctl = 1;
+        if (!wcscmp(v, L"foco-controles")) {   /* JUGAR → derecha (una tecla) → A (la espera) */
+            open_tab(A_CTL);
             HDC scr0 = GetDC(NULL); paint(scr0); ReleaseDC(NULL, scr0);   /* arma las casillas */
-            nav_move(0, 1); nav_move(0, 1); nav_move(0, 1); nav_press();
+            nav_move(0, 1); nav_move(1, 0); nav_press();
         }
         HDC scr = GetDC(NULL); paint(scr); ReleaseDC(NULL, scr);   /* dibuja en g_back */
         /* guardar g_back como PNG con WIC */
@@ -3783,10 +3901,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
             SUCCEEDED(IWICBitmapEncoder_Initialize(enc, (IStream *)st, WICBitmapEncoderNoCache)) &&
             SUCCEEDED(IWICBitmapEncoder_CreateNewFrame(enc, &fe, NULL)) && SUCCEEDED(IWICBitmapFrameEncode_Initialize(fe, NULL))) {
             WICPixelFormatGUID pf = GUID_WICPixelFormat32bppBGRA;
-            for (int k = 0; k < WIN_W * WIN_H; k++) g_back.px[k] |= 0xFF000000u;
-            IWICBitmapFrameEncode_SetSize(fe, WIN_W, WIN_H);
+            for (int k = 0; k < g_back.w * g_back.h; k++) g_back.px[k] |= 0xFF000000u;
+            IWICBitmapFrameEncode_SetSize(fe, g_back.w, g_back.h);
             IWICBitmapFrameEncode_SetPixelFormat(fe, &pf);
-            IWICBitmapFrameEncode_WritePixels(fe, WIN_H, WIN_W * 4, WIN_W * WIN_H * 4, (BYTE *)g_back.px);
+            IWICBitmapFrameEncode_WritePixels(fe, g_back.h, g_back.w * 4, g_back.w * g_back.h * 4, (BYTE *)g_back.px);
             IWICBitmapFrameEncode_Commit(fe); IWICBitmapEncoder_Commit(enc);
         }
         if (fe) IWICBitmapFrameEncode_Release(fe);
@@ -3799,11 +3917,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
     wc.lpfnWndProc = wndproc; wc.hInstance = inst; wc.lpszClassName = L"DivaExtendLauncher";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));   /* src/recursos/icono.rc */
     RegisterClassW(&wc);
-    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT r = { 0, 0, WIN_W, WIN_H };
-    AdjustWindowRect(&r, style, FALSE);
-    g_wnd = CreateWindowExW(0, wc.lpszClassName, APP_TITLE, style, CW_USEDEFAULT, CW_USEDEFAULT,
-                            r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
+    g_wnd = CreateWindowExW(0, wc.lpszClassName, APP_TITLE, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                            CW_USEDEFAULT, CW_USEDEFAULT, WIN_W, WIN_H, NULL, NULL, inst, NULL);
+    fit_window(g_wnd, (int)GetDpiForWindow(g_wnd), NULL);
+    DwmSetWindowAttribute(g_wnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &(BOOL){ TRUE }, sizeof(BOOL));   /* barra de título oscura */
     DragAcceptFiles(g_wnd, TRUE);
     if (package_mode()) {
         delete_old(g_root);

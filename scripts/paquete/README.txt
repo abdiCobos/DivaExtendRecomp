@@ -10,7 +10,7 @@ Getting started
 1. Unzip this folder anywhere (preferably a path without unusual characters).
 2. Open DivaExtendRecomp.exe.
 3. Click "Choose ISO" and pick your ISO.
-4. Click "Prepare Game". It takes about 5 minutes, once:
+4. Click "Prepare". It takes about 5 minutes, once:
    - it checks the ISO and extracts it into game\jp;
    - it decrypts the executable with pspdecrypt, downloaded once from its official page
      (github.com/John-K/pspdecrypt) and checked against its SHA256 hash;
@@ -32,8 +32,8 @@ and other controllers work out of the box. Remap keys and buttons in the launche
 The launcher works with a controller too: D-pad to move, A/Cross to choose, B/Circle back, Start plays.
 Hold Tab to skip logos and loading faster. F11 or Alt+Enter: fullscreen.
 
-Launcher options
-----------------
+Launcher options ("Options" and "DLC" tabs)
+-------------------------------------------
 - Language: English, Español (México), Português (Brasil) or the original Japanese. The first time it picks your
   Windows language. Song titles and lyrics stay in Japanese, and EASY, COOL, PERFECT… in English,
   as in the original game. You can also install a third-party translation: drag its .xdelta patch
@@ -47,6 +47,9 @@ Launcher options
   (experimental: in a 21:9 window or monitor, songs show more of the stage).
 
 Your saves are in game\data\ms\PSP\SAVEDATA ("Saves" button).
+
+Your own music for Edit mode and the DIVA Room (MP3, M4A, OGG, FLAC or WAV) goes in
+game\data\ms\MUSIC. Create the folder if it is not there.
 
 Third-party components and licenses: AVISOS.txt and the licencias folder.
 More information and source code: https://github.com/abdiCobos/DivaExtendRecomp

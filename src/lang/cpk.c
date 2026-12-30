@@ -166,6 +166,8 @@ int cpk_find(const cpk *c, const char *name, cpk_entry *e) {
     return 0;
 }
 
+int cpk_has(const void *c, const char *name) { cpk_entry e; return cpk_find(c, name, &e); }
+
 uint8_t *cpk_read(FILE *f, const cpk_entry *e) {
     uint8_t *b = malloc(e->size ? e->size : 1);
     if (!b || fseek(f, (long)e->offset, SEEK_SET) || fread(b, 1, e->size, f) != e->size) { free(b); return NULL; }

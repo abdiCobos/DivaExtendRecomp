@@ -6,6 +6,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+static DWORD WINAPI let_go(LPVOID file) { Sleep(60); CloseHandle(file); return 0; }
+#endif
 
 static void write_ini(const char *dir, const char *fps, const char *scale, const char *vol) {
     char p[1100];
@@ -58,6 +62,18 @@ int main(int argc, char **argv) {
         assert(g_settings.renderer == i);
     }
     assert(settings_renderer("vulkan") == DIVAEX_VULKAN && settings_renderer("otro") == DIVAEX_GL);
+
+#ifdef _WIN32
+    /* otro programa tiene abierto settings.ini un momento: se guarda igual */
+    g_settings = want;
+    HANDLE busy = CreateFileA(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    assert(busy != INVALID_HANDLE_VALUE);
+    HANDLE t = CreateThread(NULL, 0, let_go, busy, 0, NULL);
+    settings_save(dir);
+    WaitForSingleObject(t, INFINITE);
+    settings_load(dir);
+    assert(!memcmp(&g_settings, &want, sizeof want));
+#endif
 
     /* basura: cada clave se ignora y queda lo que había, no el mínimo; una lista de teclas incompleta tampoco cambia nada */
     write_raw(dir, "volumen = alto\nescala = dos\nvsync = quizá\nteclas = 1,2,3\n"

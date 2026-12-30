@@ -40,7 +40,7 @@ add_subdirectory(${PSPRECOMP_DIR} psprecomp)
 # Android: el runtime y el host en libdivart.so, que la APK carga con SDL. El C del juego no va aquí:
 # es libdivagame.so, que arma el launcher del PC (--export-android) y que pide los psp_* de esta.
 if(ANDROID)
-    add_library(divart SHARED src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c)
+    add_library(divart SHARED src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c src/host/dialogos.c)
     target_link_libraries(divart PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,psprecomp>" android)
     return()
 endif()
@@ -66,7 +66,7 @@ if(WIN32)
     target_compile_definitions(diva_launcher PRIVATE UNICODE _UNICODE "DIVAEX_VERSION=\"${DIVAEX_VERSION}\"")
     # zig cc ignora el -mwindows que pone WIN32: sin el subsistema explícito sale una terminal al abrirlo
     target_link_options(diva_launcher PRIVATE -municode -Wl,--subsystem,windows)
-    target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid urlmon xinput9_1_0)
+    target_link_libraries(diva_launcher PRIVATE comdlg32 shell32 bcrypt user32 gdi32 ole32 windowscodecs uuid urlmon xinput9_1_0 dwmapi)
 endif()
 
 # divaex (Linux): preparar y jugar desde la terminal, el mismo flujo que el launcher de Windows.
@@ -110,6 +110,9 @@ if(NOT WIN32)   # sin sdk/ al lado, divaex solo da ese error: aquí, en japonés
 endif()
 add_executable(test_settings src/host/test_settings.c src/host/settings.c)
 add_test(NAME settings COMMAND test_settings "${CMAKE_CURRENT_BINARY_DIR}")
+add_executable(test_dialogos src/host/test_dialogos.c)
+target_include_directories(test_dialogos PRIVATE "${PSPRECOMP_DIR}/include")
+add_test(NAME dialogos COMMAND test_dialogos "${CMAKE_SOURCE_DIR}/lang/letras.txt")
 add_executable(test_reloc src/launcher/test_reloc.c src/launcher/prxreloc.c src/launcher/extend_iso.c src/lang/cpk.c)
 add_test(NAME reloc COMMAND test_reloc "${CMAKE_CURRENT_BINARY_DIR}")
 if(WIN32)
@@ -140,7 +143,7 @@ if(DIVAEX_GEN)
     endif()
 
     function(divaex_game name)
-        add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c ${DIVAEX_ICON_RES}
+        add_executable(${name} src/host/main.c src/host/audio_out.c src/host/settings.c src/host/sampler.c src/host/overlay.c src/host/dialogos.c ${DIVAEX_ICON_RES}
                        $<TARGET_OBJECTS:divaex_gen>)
         target_include_directories(${name} PRIVATE "${DIVAEX_GEN_DIR}")
         target_link_libraries(${name} PRIVATE psprecomp)

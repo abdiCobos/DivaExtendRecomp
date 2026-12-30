@@ -174,13 +174,9 @@ Lo pidió la comunidad en Reddit (2026-12-08): «ultrawide option in 3d scenes»
 
 ## Orden propuesto
 
-Actualizado el 2026-12-08. Ya están hechos A0–A2, B0–B3.6, C, D0, E1, E2, F0–F4 y G0, G2. Lo que queda, en este orden:
+Actualizado el 2026-12-29, antes de la 0.12.0. Ya están hechos A0–A2, B0–B3.6, B3.8, C, D0, E1, E2, F0–F4, G, la app de Android y Vulkan (beta). B0 quedó cerrado: con las cuatro instrucciones de más de los parches de fans se lee «Module A», igual que en el original. Lo que queda, en este orden:
 
-1. **G (pantalla ancha), pulir:** ✅ la etiqueta «ITEM» (G1, parche `0027`). ✅ menús y DIVA Room (G3, parche `0028`). Falta probarla en Linux. Así queda lista para Android.
-2. **F (Linux), cerrar:** ✅ SDL3 dentro del paquete (2026-12-09, `scripts/linux-sdl3.sh`). Publicar la versión de prueba y corregir con los registros de quien la pruebe (F6). El launcher gráfico (F5) puede esperar.
-3. **B3.7:** revisar la traducción pantalla por pantalla con el usuario, antes de publicar.
-4. **Android:** ✅ exploración (2026-12-12, `docs/android.md`): todo el código compila para arm64 sin errores, el Zig del PC enlaza el C del juego como `.so` de Android sin el NDK, y el renderizador necesita unos 7 cambios para OpenGL ES 3. Propuesta: dos vías con el mismo resultado, preparar en el propio teléfono con calma (cargando, pocos núcleos, pausa por temperatura) o «Exportar para Android» desde el PC. Siguiente: An1, probar en un teléfono (necesita el NDK y el SDK de Android); sin teléfono: ✅ An2 (ES 3, parche `0029`) y ✅ An5 (`--export-android` en el launcher).
-5. **Vulkan, después de Android** (decidido el 2026-12-14): en Windows aporta poco sobre Direct3D 11, que ya es opción del launcher; se nota en Linux y en Android. En marcha desde el 2026-12-27, por etapas y sin descargas: `docs/render_d3d_vulkan.md`, sección 4.
-6. **Más adelante:** el cargador de mods (D), más de 60 FPS (C3), MSAA (E3), importar DLC sin el menú del juego (A3) y F5.
-
-**Sigue pendiente de Windows:** Ad hoc (necesita red) y empaquetar el launcher para otros PC.
+1. **DLC y mods de la comunidad (A3 y D):** lo que más piden los jugadores, y lo siguiente después de la 0.12.0. Ya hay biblioteca, renumeración automática (A2) y el CPK virtual (D0). Falta importar sin pasar por el menú del juego (A3) y el cargador de mods (D).
+2. **B3.7:** probar アドホック (necesita red) y traducir la pantalla previa de las canciones de DLC, que viene en su `.EDAT`.
+3. **F5 y F6 (Linux):** launcher gráfico, y una distribución real con GPU.
+4. **E3:** antialiasing MSAA.
